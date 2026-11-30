@@ -12,19 +12,13 @@ Integrates the uMshova Deluxe platform with the MojaPOS payment gateway
 Configuration values are read from the Flask app config (see
 `config.PaymentConfig`). In mock mode (`MOJAPOS_MOCK_MODE=true`) the service
 returns a synthetic success without calling the real gateway, so the rest of
-the system can be developed/tested locally against a sandbox path.
-
-curl -X POST \
-  "https://mojapos.com/api/payments/pay" \
-  -H "Authorization: Bearer pk_live_f4f8be6a58de21195be9f9b2" \
-  -H "Content-Type: application/json" \
-  -d '{   "provider": "MTN_MOMO",   "amount": 1,   "currency": "SZL",   "phoneNumber": "26876412255",   "metadata": {     "externalId": "TXN-12345",     "payerMessage": "Payment for order",     "payeeNote": "Order payment"   } }'
+the system can be developed/tested locally against a sandbox path. Live
+credentials and customer payloads must never appear in source code or logs.
 
 """
 import hmac
 import hashlib
-import json
-import uuid
+import re
 from datetime import datetime
 
 import requests
@@ -71,46 +65,23 @@ class MojaPOSService:
     # SIGNATURE HELPERS
     # -----------------------------
 
-    def _generate_signature(self, payload_dict):
-        """
-        Generate an HMAC-SHA256 signature for a payload dict.
-
-        The payload is canonicalised by dumping with sorted keys, which both
-        the SDK and the gateway must agree on for verification to work.
-        """
-        secret = self._config('MOJAPOS_WEBHOOK_SECRET') or self._config('MOJAPOS_SECRET_KEY', '')
-        sorted_payload = json.dumps(payload_dict, sort_keys=True, default=str)
-        return hmac.new(
-            secret.encode(),
-            sorted_payload.encode(),
-            hashlib.sha256
-        ).hexdigest()
-
-    def verify_callback_signature(self, payload_dict, provided_signature):
-        """Verify that a callback came from MojaPOS (constant-time compare)."""
-        if not provided_signature:
+    def verify_callback_signature(self, raw_body, provided_signature):
+        """Verify the platform signature over exactly the received body bytes."""
+        secret = self._config('MOJAPOS_WEBHOOK_SECRET') or ''
+        match = re.fullmatch(r'sha256=([0-9a-fA-F]{64})', provided_signature or '')
+        if not secret.strip() or match is None:
             return False
-        expected = self._generate_signature(payload_dict)
-        return hmac.compare_digest(expected, provided_signature)
+        expected = hmac.digest(secret.encode('utf-8'), raw_body, hashlib.sha256)
+        return hmac.compare_digest(expected, bytes.fromhex(match.group(1)))
 
     # -----------------------------
     # LOW-LEVEL HTTP
     # -----------------------------
 
     def _make_request(self, endpoint, method='POST', data=None):
-        """
-        Perform an authenticated request to the MojaPOS API.
-        curl -X POST \
-        "https://mojapos.com/api/payments/pay" \
-        -H "Authorization: Bearer pk_live_f4f8be6a58de21195be9f9b2" \
-        -H "Content-Type: application/json" \
-        -d '{   "provider": "MTN_MOMO",   "amount": 1,   "currency": "SZL",   "phoneNumber": "26876412255",   "metadata": {     "externalId": "TXN-12345",     "payerMessage": "Payment for order",     "payeeNote": "Order payment"   } }'
-
-        """
+        """Perform an authenticated request without logging secrets or PII."""
         api_url = self._config('MOJAPOS_API_URL', 'https://sandbox.mojapos.com/v1')
         api_key = self._config('MOJAPOS_API_KEY', '')
-        merchant_id = self._config('MOJAPOS_MERCHANT_ID', '')
-
         url = f"{api_url}{endpoint}"
         headers = {
             'Content-Type': 'application/json',
@@ -119,12 +90,7 @@ class MojaPOSService:
             # 'User-Agent': 'Dealuxe/2.0',
         }
 
-        # if data:
-        #     headers['X-Signature'] = self._generate_signature(data)
-
-        print(f"[PAYMENT] MojaPOS PAYLOAD: {data}")
-        print(f"[PAYMENT] MojaPOS HEADERS: {headers}")
-        print(f"[PAYMENT] MojaPOS URL: {url}")
+        print(f"[PAYMENT] MojaPOS request method={method} endpoint={endpoint}")
 
         try:
             if method == 'POST':
@@ -137,7 +103,7 @@ class MojaPOSService:
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as exc:
-            print(f"[PAYMENT] MojaPOS API error: {str(exc)}")
+            print(f"[PAYMENT] MojaPOS API error: {type(exc).__name__}")
             return None
 
     # -----------------------------
@@ -207,46 +173,8 @@ class MojaPOSService:
 
     def initiate_prize_withdrawal(self, withdrawal_request_id, user_id,
                                   amount, mobile_number, tournament_id):
-        """
-        Initiate a payout of a prize to a mobile-money number.
-
-        Returns a dict with ``success`` plus external transaction ID or error.
-        """
-        external_txn_id = f"payout_{withdrawal_request_id}_{uuid.uuid4().hex[:8]}"
-
-        if self._mock_mode:
-            return {
-                'success': True,
-                'external_transaction_id': f"mock_payout_{withdrawal_request_id}",
-                'error': None,
-                'mock': True,
-            }
-
-        payload = {
-            "provider": "MTN_MOMO", 
-            'amount': float(amount),
-            'currency': 'SZL',
-            "phoneNumber": mobile_number,
-            'metadata': {
-                "externalId": external_txn_id,
-                "payerMessage": f"Tournament Entry Fee Payment for Tournament {tournament_id}",
-                "payeeNote": "Dealuxe Payment" 
-            },
-        }
-
-        response = self._make_request(PAYMENT_INITIATE_ENDPOINT, data=payload)
-        if response and response.get('transactionId'):
-            return {
-                'success': True,
-                'external_transaction_id': response.get('transactionId'),
-                'provider_reference': response.get('providerReference'),
-                'error': None,
-                'status': response.get('status'),
-            }
-        return {
-            'success': False,
-            'error': (response or {}).get('message', 'Payout initiation failed'),
-        }
+        """Hold cash-outs until there is a verified disbursement integration."""
+        return {'success': False, 'error': 'Cash withdrawals are paused'}
 
     # -----------------------------
     # WALLET TOPUP
@@ -298,6 +226,49 @@ class MojaPOSService:
         return {
             'success': False,
             'error': (response or {}).get('message', 'Failed to initiate topup'),
+        }
+
+    # -----------------------------
+    # VERSION 3 PLAN PASSES
+    # -----------------------------
+
+    def initiate_plan_purchase(self, external_ref_id, user_id, amount,
+                               phone_number, plan_code, txn=None):
+        """Initiate a non-renewing pricing-plan payment."""
+        if self._mock_mode:
+            return {
+                'success': True,
+                'external_transaction_id': f'mock_plan_{external_ref_id}',
+                'external_payment_id': external_ref_id,
+                'payment_url': None,
+                'mock': True,
+            }
+        payload = {
+            'provider': 'MTN_MOMO',
+            'amount': float(amount),
+            'currency': 'SZL',
+            'phoneNumber': phone_number,
+            'metadata': {
+                'externalId': external_ref_id,
+                'payerMessage': f'uMshova {plan_code} plan pass',
+                'payeeNote': 'uMshova plan payment',
+            },
+        }
+        response = self._make_request(PAYMENT_INITIATE_ENDPOINT, data=payload)
+        if response and response.get('transactionId'):
+            if txn is not None and txn.status != 'completed':
+                txn.status = 'pending'
+            return {
+                'success': True,
+                'external_transaction_id': response.get('transactionId'),
+                'provider_reference': response.get('providerReference'),
+                'external_payment_id': external_ref_id,
+                'payment_url': None,
+                'status': response.get('status'),
+            }
+        return {
+            'success': False,
+            'error': (response or {}).get('message', 'Plan payment initiation failed'),
         }
 
     # -----------------------------

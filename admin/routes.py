@@ -1,10 +1,13 @@
+from uuid import uuid4
 from functools import wraps
 
-from flask import Blueprint, jsonify, request, session, render_template
+from flask import Blueprint, current_app, jsonify, request, session, render_template
+from security.observability import audit_security_event, read_security_audit
 
 from admin.service import (
     adjust_wallet,
     award_credits,
+    renew_promotional_credits,
     cancel_tournament,
     complete_tournament,
     create_dispute,
@@ -14,6 +17,8 @@ from admin.service import (
     get_tournament_detail,
     list_audit_logs,
     list_disputes,
+    pending_reversal_count,
+    payment_activity,
     list_tournaments,
     list_users,
     lock_tournament,
@@ -24,8 +29,29 @@ from admin.service import (
     user_activity,
     read_backend_logs,
     clear_backend_logs,
+    create_cup_tournament,
+    revoke_cup_tournament,
+    get_cup_placements,
+    assign_cup_positions_5_to_8,
+    assign_cup_positions_9_to_10,
+    assign_cup_shared_prize_recipients,
+    list_cup_replacement_candidates,
+    replace_absent_cup_player,
+    check_in_cup_qualification,
+    list_cup_qualifications,
+    move_cup_qualification_to_reserve,
+    replace_cup_qualification,
+    revoke_cup_qualification,
+    update_cup_event_details,
+    assign_manual_cup_seat,
+    assign_existing_qualifier_cup_seat,
+    remove_open_cup_seat,
+    sync_existing_qualifiers_to_cup,
+    start_allocated_cup,
+    update_cup_allocations,
 )
-from database import User
+from database import User, db
+from hybrid.match_chat_push import push_enabled, send_broadcast_push, send_user_push
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin', template_folder='templates')
 
@@ -62,10 +88,76 @@ def login_required_only(f):
 def admin_dashboard():
     return jsonify(dashboard_summary())
 
+
+@admin_bp.route('/payments', methods=['GET'])
+@admin_required
+def get_payment_activity():
+    status = request.args.get('status')
+    if status not in (None, 'initiated', 'pending', 'processing', 'completed', 'failed', 'stale'):
+        return jsonify({'error': 'Invalid payment status'}), 400
+    limit = request.args.get('limit', 100, type=int)
+    before_id = request.args.get('before_id', type=int)
+    response = jsonify(payment_activity(status, max(1, min(limit, 200)), before_id))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
 @admin_bp.route('/admin', methods=['GET'])
 @admin_required
 def admin():
     return render_template("admin.html")
+
+
+@admin_bp.post('/notifications')
+@admin_required
+def send_notification():
+    admin_user = db.session.get(User, session['user_id'])
+    if not admin_user.is_active:
+        return jsonify({'error': 'An active admin account is required.'}), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Enter a username and a message.'}), 400
+    audience = data.get('audience', 'user')
+    if audience not in ('user', 'everyone'):
+        return jsonify({'error': 'Choose a valid audience.'}), 400
+    message = data.get('message')
+    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 280:
+        return jsonify({'error': 'Enter a message between 1 and 280 characters.'}), 400
+    if not push_enabled(current_app.config):
+        return jsonify({'error': 'Push notifications are currently unavailable.'}), 503
+    payload = {'type': 'announcement', 'body': message.strip(), 'url': '/', 'id': uuid4().hex}
+    if audience == 'everyone':
+        app = current_app._get_current_object()
+        app.extensions['socketio'].start_background_task(
+            _deliver_broadcast, app, admin_user.id, payload,
+        )
+        return jsonify({'queued': True, 'notification_id': payload['id']}), 202
+
+    username = data.get('username')
+    if not isinstance(username, str) or not 1 <= len(username.strip()) <= 80:
+        return jsonify({'error': 'Enter a recipient username.'}), 400
+    recipient = User.query.filter_by(username=username.strip(), is_active=True).first()
+    if recipient is None:
+        return jsonify({'error': 'No active user found with that username.'}), 404
+    results = send_user_push(recipient.id, payload)
+    audit_security_event(
+        'admin_push_notification', category='admin',
+        details={'admin_user_id': admin_user.id, 'recipient_user_id': recipient.id, **results},
+    )
+    return jsonify(results)
+
+
+def _deliver_broadcast(app, admin_user_id, payload):
+    with app.app_context():
+        try:
+            results = send_broadcast_push(payload)
+        except Exception:
+            app.logger.error('Push broadcast %s failed', payload['id'])
+            return
+        audit_security_event(
+            'admin_push_broadcast', category='admin',
+            details={'admin_user_id': admin_user_id, 'notification_id': payload['id'], **results},
+        )
+        app.logger.info('Push broadcast %s finished: %s', payload['id'], results)
 
 
 @admin_bp.route('/users', methods=['GET'])
@@ -109,12 +201,25 @@ def award_user_credits(user_id):
         result = award_credits(
             session['user_id'], user_id,
             float(data.get('amount', 0)),
-            data.get('balance_type', 'fake'),
-            data.get('reason', 'Free credits awarded'),
+            data.get('balance_type', 'promotional'),
+            data.get('reason', 'Promotional credits awarded'),
         )
     except (ValueError, TypeError) as exc:
         return jsonify({'error': str(exc)}), 400
     return jsonify({'message': 'Credits awarded', 'wallet': result})
+
+
+@admin_bp.route('/users/<int:user_id>/credits/renew', methods=['POST'])
+@admin_required
+def renew_user_promotional_credits(user_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        result = renew_promotional_credits(
+            session['user_id'], user_id, data.get('reason')
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Promotional credits renewed', 'wallet': result})
 
 
 @admin_bp.route('/wallets/<int:user_id>/adjust', methods=['POST'])
@@ -127,6 +232,7 @@ def adjust_wallet_route(user_id):
             data.get('balance_type', 'real'),
             data.get('delta', 0),
             data.get('reason'),
+            notify_real_deposit=data.get('notify_real_deposit') is True,
         )
     except (ValueError, TypeError) as exc:
         return jsonify({'error': str(exc)}), 400
@@ -154,7 +260,10 @@ def lock_tournament_route(tournament_id):
 @admin_bp.route('/tournaments/<int:tournament_id>/start', methods=['POST'])
 @admin_required
 def start_tournament_route(tournament_id):
-    return jsonify(start_tournament(tournament_id, session['user_id']))
+    try:
+        return jsonify(start_tournament(tournament_id, session['user_id']))
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
 
 
 @admin_bp.route('/tournaments/<int:tournament_id>/force-start', methods=['POST'])
@@ -197,6 +306,29 @@ def clear_backend_logs_route():
     return jsonify(clear_backend_logs())
 
 
+@admin_bp.route('/security-events', methods=['GET'])
+@admin_required
+def security_events():
+    """Return a bounded view of already-redacted structured security records."""
+    try:
+        tail = max(1, min(int(request.args.get('tail', 200)), 1000))
+    except (TypeError, ValueError):
+        tail = 200
+    records = read_security_audit(
+        current_app.config['SECURITY_AUDIT_FILE'],
+        tail=tail,
+        request_id=(request.args.get('request_id') or '').strip() or None,
+        event=(request.args.get('event') or '').strip() or None,
+        category=(request.args.get('category') or '').strip() or None,
+        backup_count=current_app.config.get('SECURITY_AUDIT_BACKUP_COUNT', 7),
+    )
+    return jsonify({
+        'events': records,
+        'total': len(records),
+        'mode': current_app.config.get('SECURITY_AUDIT_MODE', 'off'),
+    })
+
+
 @admin_bp.route('/audit-logs', methods=['GET'])
 @admin_required
 def get_audit_logs():
@@ -207,11 +339,315 @@ def get_audit_logs():
     return jsonify({'logs': list_audit_logs(limit)})
 
 
+@admin_bp.route('/cup-qualifications', methods=['GET'])
+@admin_required
+def cup_qualification_roster():
+    try:
+        return jsonify(list_cup_qualifications(
+            event_key=request.args.get('event_key'),
+            status=request.args.get('status', '').strip(),
+            capacity=request.args.get('capacity'),
+        ))
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+
+@admin_bp.route('/cup-tournaments', methods=['POST'])
+@admin_required
+def create_cup_tournament_route():
+    data = request.get_json(silent=True) or {}
+    try:
+        cup = create_cup_tournament(
+            session['user_id'],
+            tournament_name=data.get('tournament_name'),
+            event_key=data.get('event_key'),
+            capacity=data.get('capacity'),
+            event_details=data,
+            creation_mode=data.get('creation_mode', 'roster'),
+            seat_allocations=data.get('seat_allocations') or {},
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Cup tournament creation failed')
+        return jsonify({
+            'error': 'Cup creation failed safely; no tournament was started'
+        }), 500
+    return jsonify({
+        'message': (
+            f"{cup['capacity']}-player empty Cup created"
+            if cup.get('status') == 'open'
+            else f"{cup['players']}-player Cup created and started"
+        ),
+        'cup': cup,
+    }), 201
+
+
+@admin_bp.route('/cup-tournaments/<int:tournament_id>/revoke', methods=['POST'])
+@admin_required
+def revoke_cup_tournament_route(tournament_id):
+    try:
+        return jsonify(revoke_cup_tournament(tournament_id, session['user_id']))
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Cup revocation failed')
+        return jsonify({'error': 'Cup revocation failed safely'}), 500
+
+
+@admin_bp.route('/cup-tournaments/<int:tournament_id>/seats', methods=['POST'])
+@admin_required
+def assign_manual_cup_seat_route(tournament_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        result = assign_manual_cup_seat(
+            tournament_id=tournament_id,
+            user_id=data.get('user_id'),
+            source=data.get('source'),
+            reason=data.get('reason'),
+            reference=data.get('reference'),
+            admin_user_id=session['user_id'],
+        )
+    except (TypeError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Cup seat assigned', **result}), 201
+
+
+@admin_bp.route(
+    '/cup-tournaments/<int:tournament_id>/qualifier-seats/<int:qualification_id>',
+    methods=['POST'],
+)
+@admin_required
+def assign_existing_qualifier_cup_seat_route(tournament_id, qualification_id):
+    try:
+        result = assign_existing_qualifier_cup_seat(
+            tournament_id, qualification_id, session['user_id']
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Qualified player seated in Cup', **result})
+
+
+@admin_bp.route(
+    '/cup-tournaments/<int:tournament_id>/seats/<int:qualification_id>',
+    methods=['DELETE'],
+)
+@admin_required
+def remove_open_cup_seat_route(tournament_id, qualification_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        result = remove_open_cup_seat(
+            tournament_id, qualification_id, session['user_id'], data.get('reason')
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Cup seat removed', **result})
+
+
+@admin_bp.route('/cup-tournaments/<int:tournament_id>/sync-qualifiers', methods=['POST'])
+@admin_required
+def sync_existing_qualifiers_to_cup_route(tournament_id):
+    try:
+        result = sync_existing_qualifiers_to_cup(tournament_id, session['user_id'])
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Existing qualifiers synchronised', **result})
+
+
+@admin_bp.route('/cup-tournaments/<int:tournament_id>/start', methods=['POST'])
+@admin_required
+def start_allocated_cup_route(tournament_id):
+    try:
+        result = start_allocated_cup(tournament_id, session['user_id'])
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Allocated Cup start failed')
+        return jsonify({'error': 'Cup start failed safely; no bracket was started'}), 500
+    return jsonify({'message': 'Cup locked and started', 'cup': result})
+
+
+@admin_bp.route('/cup-tournaments/<int:tournament_id>/allocations', methods=['PATCH'])
+@admin_required
+def update_cup_allocations_route(tournament_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        result = update_cup_allocations(
+            tournament_id, data.get('seat_allocations') or {},
+            session['user_id'], data.get('reason'),
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Cup allocations updated', **result})
+
+
+@admin_bp.route(
+    '/cup-tournaments/<int:tournament_id>/event-details', methods=['PATCH']
+)
+@admin_required
+def update_cup_event_details_route(tournament_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        result = update_cup_event_details(
+            tournament_id, data, session['user_id']
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Cup event details updated', **result})
+
+
+@admin_bp.route('/cup-replacement-candidates', methods=['GET'])
+@admin_required
+def cup_replacement_candidates_route():
+    return jsonify(list_cup_replacement_candidates(
+        event_key=request.args.get('event_key')
+    ))
+
+
+@admin_bp.route(
+    '/cup-qualifications/<int:qualification_id>/replace-absent', methods=['POST']
+)
+@admin_required
+def cup_replace_absent_route(qualification_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        result = replace_absent_cup_player(
+            qualification_id=qualification_id,
+            candidate_user_id=data.get('candidate_user_id'),
+            source_type=data.get('source_type'),
+            source_tournament_id=data.get('source_tournament_id'),
+            admin_user_id=session['user_id'],
+            reason=data.get('reason'),
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Absent Cup player replaced', **result})
+
+
+@admin_bp.route('/cup-tournaments/<int:tournament_id>/placements', methods=['GET'])
+@admin_required
+def cup_placements_route(tournament_id):
+    try:
+        return jsonify(get_cup_placements(tournament_id))
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+
+@admin_bp.route(
+    '/cup-tournaments/<int:tournament_id>/placements/5-8', methods=['PATCH']
+)
+@admin_required
+def cup_positions_5_to_8_route(tournament_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        placements = assign_cup_positions_5_to_8(
+            tournament_id,
+            data.get('ordered_user_ids'),
+            session['user_id'],
+            data.get('reason'),
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Cup positions 5-8 saved', **placements})
+
+
+@admin_bp.route(
+    '/cup-tournaments/<int:tournament_id>/placements/9-10', methods=['PATCH']
+)
+@admin_required
+def cup_positions_9_to_10_route(tournament_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        placements = assign_cup_positions_9_to_10(
+            tournament_id,
+            data.get('ordered_user_ids'),
+            session['user_id'],
+            data.get('reason'),
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Cup positions 9-10 saved', **placements})
+
+
+@admin_bp.route(
+    '/cup-tournaments/<int:tournament_id>/shared-prize-recipients',
+    methods=['PATCH'],
+)
+@admin_required
+def cup_shared_prize_recipients_route(tournament_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        placements = assign_cup_shared_prize_recipients(
+            tournament_id, data.get('user_ids'), session['user_id'],
+            data.get('reason'),
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Shared-prize recipients saved', **placements})
+
+
+@admin_bp.route('/cup-qualifications/<int:qualification_id>/check-in', methods=['POST'])
+@admin_required
+def cup_qualification_check_in(qualification_id):
+    try:
+        qualification = check_in_cup_qualification(
+            qualification_id, session['user_id']
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Qualifier checked in', 'qualification': qualification})
+
+
+@admin_bp.route('/cup-qualifications/<int:qualification_id>/reserve', methods=['POST'])
+@admin_required
+def cup_qualification_reserve(qualification_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        qualification = move_cup_qualification_to_reserve(
+            qualification_id, session['user_id'], data.get('reason')
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Qualifier moved to reserve', 'qualification': qualification})
+
+
+@admin_bp.route('/cup-qualifications/<int:qualification_id>/revoke', methods=['POST'])
+@admin_required
+def cup_qualification_revoke(qualification_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        qualification = revoke_cup_qualification(
+            qualification_id, session['user_id'], data.get('reason')
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Qualification revoked', 'qualification': qualification})
+
+
+@admin_bp.route('/cup-qualifications/<int:qualification_id>/replace', methods=['POST'])
+@admin_required
+def cup_qualification_replace(qualification_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        result = replace_cup_qualification(
+            qualification_id,
+            int(data.get('replacement_qualification_id')),
+            session['user_id'],
+            data.get('reason'),
+        )
+    except (TypeError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({'message': 'Cup seat replaced', **result})
+
+
 @admin_bp.route('/disputes', methods=['GET'])
 @admin_required
 def get_disputes():
     status = request.args.get('status', '').strip()
-    return jsonify({'disputes': list_disputes(status)})
+    return jsonify({'disputes': list_disputes(status), 'pending_reversals': pending_reversal_count()})
 
 
 @admin_bp.route('/disputes', methods=['POST'])

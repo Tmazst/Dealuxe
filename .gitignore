@@ -2,9 +2,22 @@ instance/*.db
 instance/*.sqlite
 instance/*.sqlite3
 *.md
+!project_upgrade_document/V3_0907_INCIDENT_RESPONSE_RUNBOOK.md
+!project_upgrade_document/V3_0908_OPERATIONS_RUNBOOK.md
+/REAL_MONEY_GO_LIVE_CHECKLIST.md
 .env
 .venv
+# Local tests and test-runner files
+tests/
+test_*
+*_test.py
+*.test.*
+*.spec.*
+conftest.py
+pytest.ini
+.pytest_cache/
 *.zip
+*.pyc
 controllers/__pycache__/*cpython-311.cyc
 controllers/__pycache__/*cpython-313.cyc
 controllers/__pycache__/ai_controller.cpython-311.pyc
@@ -156,3 +169,18 @@ __pycache__/test_tournament_match_flow.cpython-311.pyc
 # Backend print-log capture
 logs/
 
+migrations/006_hybrid_matching_shadow_audit.sql
+migrations/007_hybrid_admin_feature_settings.sql
+migrations/008_hybrid_caption_catalogue.sql
+migrations/009_hybrid_shadow_audit_duration.sql
+migrations/010_hybrid_game_profile_preferences.sql
+migrations/011_public_profile_image.sql
+uMshova Dealuxe.rar
+project_upgrade_document/Version 03/uMshova_Dealuxe_ENV_Modes_and_Switches_Guide.pdf
+project_upgrade_document/Version 03/build_env_switches_guide.py
+.env.example
+.env.example
+uMshova Cup 002 Poster - Branded.pdf
+uMshova Cup 002 Poster - Branded.png
+uMshova Cup 002 Poster.pdf
+uMshova Cup 002 Poster.png

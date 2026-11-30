@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include '_security_head.html' %}
+    <script defer src="{{ url_for('static', filename='pwa/chat-push.js', v=4) }}"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Account · Dealuxe</title>
@@ -111,7 +113,7 @@
         .balance-tile .label { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
         .balance-tile .amount { font-size: 1.25rem; font-weight: 900; margin-top: 4px; }
         .balance-tile .amount.real { color: var(--success); }
-        .balance-tile .amount.fake { color: var(--gold); }
+        .balance-tile .amount.promotional { color: var(--gold); }
         .kyc-status { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: .8rem; font-weight: 800; }
         .kyc-status.not_submitted { background: rgba(148, 163, 184, .18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, .4); }
         .kyc-status.pending_review { background: rgba(245, 158, 11, .15); color: #fcd34d; border: 1px solid rgba(245, 158, 11, .45); }
@@ -130,6 +132,178 @@
         .empty { color: var(--muted); text-align: center; padding: 22px 0; }
         .back-link { display: inline-block; margin-bottom: 18px; color: #93c5fd; text-decoration: none; font-weight: 600; font-size: .9rem; }
         .back-link:hover { text-decoration: underline; }
+
+        /* Hybrid plan comparison */
+        .pricing-showcase {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+            margin-top: 18px;
+            padding: clamp(20px, 4vw, 34px);
+            border-color: rgba(126, 159, 255, .28);
+            background:
+                radial-gradient(circle at 8% 0%, rgba(41, 83, 187, .28), transparent 35%),
+                radial-gradient(circle at 92% 12%, rgba(251, 191, 36, .12), transparent 28%),
+                linear-gradient(145deg, rgba(15, 24, 48, .96), rgba(7, 10, 20, .96));
+            box-shadow: 0 24px 70px rgba(0, 0, 0, .28);
+        }
+        .pricing-showcase::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            opacity: .28;
+            pointer-events: none;
+            background-image: radial-gradient(rgba(255,255,255,.2) .7px, transparent .7px);
+            background-size: 18px 18px;
+            mask-image: linear-gradient(to bottom, #000, transparent 70%);
+        }
+        .pricing-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+        .pricing-kicker {
+            margin: 0 0 8px;
+            color: #8fb1ff;
+            font-size: .72rem;
+            font-weight: 900;
+            letter-spacing: 1.6px;
+            text-transform: uppercase;
+        }
+        .pricing-showcase .pricing-title {
+            margin: 0 0 8px;
+            font-size: clamp(1.45rem, 3vw, 2rem);
+            line-height: 1.1;
+        }
+        .pricing-intro { max-width: 630px; margin: 0; color: #b9c5dd; line-height: 1.55; }
+        .current-plan-badge {
+            flex: 0 0 auto;
+            min-width: 170px;
+            padding: 11px 14px;
+            border: 1px solid rgba(62, 230, 181, .38);
+            border-radius: 13px;
+            background: rgba(62, 230, 181, .1);
+            box-shadow: inset 0 1px rgba(255,255,255,.08);
+        }
+        .current-plan-badge span { display: block; color: #95a5c3; font-size: .7rem; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
+        .current-plan-badge strong { display: block; margin-top: 3px; color: #8df3d2; font-size: 1rem; }
+        .current-plan-badge small { display: block; margin-top: 3px; color: var(--muted); font-size: .7rem; }
+        .pricing-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 14px;
+            align-items: stretch;
+        }
+        .pricing-card {
+            --plan-accent: #94a3b8;
+            --plan-glow: rgba(148, 163, 184, .14);
+            position: relative;
+            display: flex;
+            min-width: 0;
+            flex-direction: column;
+            padding: 20px 18px 18px;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 18px;
+            background: linear-gradient(160deg, var(--plan-glow), rgba(4, 7, 15, .82) 48%);
+            box-shadow: inset 0 1px rgba(255,255,255,.07), 0 12px 30px rgba(0,0,0,.2);
+            transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+        }
+        .pricing-card:hover {
+            transform: translateY(-4px);
+            border-color: color-mix(in srgb, var(--plan-accent) 65%, transparent);
+            box-shadow: inset 0 1px rgba(255,255,255,.1), 0 18px 36px rgba(0,0,0,.3);
+        }
+        .pricing-card--free { --plan-accent: #cbd5e1; --plan-glow: rgba(148, 163, 184, .13); }
+        .pricing-card--hybrid { --plan-accent: #5b8cff; --plan-glow: rgba(41, 83, 187, .3); }
+        .pricing-card--hybrid_plus { --plan-accent: #b794f6; --plan-glow: rgba(124, 58, 237, .27); border-color: rgba(183,148,246,.42); }
+        .pricing-card--premium { --plan-accent: #fbbf24; --plan-glow: rgba(217, 119, 6, .24); }
+        .pricing-card.is-current { outline: 2px solid var(--success); outline-offset: 2px; }
+        .pricing-card.is-unavailable { opacity: .78; }
+        .plan-ribbon {
+            position: absolute;
+            top: 0;
+            right: 16px;
+            padding: 5px 9px;
+            border-radius: 0 0 9px 9px;
+            background: var(--plan-accent);
+            color: #090b12;
+            font-size: .66rem;
+            font-weight: 900;
+            letter-spacing: .5px;
+            text-transform: uppercase;
+        }
+        .plan-topline { display: flex; align-items: center; gap: 10px; padding-right: 24px; }
+        .plan-icon {
+            display: grid;
+            width: 38px;
+            height: 38px;
+            flex: 0 0 38px;
+            place-items: center;
+            border: 1px solid color-mix(in srgb, var(--plan-accent) 45%, transparent);
+            border-radius: 12px;
+            background: color-mix(in srgb, var(--plan-accent) 15%, transparent);
+            font-size: 1.1rem;
+        }
+        .plan-name { margin: 0; font-size: 1.04rem; }
+        .plan-scope { margin: 3px 0 0; color: var(--plan-accent); font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; }
+        .plan-price { display: flex; align-items: baseline; gap: 5px; margin: 20px 0 12px; }
+        .plan-price .currency { color: var(--plan-accent); font-size: 1rem; font-weight: 900; }
+        .plan-price .amount { font-size: 2.25rem; font-weight: 950; letter-spacing: -1.5px; line-height: 1; }
+        .plan-price .period { color: var(--muted); font-size: .75rem; }
+        .plan-summary { min-height: 61px; margin: 0 0 14px; color: #c5cee0; font-size: .82rem; line-height: 1.45; }
+        .plan-features { display: grid; gap: 9px; margin: 0 0 20px; padding: 0; list-style: none; }
+        .plan-features li { position: relative; padding-left: 20px; color: #dce4f3; font-size: .78rem; line-height: 1.4; }
+        .plan-features li::before { content: '✓'; position: absolute; left: 0; color: var(--plan-accent); font-weight: 900; }
+        .plan-action { margin-top: auto; }
+        .plan-cta {
+            width: 100%;
+            min-height: 44px;
+            border: 1px solid color-mix(in srgb, var(--plan-accent) 68%, transparent);
+            border-radius: 12px;
+            background: var(--plan-accent);
+            color: #090b12;
+            font-weight: 900;
+            box-shadow: 0 8px 22px color-mix(in srgb, var(--plan-accent) 22%, transparent);
+        }
+        .plan-cta:hover { filter: brightness(1.08); background: var(--plan-accent); }
+        .plan-state {
+            display: flex;
+            min-height: 44px;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 9px;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 12px;
+            background: rgba(255,255,255,.055);
+            color: #cbd5e1;
+            font-size: .78rem;
+            font-weight: 800;
+            text-align: center;
+        }
+        .pricing-note { margin: 18px 0 0; color: #8d9ab3; font-size: .76rem; line-height: 1.5; text-align: center; }
+        .pricing-status { min-height: 24px; margin: 14px 0 0; color: #b9c5dd; text-align: center; font-weight: 700; }
+        .pricing-status.is-success { color: var(--success); }
+        .pricing-status.is-error { color: #fca5a5; }
+        @media (max-width: 920px) { .pricing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 620px) {
+            .site-header { padding: 12px 14px; }
+            .header-nav { gap: 6px; }
+            .header-nav a { padding: 7px 9px; }
+            .wrap { padding-inline: 12px; }
+            .grid, .pricing-grid { grid-template-columns: 1fr; }
+            .pricing-header { flex-direction: column; }
+            .current-plan-badge { width: 100%; }
+            .pricing-card { padding: 19px 17px 17px; }
+            .plan-summary { min-height: 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .pricing-card { transition: none; }
+            .pricing-card:hover { transform: none; }
+        }
     </style>
 </head>
 <body>
@@ -139,7 +313,10 @@
             <a href="/lobby">Lobby</a>
             <a href="/">Tournaments</a>
             <a class="primary" href="/account">My Account</a>
-            <a class="danger" href="/api/auth/logout" onclick="return confirm('Log out of your account?')">Logout</a>
+            <form method="post" action="/api/auth/logout" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="danger" type="submit" onclick="return confirm('Log out of your account?')" style="background:none;border:0;cursor:pointer;font:inherit;">Logout</button>
+            </form>
         </nav>
     </header>
 
@@ -155,6 +332,14 @@
         {% endwith %}
 
         <div class="grid">
+            <section class="card" aria-labelledby="notifications-title">
+                <h2 id="notifications-title">Push notifications</h2>
+                <p>Get new match chat messages and uMshova announcements on this device.</p>
+                <button class="btn" id="match-chat-push-toggle" type="button"
+                        data-endpoint="{{ url_for('match_chat_push.browser_push') }}"
+                        data-worker="{{ url_for('pwa_service_worker') }}" hidden></button>
+                <p id="match-chat-push-status" role="status">Checking notifications…</p>
+            </section>
 
             <!-- Profile -->
             <section class="card">
@@ -175,8 +360,13 @@
                     </div>
                     <div class="form-group">
                         <label class="form-label">{{ profile_form.phone.label.text }}</label>
-                        {{ profile_form.phone(class="form-control", placeholder="e.g. +268 76 000 000 (mobile money)") }}
-                        <div style="font-size:.75rem; color: var(--muted); margin-top:4px;">Required for payments and prize payouts via MojaPOS.</div>
+                        {{ profile_form.phone(class="form-control", placeholder="e.g. +268 76 000 000") }}
+                    </div>
+                    <div class="form-group">
+                        {{ profile_form.mobile_money_number.label(class="form-label") }}
+                        {{ profile_form.mobile_money_number(class="form-control", placeholder="e.g. +268 76 000 000", aria_describedby="mobile-money-help") }}
+                        <div id="mobile-money-help" style="font-size:.75rem; color: var(--muted); margin-top:4px;">Optional. Used for mobile money payments. If blank, we use your phone number.</div>
+                        {% if config.PILOT_MODE %}<div style="font-size:.75rem; color: var(--muted); margin-top:4px;">Identity verification is not required for the current promotional-credit pilot. No cash payout is offered for ordinary pilot tournaments.</div>{% endif %}
                     </div>
                     <div class="form-group">
                         <label class="form-label">{{ profile_form.country.label.text }}</label>
@@ -194,8 +384,24 @@
                         <label class="form-label">{{ profile_form.id_number.label.text }}</label>
                         {{ profile_form.id_number(class="form-control", placeholder="National ID / passport number") }}
                     </div>
+                    <div class="form-group">
+                        {{ profile_form.match_chat.label(class="form-label") }}
+                        {{ profile_form.match_chat(class="form-control") }}
+                    </div>
                     {{ profile_form.submit(class="btn block") }}
                 </form>
+                <div class="upload-block">
+                    <h3>Q-messànger profile image</h3>
+                    <p class="upload-file">This public image may appear to your tournament opponent. Private KYC and ID images are never used.</p>
+                    {% if account.profile_image_path %}
+                        <img src="/account/uploads/{{ account.profile_image_path }}" alt="Current public profile" style="width:72px;height:72px;object-fit:cover;border-radius:50%;margin:8px 0;border:2px solid #EF4036;">
+                    {% endif %}
+                    <form method="post" action="/account/profile-image" enctype="multipart/form-data">
+                        {{ profile_image_form.hidden_tag() }}
+                        {{ profile_image_form.profile_image(class="form-control", accept="image/png,image/jpeg") }}
+                        {{ profile_image_form.submit(class="btn block", style="margin-top:8px;") }}
+                    </form>
+                </div>
             </section>
 
             <!-- Wallet -->
@@ -207,8 +413,9 @@
                         <div class="amount real">E{{ '%.2f'|format(player.real_balance or 0) }}</div>
                     </div>
                     <div class="balance-tile">
-                        <div class="label">Fake balance</div>
-                        <div class="amount fake">E{{ '%.2f'|format(player.fake_balance or 0) }}</div>
+                        <div class="label">Credits</div>
+                        <div class="amount promotional">E{{ '%.2f'|format(player.promotional_credit_balance or 0) }}</div>
+                        <small>Non-withdrawable · valid for 30 days</small>
                     </div>
                 </div>
                 <div class="info-row"><span>Games played</span><strong>{{ player.total_games or 0 }}</strong></div>
@@ -218,16 +425,165 @@
 
                 <div class="upload-block">
                     <h3>💰 Top up wallet</h3>
+                    {% if config.REAL_MONEY_ENABLED %}
                     <div style="display:flex; gap:8px;">
                         <input class="form-control" id="topupAmount" type="number" min="1" step="0.01" placeholder="Amount (SZL)">
                         <button class="btn gold" id="topupBtn">Top up</button>
                     </div>
                     <div class="upload-file" id="topupResult"></div>
-                    {% if account.kyc_status != 'verified' %}
-                        <div class="upload-file">⚠️ Top-ups above the daily limit require verified KYC. Complete the KYC section to unlock.</div>
+                    {% else %}
+                        <div class="upload-file">Real wallet top-ups are currently paused.</div>
                     {% endif %}
                 </div>
             </section>
+
+            {% if config.PILOT_MODE %}
+            <!-- Cup qualification -->
+            <section class="card">
+                <h2>🏆 uMshova Cup Qualification</h2>
+                {% if account.cup_qualification.qualified %}
+                    <div class="balance-tile" style="margin-bottom:14px;">
+                        <div class="label">Current status</div>
+                        <div class="amount promotional" style="font-size:1.45rem;">QUALIFIED</div>
+                        <small>One active seat · {{ account.cup_qualification.active.season }} season</small>
+                    </div>
+                    <div class="info-row"><span>Qualifying tournament</span><strong>#{{ account.cup_qualification.active.source_tournament_id }}</strong></div>
+                    <div class="info-row"><span>Qualifying wins recorded</span><strong>{{ account.cup_qualification.qualifying_wins }}</strong></div>
+                    <div class="info-row"><span>Event</span><strong>{{ account.cup_qualification.active.event_key|replace('-', ' ')|title }}</strong></div>
+                {% else %}
+                    <div class="empty">
+                        Win Position 1 in an eligible ordinary pilot tournament to qualify for the uMshova Cup.
+                    </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            {% if hybrid_available %}
+            <!-- Hybrid discovery profile -->
+            <section class="card">
+                <h2>Hybrid Discovery</h2>
+                <p class="page-sub" style="margin-bottom:14px;">
+                    Tell us what you offer/sell or need to buy. During shadow testing, suggested
+                    tournament pairings are visible only to administrators and do not
+                    change the live bracket.
+                </p>
+                <form method="post" action="/account/discovery" id="hybridDiscoveryForm">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="form-group">
+                        <label class="form-label">
+                            <input type="checkbox" name="is_enabled" {% if hybrid_profile.is_enabled %}checked{% endif %}>
+                            Enable my discovery profile
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Intent</label>
+                        <select class="form-control" name="intent" id="hybridIntent">
+                            <option value="">Select intent</option>
+                            {% for value in hybrid_options.intents %}
+                                <option value="{{ value }}" {% if hybrid_profile.intent == value %}selected{% endif %}>{{ value|title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Category</label>
+                        <select class="form-control" name="category" id="hybridCategory">
+                            <option value="">Select category</option>
+                            {% for value in hybrid_options.categories %}
+                                <option value="{{ value }}" {% if hybrid_profile.category == value %}selected{% endif %}>{{ value|title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Subcategory</label>
+                        <input class="form-control" name="subcategory" id="hybridSubcategory" maxlength="80" value="{{ hybrid_profile.subcategory or '' }}" placeholder="For example: furniture or plumbing">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Location</label>
+                        <input class="form-control" name="location" id="hybridLocation" maxlength="120" value="{{ hybrid_profile.location or '' }}" placeholder="Town, region or service area">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Profile caption</label>
+                        <select class="form-control" name="predefined_caption" id="hybridCaption">
+                            <option value="">Select caption</option>
+                            {% for caption in hybrid_options.caption_templates %}
+                                <option
+                                    value="{{ caption.code }}"
+                                    data-intent="{{ caption.intent }}"
+                                    data-category="{{ caption.category or '' }}"
+                                    data-template="{{ caption.template_text }}"
+                                    {% if hybrid_profile.predefined_caption == caption.code %}selected{% endif %}
+                                >{{ caption.display_name }} — {{ caption.template_text }}</option>
+                            {% endfor %}
+                        </select>
+                        <div class="upload-file" id="hybridCaptionPreview" style="margin-top:8px;{% if not hybrid_profile.caption_preview %}display:none;{% endif %}">Preview: {{ hybrid_profile.caption_preview or '' }}</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Custom caption <small>(administrator review required)</small></label>
+                        <textarea class="form-control" name="custom_caption" maxlength="280" rows="3">{{ hybrid_profile.custom_caption or '' }}</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">
+                            <input type="checkbox" name="is_visible" {% if hybrid_profile.is_visible %}checked{% endif %}>
+                            Visible to opponents by default (you can hide it for an individual game)
+                        </label>
+                    </div>
+                    {% if hybrid_profile.moderation_status == 'pending_review' %}
+                        <div class="flash" style="margin-bottom:12px;">Custom caption pending administrator review.</div>
+                    {% elif hybrid_profile.moderation_status == 'approved' %}
+                        <div class="flash success" style="margin-bottom:12px;">Custom caption approved. You may enable profile visibility.</div>
+                    {% elif hybrid_profile.moderation_status == 'rejected' %}
+                        <div class="flash error" style="margin-bottom:12px;">Custom caption rejected{% if hybrid_profile.moderation_note %}: {{ hybrid_profile.moderation_note }}{% endif %}. Profile visibility remains off.</div>
+                    {% endif %}
+                    <button class="btn block" type="submit">Save discovery profile</button>
+                </form>
+
+                <hr style="margin:22px 0;border:0;border-top:1px solid rgba(255,255,255,.14);">
+                <h3>Hybrid safety controls</h3>
+                <p class="page-sub">Blocks are mutual exclusions for future discovery, matching and chat. Reports are private to administrators.</p>
+                <form method="post" action="/account/discovery/block" style="margin-bottom:14px;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="form-group">
+                        <label class="form-label">Block a player by username</label>
+                        <input class="form-control" name="username" maxlength="80" required placeholder="Player username">
+                    </div>
+                    <button class="btn" type="submit">Block player</button>
+                </form>
+                {% if hybrid_blocks %}
+                    <div style="margin-bottom:18px;">
+                        {% for block in hybrid_blocks %}
+                            <form method="post" action="/account/discovery/unblock" style="display:inline-block;margin:4px;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="blocked_user_id" value="{{ block.blocked_user_id }}">
+                                <button class="btn" type="submit">Unblock {{ block.blocked_username }}</button>
+                            </form>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+                <form method="post" action="/account/discovery/report">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="form-group">
+                        <label class="form-label">Report a player privately</label>
+                        <input class="form-control" name="username" maxlength="80" required placeholder="Player username">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Reason</label>
+                        <select class="form-control" name="reason_code" required>
+                            {% for value in hybrid_options.report_reasons %}
+                                <option value="{{ value }}">{{ value|replace('_', ' ')|title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Details</label>
+                        <textarea class="form-control" name="details" maxlength="1000" rows="3" placeholder="Describe what happened"></textarea>
+                    </div>
+                    <button class="btn" type="submit">Submit private report</button>
+                </form>
+                {% if hybrid_reports %}
+                    <p class="page-sub" style="margin-top:12px;">Your submitted reports: {{ hybrid_reports|length }}</p>
+                {% endif %}
+            </section>
+            {% endif %}
 
             <!-- KYC -->
             <section class="card">
@@ -276,20 +632,109 @@
             </section>
         </div>
 
+        <section class="card" style="margin-top:18px;">
+            <h2>🤝 Invite &amp; Earn Tournament Credit</h2>
+            <p class="page-sub">
+                Referral codes are available to every user on every plan. Share your code;
+                after the new player completes their first valid tournament,{% if config.PILOT_MODE %} you receive
+                10 credits for playing.
+                {% else %} you receive E10 real non-withdrawable balance to play with.{% endif %}
+            </p>
+            <div class="form-group">
+                <label class="form-label" for="referralCode">Your referral code</label>
+                <input id="referralCode" class="form-control" type="text"
+                       value="{{ referral.code }}" readonly aria-describedby="referralStats">
+            </div>
+            <p id="referralStats" class="page-sub">
+                {{ referral.rewarded_referrals }} rewarded · {{ referral.pending_referrals }} pending
+            </p>
+        </section>
+
+        <section class="card pricing-showcase" aria-labelledby="pricingTitle">
+            <div class="pricing-header">
+                <div>
+                    <p class="pricing-kicker">Play · Promote · Connect</p>
+                    <h2 class="pricing-title" id="pricingTitle">Choose how far your business can reach</h2>
+                    <p class="pricing-intro">Buyers build demand for free. Upgrade when you want smarter seller matching, wider bracket discovery or automatic alerts.</p>
+                </div>
+                <div class="current-plan-badge" aria-label="Your current pricing plan">
+                    <span>Your current plan</span>
+                    <strong>{{ pricing_entitlement.plan_code|replace('_', ' ')|title }}</strong>
+                    {% if pricing_entitlement.expires_at %}<small>Expires {{ pricing_entitlement.expires_at }}</small>{% else %}<small>No expiry</small>{% endif %}
+                </div>
+            </div>
+            <div class="pricing-grid">
+                {% for plan in pricing_catalog.plans %}
+                    <article class="pricing-card pricing-card--{{ plan.code }}{% if pricing_entitlement.plan_code == plan.code %} is-current{% endif %}{% if plan.code != 'free' and not plan.purchasable %} is-unavailable{% endif %}">
+                        {% if pricing_entitlement.plan_code == plan.code %}
+                            <span class="plan-ribbon">Current</span>
+                        {% elif plan.code == 'hybrid_plus' %}
+                            <span class="plan-ribbon">Best reach</span>
+                        {% elif plan.code == 'premium' %}
+                            <span class="plan-ribbon">Coming next</span>
+                        {% endif %}
+                        <div class="plan-topline">
+                            <span class="plan-icon" aria-hidden="true">{% if plan.code == 'free' %}🌱{% elif plan.code == 'hybrid' %}🎯{% elif plan.code == 'hybrid_plus' %}🚀{% else %}👑{% endif %}</span>
+                            <div>
+                                <h3 class="plan-name">{{ plan.name }}</h3>
+                                <p class="plan-scope">{% if plan.code == 'free' %}Create demand{% elif plan.code == 'hybrid' %}Inside your bracket{% elif plan.code == 'hybrid_plus' %}Across open brackets{% else %}Automatic alerts{% endif %}</p>
+                            </div>
+                        </div>
+                        <div class="plan-price">
+                            <span class="currency">E</span><span class="amount">{{ '%.0f'|format(plan.price_emalangeni) }}</span>
+                            <span class="period">{% if plan.duration_days %}/ {{ plan.duration_days }} days{% else %}/ forever{% endif %}</span>
+                        </div>
+                        <p class="plan-summary">{{ plan.summary }}</p>
+                        <ul class="plan-features">
+                            {% for feature in plan.features %}<li>{{ feature }}</li>{% endfor %}
+                        </ul>
+                        <div class="plan-action">
+                            {% if plan.code == 'free' %}
+                                <span class="plan-state">✓ Always available</span>
+                            {% elif plan.purchasable %}
+                                <button class="btn plan-cta plan-purchase" data-plan-code="{{ plan.code }}">Choose {{ plan.name }}</button>
+                            {% elif plan.code == 'premium' %}
+                                <span class="plan-state">🔒 Awaiting WhatsApp alerts</span>
+                            {% else %}
+                                <span class="plan-state">🔒 Not enabled yet</span>
+                            {% endif %}
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+            <p class="pricing-note">Paid plans are non-renewing. Matching indicates potential relevance and does not guarantee a sale or customer.</p>
+            <p id="pricingPurchaseStatus" class="pricing-status" role="status" aria-live="polite"></p>
+        </section>
+
         <!-- Recent transactions -->
         <section class="card" style="margin-top:18px;">
             <h2>🧾 Recent Transactions</h2>
             {% if transactions %}
                 <table>
                     <thead>
-                        <tr><th>Date</th><th>Type</th><th>Description</th><th>Amount</th></tr>
+                        <tr><th>Date</th><th>Type</th><th>Description</th><th>Status</th><th>Amount</th></tr>
                     </thead>
                     <tbody>
                         {% for tx in transactions %}
                             <tr>
                                 <td>{{ tx.created_at.strftime('%d %b %Y %H:%M') }}</td>
                                 <td>{{ tx.transaction_type|replace('_', ' ')|title }}</td>
-                                <td>{{ tx.description or '—' }}</td>
+                                <td>
+                                    {% if tx.payment_environment and tx.external_ref_id %}
+                                        Reference: {{ tx.external_ref_id }}
+                                    {% else %}
+                                        {{ tx.description or '—' }}
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if tx.payment_environment and tx.status in ('initiated', 'pending', 'processing') %}
+                                        Awaiting confirmation
+                                    {% elif tx.payment_environment or tx.status == 'completed' %}
+                                        {{ tx.status|default('Unknown', true)|title }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
                                 <td class="{% if tx.amount > 0 %}tx-positive{% else %}tx-negative{% endif %}">
                                     {{ '+' if tx.amount > 0 else '' }}E{{ '%.2f'|format(tx.amount) }}
                                 </td>
@@ -305,6 +750,36 @@
 
 
     <script>
+        document.querySelectorAll('.plan-purchase').forEach(function (button) {
+            button.addEventListener('click', async function () {
+                var status = document.getElementById('pricingPurchaseStatus');
+                if (!confirm('Start this non-renewing plan payment?')) return;
+                button.disabled = true;
+                status.className = 'pricing-status';
+                status.textContent = 'Starting payment…';
+                try {
+                    var response = await fetch('/api/pricing/purchases', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({plan_code: button.dataset.planCode})
+                    });
+                    var payload = await response.json();
+                    if (!response.ok) throw new Error(payload.error || 'Payment could not start');
+                    status.textContent = payload.message;
+                    status.classList.add('is-success');
+                    if (payload.purchase && payload.purchase.status === 'completed') {
+                        setTimeout(function () { window.location.reload(); }, 800);
+                    }
+                } catch (error) {
+                    status.textContent = error.message;
+                    status.classList.add('is-error');
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        });
+
         (function () {
             var btn = document.getElementById('topupBtn');
             var amountInput = document.getElementById('topupAmount');
@@ -324,13 +799,10 @@
                     var data = await res.json();
                     if (!res.ok) {
                         result.textContent = '⚠️ ' + (data.error || 'Topup failed');
-                    } else if (data.mock) {
-                        result.textContent = '✓ Mock topup complete. New balance: E' + Number(data.new_balance).toFixed(2);
-                        setTimeout(function () { window.location.reload(); }, 1200);
                     } else if (data.payment_url) {
                         window.location.href = data.payment_url;
                     } else {
-                        result.textContent = '✓ Payment initiated — check your phone (MTN MoMo) to approve. Wallet is credited automatically on confirmation.';
+                        result.textContent = '✓ Payment initiated — check your phone (MTN MoMo) to approve. Reference: ' + data.reference;
                     }
                 } catch (e) {
                     result.textContent = '⚠️ Network error. Try again.';
@@ -339,7 +811,55 @@
                 }
             });
         })();
+
+        (function () {
+            var intent = document.getElementById('hybridIntent');
+            var category = document.getElementById('hybridCategory');
+            var subcategory = document.getElementById('hybridSubcategory');
+            var location = document.getElementById('hybridLocation');
+            var caption = document.getElementById('hybridCaption');
+            var preview = document.getElementById('hybridCaptionPreview');
+            if (!intent || !category || !caption || !preview) return;
+
+            function renderTemplate(template) {
+                return String(template || '')
+                    .replaceAll('{category}', category.value || 'your category')
+                    .replaceAll('{subcategory}', subcategory.value.trim() || 'your item or skill')
+                    .replaceAll('{location}', location.value.trim() || 'your area');
+            }
+
+            function refreshCaptions() {
+                var selectedStillAvailable = false;
+                Array.prototype.forEach.call(caption.options, function (option, index) {
+                    if (index === 0) return;
+                    var intentMatches = !intent.value || option.dataset.intent === intent.value;
+                    var categoryMatches = !category.value || !option.dataset.category || option.dataset.category === category.value;
+                    option.hidden = !(intentMatches && categoryMatches);
+                    option.disabled = option.hidden;
+                    if (option.selected && !option.hidden) selectedStillAvailable = true;
+                });
+                if (!selectedStillAvailable && caption.selectedIndex > 0) caption.value = '';
+                refreshPreview();
+            }
+
+            function refreshPreview() {
+                var option = caption.options[caption.selectedIndex];
+                if (!option || !option.value || option.disabled) {
+                    preview.style.display = 'none';
+                    preview.textContent = '';
+                    return;
+                }
+                preview.textContent = 'Preview: ' + renderTemplate(option.dataset.template);
+                preview.style.display = '';
+            }
+
+            intent.addEventListener('change', refreshCaptions);
+            category.addEventListener('change', refreshCaptions);
+            caption.addEventListener('change', refreshPreview);
+            subcategory.addEventListener('input', refreshPreview);
+            location.addEventListener('input', refreshPreview);
+            refreshCaptions();
+        })();
     </script>
 </body>
 </html>
-

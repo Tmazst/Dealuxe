@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include '_pwa_head.html' %}
+    {% include '_security_head.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tournament Bracket</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ stylesheet_url('css/style.css') }}">
     <style>
         .bracket-container {
             min-height: 100vh;
@@ -198,6 +200,28 @@
             font-weight: 700;
             font-size: 0.9rem;
             flex-shrink: 0;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .bracket-avatar-image {
+            width: 100%;
+            height: 100%;
+            display: block;
+            object-fit: cover;
+        }
+
+        .bracket-avatar-image[hidden],
+        .player-avatar.has-image .bracket-avatar-fallback {
+            display: none !important;
+        }
+
+        .bracket-avatar-fallback {
+            display: flex;
+            width: 100%;
+            height: 100%;
+            align-items: center;
+            justify-content: center;
         }
 
         .player-name {
@@ -411,6 +435,10 @@
             white-space: nowrap;
         }
 
+        .match-live-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+        .match-live-actions .match-status { margin: 0; }
+        .match-live-actions .btn-bracket { width: auto; min-height: 44px; }
+        .btn-watch { border: 1px solid var(--gold); color: var(--gold); text-decoration: none; }
         .btn-bracket {
             padding: 12px 25px;
             border: none;
@@ -593,19 +621,19 @@
                     <div class="medal-icon">🥇</div>
                     <div class="medal-placement">1st Place</div>
                     <div class="medal-player" id="winner-name">---</div>
-                    <div class="medal-prize" id="winner-prize">E0</div>
+                    <div class="medal-prize" id="winner-prize">{% if config.PILOT_MODE %}Cup qualifier{% else %}E0{% endif %}</div>
                 </div>
                 <div class="medal-card">
                     <div class="medal-icon">🥈</div>
                     <div class="medal-placement">2nd Place</div>
                     <div class="medal-player" id="runner-up-name">---</div>
-                    <div class="medal-prize" id="runner-up-prize">E0</div>
+                    <div class="medal-prize" id="runner-up-prize">{% if config.PILOT_MODE %}Placement recorded{% else %}E0{% endif %}</div>
                 </div>
                 <div class="medal-card">
                     <div class="medal-icon">🥉</div>
                     <div class="medal-placement">3rd Place</div>
                     <div class="medal-player" id="third-place-name">---</div>
-                    <div class="medal-prize" id="third-place-prize">E0</div>
+                    <div class="medal-prize" id="third-place-prize">{% if config.PILOT_MODE %}Placement recorded{% else %}E0{% endif %}</div>
                 </div>
             </div>
         </div>
@@ -627,6 +655,7 @@
         const socket = io({
             transports: {{ config.SOCKET_TRANSPORTS|tojson }}
         });
+        const pilotMode = {{ config.PILOT_MODE|tojson }};
 
         let tournamentData = {};
         const tournamentCode = '{{ tournament_code }}';
@@ -888,15 +917,48 @@
             const matchByBracket = new Map(matches.map((match) => [match.bracket_id, match]));
             const prizes = tournamentData.prizes || [];
             const prizeByUser = {};
-            prizes.forEach((p) => {
-                if (p && p.user_id != null && Number(p.amount) > 0) prizeByUser[p.user_id] = Number(p.amount);
-            });
+            if (!pilotMode && tournament.cash_prizes_enabled !== false) {
+                prizes.forEach((p) => {
+                    if (p && p.user_id != null && Number(p.amount) > 0) prizeByUser[p.user_id] = Number(p.amount);
+                });
+            }
             const statusLabel = (status) => ({
                 scheduled: 'Ready to play', in_progress: 'Live now', completed: 'Completed', pending: 'Waiting'
             }[status] || status);
+            const bindBracketAvatars = (entries) => {
+                document.querySelectorAll('#bracket-wrapper .player-avatar').forEach((avatar, index) => {
+                    const entry = entries[index] || {};
+                    const fallback = document.createElement('span');
+                    fallback.className = 'bracket-avatar-fallback';
+                    fallback.textContent = (entry.name || '?').charAt(0).toUpperCase();
+                    avatar.textContent = '';
+                    avatar.appendChild(fallback);
+                    if (!entry.url) return;
+                    const image = document.createElement('img');
+                    image.className = 'bracket-avatar-image';
+                    image.alt = (entry.name || 'Player') + ' profile image';
+                    image.hidden = true;
+                    const showImage = () => {
+                        image.hidden = false;
+                        avatar.classList.add('has-image');
+                    };
+                    const showFallback = () => {
+                        image.hidden = true;
+                        avatar.classList.remove('has-image');
+                    };
+                    image.addEventListener('load', showImage, { once: true });
+                    image.addEventListener('error', showFallback, { once: true });
+                    avatar.insertBefore(image, fallback);
+                    image.src = entry.url;
+                    if (image.complete) {
+                        if (image.naturalWidth > 0) showImage();
+                        else showFallback();
+                    }
+                });
+            };
             const wrapper = document.getElementById('bracket-wrapper');
 
-            document.getElementById('tournament-name').textContent = tournament.tournament_name || 'Tournament';
+            document.getElementById('tournament-name').textContent = (tournament.is_promotional ? 'PROMOTIONAL — ' : '') + (tournament.tournament_name || 'Tournament');
             const live = matches.filter((match) => match.status === 'in_progress').length;
             const complete = matches.filter((match) => match.status === 'completed').length;
             const nextRound = rounds.find((round) => round.matches.some((slot) => slot.status === 'scheduled' || slot.status === 'in_progress'));
@@ -905,6 +967,7 @@
             document.getElementById('live-count').textContent = live;
             document.getElementById('completed-count').textContent = complete;
 
+            const avatarEntries = [];
             wrapper.innerHTML = rounds.map((round) => `
                 <div class="bracket-column">
                     <div class="bracket-title">${escapeHtml(round.round_name).toUpperCase()}</div>
@@ -927,9 +990,10 @@
                             actionsHtml = `<div class="match-status status-rolling" data-roll-deadline="${escapeHtml(match.roll.deadline || '')}">🎲 Rolling... <span class="roll-countdown">10:00</span></div>`;
                         } else if (status === 'in_progress' && match.room_code) {
                             // Direct link into the multiplayer game UI
-                            actionsHtml = isParticipant
-                                ? `<a class="btn-bracket btn-share" href="/game/${escapeHtml(match.room_code)}">▶ Join game</a>`
-                                : `<div class="match-status status-live">🔴 LIVE NOW</div>`;
+                            actionsHtml = `<div class="match-live-actions">${isParticipant
+                                ? `<a class="btn-bracket btn-share" href="/game/${encodeURIComponent(match.room_code)}">▶ Join game</a>`
+                                : '<span class="match-status status-live">🔴 Live game</span>'}
+                                <a class="btn-bracket btn-watch" href="/watch/${encodeURIComponent(match.room_code)}">◉ Watch game</a></div>`;
                         } else if (canStart) {
                             actionsHtml = `<button class="btn-bracket btn-share" onclick="startMatch(${Number(match.id)})">Start match</button>`;
                         } else if (canRoll) {
@@ -940,6 +1004,10 @@
 
                         const firstWinner = slot.winner_id === slot.player1_id ? ' winner' : '';
                         const secondWinner = slot.winner_id === slot.player2_id ? ' winner' : '';
+                        avatarEntries.push(
+                            { name: slot.player1_name, url: slot.player1_avatar_url },
+                            { name: slot.player2_name, url: slot.player2_avatar_url }
+                        );
                         return `<div class="match-box ${escapeHtml(status)}">
                             <div class="match-header"><span class="match-round">Match ${slot.match_number}</span><span class="match-time">${escapeHtml(statusLabel(status))}</span></div>
                             <div class="match-players">
@@ -950,6 +1018,8 @@
                         </div>`;
                     }).join('')}
                 </div>`).join('');
+
+            bindBracketAvatars(avatarEntries);
 
             renderNextMatchCallout();
         }
@@ -1004,7 +1074,14 @@
                 const nameEl = document.getElementById(nameId);
                 const prizeEl = document.getElementById(prizeId);
                 if (nameEl) nameEl.textContent = entry.username || '—';
-                if (prizeEl) prizeEl.textContent = `E${Number(entry.amount || 0).toFixed(2)}`;
+                if (prizeEl) {
+                    const qualifierLabel = entry.qualification_status === 'duplicate_win'
+                        ? 'Already qualified'
+                        : 'Cup qualifier';
+                    prizeEl.textContent = t.is_promotional && !t.wallet_payouts_enabled ? 'Placement recorded' : (pilotMode || t.cash_prizes_enabled === false)
+                        ? (placement === 1 ? qualifierLabel : 'Placement recorded')
+                        : `E${Number(entry.amount || 0).toFixed(2)}`;
+                }
             };
             fill('winner-name', 'winner-prize', 1);
             fill('runner-up-name', 'runner-up-prize', 2);

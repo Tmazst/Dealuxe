@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include '_security_head.html' %}
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard</title>
     <style>
         body { font-family: Arial, sans-serif; margin: 24px; background: #f7f8fb; color: #222; }
@@ -13,16 +15,48 @@
         button { margin-right: 8px; margin-top: 4px; }
         .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
         .status { font-size: 0.95em; color: #555; }
+        #pendingReversalNotice { padding: 10px 12px; border-radius: 7px; background: #fff3d4; }
+        #pendingReversalNotice a { color: #664300; }
         .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
         .summary-card { background: #f3f6fb; border-radius: 10px; padding: 14px; }
         .summary-card strong { display: block; font-size: 1.2rem; margin-top: 6px; }
         .pill { display: inline-block; padding: 4px 8px; border-radius: 999px; background: #e3eeff; color: #2953bb; font-size: 0.82rem; }
+        .form-grid { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 12px; }
+        .form-grid label { display: grid; gap: 6px; color: #445; font-weight: 700; }
+        #pushRecipient[hidden] { display: none; }
+        .form-grid input, .form-grid textarea { width: 100%; padding: 8px 10px; border: 1px solid #cfd6e3; border-radius: 7px; }
+        .form-grid .full-width { grid-column: 1 / -1; }
+        *, *::before, *::after { box-sizing: border-box; }
+        .skip-link { position: fixed; top: 8px; left: 8px; z-index: 10000; padding: 10px 14px; border-radius: 8px; background: #111827; color: white; font-weight: 700; transform: translateY(-160%); }
+        .skip-link:focus { transform: translateY(0); outline: 3px solid #EF4036; outline-offset: 2px; }
+        button, input, select, textarea { min-height: 38px; font: inherit; }
+        button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid #EF4036; outline-offset: 2px; }
+        .panel { overflow-x: auto; }
+        table { min-width: 720px; }
+        @media (max-width: 700px) {
+            body { margin: 10px; }
+            .panel { padding: 12px; }
+            .controls { align-items: stretch; }
+            .controls > label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+            .controls input:not([type="checkbox"]), .controls select { width: 100%; max-width: 100%; }
+            #newCaptionText, #cupPositions58Reason, #cupPositions910Reason { min-width: 0 !important; }
+            button { min-height: 44px; }
+            .summary-grid { grid-template-columns: 1fr; }
+            .form-grid { grid-template-columns: 1fr; }
+            .form-grid .full-width { grid-column: auto; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+        }
     </style>
 </head>
 <body>
+    <a class="skip-link" href="#admin-main">Skip to admin content</a>
+    <main id="admin-main" tabindex="-1">
     <div class="panel">
         <h1>Admin Dashboard</h1>
-        <p class="status" id="status">Loading...</p>
+        <p id="pendingReversalNotice" hidden><strong><a href="#disputesTable" id="pendingReversalLink"></a></strong></p>
+        <p class="status" id="status" role="status" aria-live="polite">Loading...</p>
         <div class="summary-grid" id="summaryGrid"></div>
     </div>
 
@@ -36,7 +70,7 @@
             <button id="reloadButton">Reload</button>
         </div>
         <h2>Users</h2>
-        <table id="usersTable">
+        <table id="usersTable" aria-label="User administration">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -46,7 +80,9 @@
                     <th>Admin</th>
                     <th>Super</th>
                     <th>Real Balance</th>
-                    <th>Fake Balance</th>
+                    <th>Promotional Credits</th>
+                    <th>Credits Expire</th>
+                    <th>Verified Invites</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -55,8 +91,29 @@
     </div>
 
     <div class="panel">
+        <h2>Send a push notification</h2>
+        <form id="pushNotificationForm" class="form-grid" method="post"
+              data-endpoint="{{ url_for('admin.send_notification') }}">
+            <label>Audience
+                <select name="audience">
+                    <option value="user">One user</option>
+                    <option value="everyone">Everyone with push notifications enabled</option>
+                </select>
+            </label>
+            <label id="pushRecipient">Recipient username
+                <input name="username" required maxlength="80">
+            </label>
+            <label class="full-width">Message
+                <textarea name="message" required rows="3" maxlength="280"></textarea>
+            </label>
+            <div><button type="submit">Send notification</button></div>
+        </form>
+        <p id="pushNotificationStatus" role="status"></p>
+    </div>
+
+    <div class="panel">
         <h2>Tournaments</h2>
-        <table id="tournamentsTable">
+        <table id="tournamentsTable" aria-label="Tournament administration">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -75,6 +132,118 @@
 
     <div class="panel">
         <div class="controls">
+            <h2 style="margin-right:auto;">uMshova Cup Qualification Roster</h2>
+            <label>
+                Seats:
+                <select id="cupCapacity">
+                    <option value="16">16</option>
+                    <option value="32">32</option>
+                    <option value="64" selected>64</option>
+                </select>
+            </label>
+            <label>
+                Status:
+                <select id="cupStatusFilter">
+                    <option value="">All</option>
+                    <option value="qualified">Qualified</option>
+                    <option value="checked_in">Checked In</option>
+                    <option value="reserve">Reserve</option>
+                    <option value="duplicate_win">Additional Win</option>
+                    <option value="revoked">Revoked</option>
+                    <option value="replaced">Replaced</option>
+                </select>
+            </label>
+            <button id="reloadCupRoster">Reload</button>
+            <a href="#cupEventDetailsPanel">Cup event details</a>
+            <button id="createCupTournament" data-action="createCupTournament" disabled>Create and start Cup</button>
+        </div>
+        <p class="status">Empty Cups can mix automatic qualifiers from eligible Standard (4-player), Premium (8-player), and Deluxe (16-player) tournament winners with seats assigned manually by admins. When an empty Cup is created, existing checked-in winners are seated first, followed by other qualified winners, up to the winner allocation.</p>
+        <div class="controls" style="margin-top:12px;">
+            <label>
+                Creation option:
+                <select id="cupCreationMode">
+                    <option value="roster">Create and start from full roster</option>
+                    <option value="empty">Create empty Cup with reserved seats</option>
+                </select>
+            </label>
+            <button type="button" id="setupEmptyTestCup">Set up empty test Cup</button>
+            <label>Ordinary tournament winners <input id="cupBracketWinnerSeats" type="number" min="0" max="64" step="1" value="64" style="width:85px;"></label>
+            <label>Admin-invite seats <input id="cupAdminInviteSeats" type="number" min="0" value="0" style="width:85px;"></label>
+            <label>Sponsor seats <input id="cupSponsorSeats" type="number" min="0" value="0" style="width:85px;"></label>
+            <label>Testing seats <input id="cupTestingSeats" type="number" min="0" value="0" style="width:85px;"></label>
+        </div>
+        <p class="status">For a test session, choose a capacity, select “Set up empty test Cup”, then create it. For a mixed Cup, set winner and manual seat counts so they add up to the Cup capacity.</p>
+        <div class="summary-grid" id="cupSummaryGrid"></div>
+        <p class="status" id="cupRosterStatus" role="status" aria-live="polite"></p>
+        <table id="cupRosterTable" aria-label="uMshova Cup qualification roster">
+            <thead>
+                <tr>
+                    <th>Seat</th>
+                    <th>Player</th>
+                    <th>Season / Event</th>
+                    <th>Source Tournament</th>
+                    <th>Status</th>
+                    <th>Cup seat</th>
+                    <th>Qualified</th>
+                    <th>Notes</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div class="panel" id="cupAllocatedSeatPanel">
+        <h2>Cup Seat Management</h2>
+        <p class="status">Use this before locking the Cup. Qualified winners can be seated from the roster above; manual seats are for administrator invites, sponsors and testing participants. Every change is recorded with a reason.</p>
+        <div class="controls">
+            <label>Cup ID <input id="allocatedCupId" type="number" min="1" style="width:90px;"></label>
+            <label>Find registered player <input id="allocatedCupPlayerSearch" type="search" maxlength="120" placeholder="Name or email"></label>
+            <button data-action="findAllocatedCupPlayer">Find player</button>
+            <label>Choose player
+                <select id="allocatedCupPlayerMatches" style="min-width:210px;">
+                    <option value="">Search for a player first</option>
+                </select>
+            </label>
+            <label>User ID <input id="allocatedCupUserId" type="number" min="1" style="width:100px;"></label>
+            <label>Seat source
+                <select id="allocatedCupSeatSource">
+                    <option value="admin_invite">Administrator invite</option>
+                    <option value="sponsor">Sponsor participant</option>
+                    <option value="testing">Testing participant</option>
+                </select>
+            </label>
+            <label>Reference <input id="allocatedCupReference" type="text" maxlength="120" placeholder="Sponsor or invitation reference"></label>
+            <label>Reason <input id="allocatedCupReason" type="text" maxlength="500" placeholder="Required audited reason"></label>
+            <button data-action="syncCupQualifiers">Sync qualified winners</button>
+            <button data-action="assignAllocatedCupSeat">Assign seat</button>
+            <button data-action="startAllocatedCup">Lock and start Cup</button>
+        </div>
+        <p class="status" id="allocatedCupStatus" role="status" aria-live="polite">Create or load an empty Cup to manage its seat allocations.</p>
+    </div>
+
+    <div class="panel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Cup Placement Administration</h2>
+            <label>
+                Cup tournament ID:
+                <input id="cupPlacementTournamentId" type="number" min="1" aria-label="Cup tournament ID" style="width:100px;">
+            </label>
+            <button data-action="loadCupPlacements">Load placements</button>
+        </div>
+        <p class="status" id="cupPlacementStatus" role="status" aria-live="polite">Load a Cup to manage the shared 5th–10th prize group.</p>
+        <div class="summary-grid" id="cupPlacementSummary"></div>
+        <h3>Shared 5th–10th Prize Recipients</h3>
+        <p class="status">Select six eligible eliminated players. They form one equal-prize group and are not ranked against one another.</p>
+        <div class="controls">
+            <select id="cupSharedRecipients" multiple size="10" aria-label="Shared prize recipients" style="min-width:320px;"></select>
+            <input id="cupSharedRecipientsReason" type="text" aria-label="Reason for selecting shared prize recipients" placeholder="Selection reason" style="min-width:320px;">
+            <button data-action="saveCupSharedRecipients">Save shared prize group</button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="controls">
             <h2 style="margin-right:auto;">Disputes</h2>
             <label>
                 Filter:
@@ -88,7 +257,7 @@
             </label>
             <button id="reloadDisputes">Reload</button>
         </div>
-        <table id="disputesTable">
+        <table id="disputesTable" aria-label="Dispute administration">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -104,16 +273,215 @@
         </table>
     </div>
 
+    <div class="panel" id="hybridProfilesPanel" style="display:none;">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Hybrid Discovery Profiles</h2>
+            <button id="reloadHybridProfiles">Reload</button>
+        </div>
+        <p class="status">Private MVP profiles only. Round 1 matching and Q-messànger follow their selected switches; public discovery remains disabled.</p>
+        <table id="hybridProfilesTable" aria-label="Hybrid discovery profiles">
+            <thead>
+                <tr>
+                    <th>Player</th>
+                    <th>Enabled</th>
+                    <th>Intent</th>
+                    <th>Category</th>
+                    <th>Location</th>
+                    <th>Visible</th>
+                    <th>Chat preference</th>
+                    <th>Moderation</th>
+                    <th>Caption</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div class="panel" id="hybridSettingsPanel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Hybrid MVP Settings</h2>
+            <button id="saveHybridSettings">Save settings</button>
+        </div>
+        <p class="status" id="hybridSettingsStatus" role="status" aria-live="polite">Loading Hybrid settings...</p>
+        <div class="summary-grid">
+            <label class="summary-card">
+                <span class="pill">Master</span>
+                <strong><input type="checkbox" id="settingHybridEnabled"> Enable Hybrid foundation</strong>
+            </label>
+            <label class="summary-card">
+                <span class="pill">Profiles</span>
+                <strong><input type="checkbox" id="settingHybridProfile"> Enable player profiles</strong>
+            </label>
+            <label class="summary-card">
+                <span class="pill">Observation only</span>
+                <strong><input type="checkbox" id="settingHybridShadow"> Enable matching shadow audits</strong>
+            </label>
+            <label class="summary-card">
+                <span class="pill">Live Round 1</span>
+                <strong><input type="checkbox" id="settingHybridLive"> Use Hybrid pairs in ordinary tournaments</strong>
+            </label>
+            <label class="summary-card">
+                <span class="pill">Private game chat</span>
+                <strong><input type="checkbox" id="settingHybridChat"> Enable Q-messànger for consenting opponents</strong>
+            </label>
+            <label class="summary-card">
+                <span class="pill">Open brackets</span>
+                <strong><input type="checkbox" id="settingHybridDiscovery"> Enable privacy-safe bracket discovery</strong>
+            </label>
+        </div>
+        <h3>Locked for this MVP stage</h3>
+        <div id="hybridLockedSettings" class="status"></div>
+        <p class="status">Manage seeking, selling and collaboration wording in the caption catalogue below. Custom player captions still require moderation.</p>
+    </div>
+
+    <div class="panel" id="pricingSettingsPanel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Paid Plan Settings</h2>
+            <button id="savePricingSettings">Save plan settings</button>
+        </div>
+        <p class="status" id="pricingSettingsStatus" role="status" aria-live="polite">Loading paid plan settings...</p>
+        <div class="summary-grid">
+            <label class="summary-card">
+                <span class="pill">Master sales switch</span>
+                <strong><input type="checkbox" id="settingPricingEnabled"> Allow paid-plan purchases</strong>
+            </label>
+            <label class="summary-card">
+                <span class="pill">E20 pass</span>
+                <strong><input type="checkbox" id="settingPricingHybrid"> Sell Hybrid</strong>
+            </label>
+            <label class="summary-card">
+                <span class="pill">E40 pass</span>
+                <strong><input type="checkbox" id="settingPricingHybridPlus"> Sell Hybrid+</strong>
+            </label>
+        </div>
+        <h3>Plan terms</h3>
+        <div id="pricingPlanTerms" class="status"></div>
+        <h3>Locked until its benefit is live</h3>
+        <div id="pricingLockedSettings" class="status"></div>
+        <p class="status">The master switch stops all new sales immediately. Existing passes keep their recorded expiry, while Hybrid capability switches remain the operational kill switches.</p>
+    </div>
+
+    <div class="panel" id="hybridCaptionCataloguePanel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Hybrid Caption Catalogue</h2>
+            <button id="reloadHybridCaptions">Reload</button>
+        </div>
+        <p class="status" id="hybridCaptionStatus" role="status" aria-live="polite">Loading caption templates...</p>
+        <div class="controls">
+            <input id="newCaptionCode" aria-label="New caption code" placeholder="code_like_this" maxlength="80">
+            <input id="newCaptionName" aria-label="New caption display name" placeholder="Display name" maxlength="120">
+            <select id="newCaptionIntent" aria-label="New caption intent">
+                <option value="selling">Selling</option>
+                <option value="seeking">Seeking</option>
+                <option value="collaboration">Collaboration</option>
+            </select>
+            <select id="newCaptionCategory" aria-label="New caption category">
+                <option value="">Any category</option>
+                <option value="products">Products</option>
+                <option value="services">Services</option>
+                <option value="jobs">Jobs</option>
+                <option value="business">Business</option>
+                <option value="community">Community</option>
+                <option value="other">Other</option>
+            </select>
+            <input id="newCaptionOrder" aria-label="New caption display order" type="number" min="0" max="10000" value="100" style="width:90px;">
+        </div>
+        <div class="controls">
+            <input id="newCaptionText" aria-label="New caption template wording" placeholder="Example: I offer {subcategory} services in {location}." maxlength="280" style="min-width:520px;flex:1;">
+            <button id="createHybridCaption">Add caption</button>
+        </div>
+        <table id="hybridCaptionTable" aria-label="Hybrid caption catalogue">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Display name</th>
+                    <th>Intent</th>
+                    <th>Category</th>
+                    <th>Template wording</th>
+                    <th>Order</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div class="panel" id="hybridPilotMetricsPanel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Hybrid MVP Pilot Measurements</h2>
+            <button id="reloadHybridPilotMetrics">Reload</button>
+        </div>
+        <p class="status" id="hybridPilotMetricsStatus" role="status" aria-live="polite">Loading aggregate pilot measurements...</p>
+        <div class="summary-grid" id="hybridPilotMetricsGrid"></div>
+    </div>
+
+    <div class="panel" id="hybridReportsPanel" style="display:none;">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Hybrid Safety Reports</h2>
+            <label>Status:
+                <select id="hybridReportStatus">
+                    <option value="">All</option>
+                    <option value="pending">Pending</option>
+                    <option value="in_review">In Review</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="rejected">Rejected</option>
+                </select>
+            </label>
+            <button id="reloadHybridReports">Reload</button>
+        </div>
+        <table id="hybridReportsTable" aria-label="Hybrid safety reports">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Reporter</th>
+                    <th>Reported player</th>
+                    <th>Reason</th>
+                    <th>Details</th>
+                    <th>Context</th>
+                    <th>Status</th>
+                    <th>Resolution</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div class="panel" id="hybridMatchAuditsPanel" style="display:none;">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Hybrid Matching Shadow Audits</h2>
+            <button id="reloadHybridMatchAudits">Reload</button>
+        </div>
+        <p class="status" id="hybridMatchAuditMode" role="status" aria-live="polite">Loading matching mode...</p>
+        <table id="hybridMatchAuditsTable" aria-label="Hybrid matching audits">
+            <thead>
+                <tr>
+                    <th>Tournament</th>
+                    <th>Run</th>
+                    <th>Players</th>
+                    <th>Outcome</th>
+                    <th>Matcher time</th>
+                    <th>Live Round 1</th>
+                    <th>Proposed Hybrid Round 1</th>
+                    <th>Review</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
     <div class="panel">
         <div class="controls">
             <h2 style="margin-right:auto;">Audit Log</h2>
             <span class="status" id="auditViewing"></span>
         </div>
-        <table id="auditTable">
+        <table id="auditTable" aria-label="Audit log">
             <thead>
                 <tr>
                     <th>Time</th>
-                    <th>Admin</th>
+                    <th>Actor</th>
                     <th>Action</th>
                     <th>Summary</th>
                     <th>Details</th>
@@ -123,12 +491,37 @@
         </table>
     </div>
 
+    <div class="panel" id="paymentsPanel">
+        <h2>MojaPOS Payments</h2>
+        <div class="controls">
+            <label>Show
+                <select id="paymentStatusFilter">
+                    <option value="stale">Awaiting confirmation for over 1 hour</option>
+                    <option value="">All payments</option>
+                    <option value="pending">Pending</option>
+                    <option value="failed">Failed</option>
+                    <option value="completed">Completed</option>
+                </select>
+            </label>
+            <button type="button" id="loadPayments">Load payments</button>
+            <button type="button" id="olderPayments" disabled>Older</button>
+        </div>
+        <p class="status" id="paymentActivityStatus" role="status"></p>
+        <table aria-label="MojaPOS payment activity">
+            <thead><tr>
+                <th>Created</th><th>Player wallet ID</th><th>Type</th><th>Amount</th>
+                <th>Status</th><th>Support reference</th><th>MojaPOS reference</th>
+            </tr></thead>
+            <tbody id="paymentRows"></tbody>
+        </table>
+    </div>
+
     <div class="panel" id="transactionsPanel" style="display:none;">
         <div class="controls">
             <h2 style="margin-right:auto;">Transactions</h2>
             <span class="status" id="txnStatus"></span>
         </div>
-        <table id="transactionsTable">
+        <table id="transactionsTable" aria-label="User transaction activity">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -167,13 +560,88 @@
         <pre id="logViewer" style="max-height:420px;overflow:auto;background:#0b0f1a;color:#c9d4f0;padding:12px;border-radius:8px;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-all;">Loading...</pre>
     </div>
 
+    <div class="panel" id="cupEventDetailsPanel">
+        <h2>Cup Event Details</h2>
+        <p class="status">Create or update the public Cup date, time and physical location. These details appear in the separate Tournament Cups section and Cup details page.</p>
+        <div class="form-grid">
+            <label>
+                Cup tournament ID
+                <input id="cupEventTournamentId" type="number" min="1" placeholder="e.g. 18">
+            </label>
+            <label>
+                Cup name
+                <input id="cupEventName" type="text" maxlength="100" value="uMshova Cup">
+            </label>
+            <label>
+                Event start date and time
+                <input id="cupEventStartAt" type="datetime-local">
+            </label>
+            <label>
+                Player check-in date and time
+                <input id="cupEventCheckInAt" type="datetime-local">
+            </label>
+            <label>
+                Physical venue name
+                <input id="cupEventVenueName" type="text" maxlength="160" placeholder="e.g. Botho University Hall">
+            </label>
+            <label>
+                Physical venue address
+                <input id="cupEventVenueAddress" type="text" maxlength="255" placeholder="Building, campus or street details">
+            </label>
+            <label>
+                Prize players are competing for
+                <input id="cupEventPrizeDescription" type="text" maxlength="160" placeholder="e.g. E1000">
+            </label>
+            <label class="full-width">
+                Public event notes
+                <textarea id="cupEventPublicNotes" maxlength="1000" rows="3" placeholder="Arrival instructions, what players should bring, accessibility or programme notes"></textarea>
+            </label>
+        </div>
+        <div class="controls">
+            <button data-action="loadCupEventDetails">Load Cup details</button>
+            <button data-action="saveCupEventDetails">Save public details</button>
+            <button data-action="viewCupPublicPage">View public Cup page</button>
+        </div>
+        <p class="status" id="cupEventDetailsStatus" role="status" aria-live="polite">Dates and venue may be left blank until confirmed; the public page will show “To be announced”.</p>
+    </div>
+
+    <div class="panel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Security Event Audit</h2>
+            <label>
+                Request reference:
+                <input type="text" id="securityRequestId" placeholder="req_..." maxlength="28">
+            </label>
+            <label>
+                Category:
+                <input type="text" id="securityCategory" placeholder="csrf, login, request" maxlength="80">
+            </label>
+            <label>
+                Tail:
+                <select id="securityTail">
+                    <option value="100">100</option>
+                    <option value="200" selected>200</option>
+                    <option value="500">500</option>
+                </select>
+            </label>
+            <button id="securityRefreshBtn">Search</button>
+        </div>
+        <p class="status" id="securityAuditStatus" role="status" aria-live="polite">
+            Loading redacted security events...
+        </p>
+        <pre id="securityAuditViewer" style="max-height:420px;overflow:auto;background:#0b0f1a;color:#c9d4f0;padding:12px;border-radius:8px;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;">Loading...</pre>
+    </div>
+    </main>
+
     <script>
         const statusEl = document.getElementById('status');
         const usersTableBody = document.querySelector('#usersTable tbody');
         const tournamentsTableBody = document.querySelector('#tournamentsTable tbody');
+        const cupRosterTableBody = document.querySelector('#cupRosterTable tbody');
         const searchInput = document.getElementById('searchInput');
         const summaryGrid = document.getElementById('summaryGrid');
         let currentAuditUserId = null;
+        let currentCupPlacements = null;
 
         async function fetchDashboard() {
             const response = await fetch('/api/admin/dashboard', { credentials: 'same-origin' });
@@ -216,7 +684,73 @@
                 return;
             }
             const data = await response.json();
-            renderTournaments(data.tournaments || []);
+            const tournaments = data.tournaments || [];
+            renderTournaments(tournaments);
+            const cup = tournaments.find(tournament =>
+                tournament.tournament_type === 'cup' &&
+                !['cancelled', 'completed'].includes(tournament.status)
+            );
+            if (cup && !document.getElementById('cupEventTournamentId').value) {
+                populateCupEventForm(cup);
+                document.getElementById('cupPlacementTournamentId').value = cup.id;
+                document.getElementById('cupEventDetailsStatus').textContent =
+                    `Loaded ${cup.tournament_name} (#${cup.id}).`;
+            }
+        }
+
+        function datetimeLocalValue(value) {
+            return value ? String(value).slice(0, 16) : '';
+        }
+
+        function populateCupEventForm(cup) {
+            const event = cup.event || {};
+            document.getElementById('cupEventTournamentId').value = cup.id || '';
+            document.getElementById('cupEventName').value = cup.tournament_name || 'uMshova Cup';
+            document.getElementById('cupEventStartAt').value = datetimeLocalValue(event.start_at);
+            document.getElementById('cupEventCheckInAt').value = datetimeLocalValue(event.check_in_at);
+            document.getElementById('cupEventVenueName').value = event.venue_name || '';
+            document.getElementById('cupEventVenueAddress').value = event.venue_address || '';
+            document.getElementById('cupEventPrizeDescription').value = event.prize_description || '';
+            document.getElementById('cupEventPublicNotes').value = event.public_notes || '';
+        }
+
+        function cupEventPayload() {
+            return {
+                tournament_name: document.getElementById('cupEventName').value.trim(),
+                event_start_at: document.getElementById('cupEventStartAt').value || null,
+                event_check_in_at: document.getElementById('cupEventCheckInAt').value || null,
+                event_venue_name: document.getElementById('cupEventVenueName').value.trim(),
+                event_venue_address: document.getElementById('cupEventVenueAddress').value.trim(),
+                event_prize_description: document.getElementById('cupEventPrizeDescription').value.trim(),
+                event_public_notes: document.getElementById('cupEventPublicNotes').value.trim(),
+            };
+        }
+
+        async function fetchCupEventDetails() {
+            const tournamentId = Number(document.getElementById('cupEventTournamentId').value);
+            if (!tournamentId) throw new Error('Enter a valid Cup tournament ID');
+            const response = await fetch(`/api/admin/tournaments/${tournamentId}`, {
+                credentials: 'same-origin',
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not load Cup details');
+            if (data.tournament_type !== 'cup') throw new Error('That tournament is not a Cup');
+            populateCupEventForm(data);
+            document.getElementById('cupPlacementTournamentId').value = data.id;
+            document.getElementById('cupEventDetailsStatus').textContent =
+                `Loaded ${data.tournament_name} (#${data.id}).`;
+            return data;
+        }
+
+        async function saveCupEventDetails() {
+            const tournamentId = Number(document.getElementById('cupEventTournamentId').value);
+            if (!tournamentId) throw new Error('Enter a valid Cup tournament ID');
+            const data = await sendJson(`/api/admin/cup-tournaments/${tournamentId}/event-details`, {
+                method: 'PATCH', body: cupEventPayload(),
+            });
+            document.getElementById('cupEventDetailsStatus').textContent =
+                `Saved public details for ${data.tournament_name}.`;
+            return data;
         }
 
         function renderUsers(users) {
@@ -230,13 +764,17 @@
                     <td>${user.is_active ? 'Yes' : 'No'}</td>
                     <td>${user.is_admin ? 'Yes' : 'No'}</td>
                     <td>${user.is_super_admin ? 'Yes' : 'No'}</td>
-                    <td><input type="number" step="0.01" value="${user.real_balance ?? 0}" data-field="real_balance"></td>
-                    <td><input type="number" step="0.01" value="${user.fake_balance ?? 0}" data-field="fake_balance"></td>
+                    <td><input type="number" step="0.01" value="${user.real_balance ?? 0}" data-field="real_balance" aria-label="Real balance for ${escapeHtml(user.username)}"></td>
+                    <td><input type="number" step="0.01" value="${user.promotional_credit_balance ?? user.fake_balance ?? 0}" data-field="promotional_credit_balance" aria-label="Promotional credit balance"></td>
+                    <td>${user.promotional_credit_expires_at ? escapeHtml(user.promotional_credit_expires_at.replace('T', ' ').slice(0, 16)) : 'Not set'}</td>
+                    <td><input type="number" min="0" step="1" value="${user.verified_referral_count ?? 0}" data-field="verified_referral_count" aria-label="Administrator-verified invite count"></td>
                     <td>
                         <button data-action="viewActivity" data-id="${user.id}">View</button>
                         <button data-action="toggleActive" data-id="${user.id}">${user.is_active ? 'Disable' : 'Enable'}</button>
                         <button data-action="saveBalances" data-id="${user.id}">Save</button>
                         <button data-action="awardCredits" data-id="${user.id}">Award Credits</button>
+                        <button data-action="depositRealWallet" data-id="${user.id}">Deposit Real Balance + WhatsApp</button>
+                        <button data-action="renewCredits" data-id="${user.id}">Renew Credits</button>
                     </td>
                 `;
                 usersTableBody.appendChild(row);
@@ -258,11 +796,144 @@
                     <td>
                         <button data-action="lockTournament" data-id="${tournament.id}">Lock</button>
                         <button data-action="startTournament" data-id="${tournament.id}">Start</button>
-                        <button data-action="cancelTournament" data-id="${tournament.id}">Cancel</button>
+                        ${tournament.tournament_type !== 'cup' && ['open', 'locked', 'in_progress'].includes(tournament.status) ? `<button data-action="cancelTournament" data-id="${tournament.id}">Cancel tournament</button>` : ''}
+                        ${tournament.tournament_type === 'cup' && tournament.status !== 'cancelled' && tournament.status !== 'completed' ? `<button data-action="revokeCup" data-id="${tournament.id}">Revoke Cup</button>` : ''}
                     </td>
                 `;
                 tournamentsTableBody.appendChild(row);
             });
+        }
+
+        async function fetchCupRoster() {
+            const filter = document.getElementById('cupStatusFilter').value;
+            const capacity = Number(document.getElementById('cupCapacity').value);
+            const params = new URLSearchParams({ capacity: String(capacity) });
+            if (filter) params.set('status', filter);
+            const url = `/api/admin/cup-qualifications?${params.toString()}`;
+            const response = await fetch(url, { credentials: 'same-origin' });
+            if (!response.ok) return;
+            const data = await response.json();
+            document.getElementById('hybridMatchAuditMode').textContent = data.mode === 'live'
+                ? 'Live mode: accepted Hybrid proposals determine ordinary Tournament Round 1; every decision retains its legacy fallback comparison.'
+                : 'Observation only: proposed Hybrid seeds never change the live legacy bracket.';
+            document.getElementById('cupSummaryGrid').innerHTML = `
+                <div class="summary-card"><span class="pill">Active seats</span><strong>${data.active_seats}/${data.capacity}</strong></div>
+                <div class="summary-card"><span class="pill">Remaining</span><strong>${data.remaining_seats}</strong></div>
+                <div class="summary-card"><span class="pill">Checked in</span><strong>${data.checked_in_seats}/${data.capacity}</strong></div>
+                <div class="summary-card"><span class="pill">Awaiting check-in</span><strong>${data.unchecked_seats}</strong></div>
+                <div class="summary-card"><span class="pill">Reserves</span><strong>${data.counts.reserve || 0}</strong></div>
+            `;
+            if (data.target_cup) {
+                const cup = data.target_cup;
+                document.getElementById('allocatedCupId').value = cup.id;
+                const allocations = cup.allocations || {};
+                const filled = cup.allocation_counts || {};
+                document.getElementById('allocatedCupStatus').textContent =
+                    `${cup.name} (#${cup.id}) · ${cup.players}/${cup.capacity} seats · ` +
+                    `Qualifiers ${filled.bracket_winner || 0}/${allocations.bracket_winner || 0}, ` +
+                    `Invites ${filled.admin_invite || 0}/${allocations.admin_invite || 0}, ` +
+                    `Sponsors ${filled.sponsor || 0}/${allocations.sponsor || 0}, ` +
+                    `Testing ${filled.testing || 0}/${allocations.testing || 0}. ` +
+                    `${cup.unseated_bracket_winners || 0} qualified winner(s) are waiting for a Cup seat.`;
+            }
+            const creationMode = document.getElementById('cupCreationMode').value;
+            const seatAllocations = {
+                bracket_winner: Number(document.getElementById('cupBracketWinnerSeats').value || 0),
+                admin_invite: Number(document.getElementById('cupAdminInviteSeats').value || 0),
+                sponsor: Number(document.getElementById('cupSponsorSeats').value || 0),
+                testing: Number(document.getElementById('cupTestingSeats').value || 0),
+            };
+            const allocationTotal = Object.values(seatAllocations).reduce((total, seats) => total + seats, 0);
+            let readinessMessage;
+            if (data.target_cup) {
+                readinessMessage = `Cup #${data.target_cup.id} (${data.target_cup.status}) is already active. Revoke it before creating another Cup.`;
+            } else if (!data.cup_enabled) {
+                readinessMessage = 'Cup creation is disabled by CUP_ENABLED on the server.';
+            } else if (creationMode === 'empty') {
+                if (allocationTotal !== data.capacity) {
+                    readinessMessage = `Seat allocations total ${allocationTotal}; set them to exactly ${data.capacity} to create this Cup.`;
+                } else if (seatAllocations.bracket_winner > 0 && !data.qualification_enabled) {
+                    readinessMessage = 'Automatic bracket qualification is disabled by CUP_QUALIFICATION_ENABLED on the server.';
+                } else {
+                    readinessMessage = `Ready: ${seatAllocations.bracket_winner} ordinary tournament winners + ${seatAllocations.admin_invite} admin invites + ${seatAllocations.sponsor} sponsors + ${seatAllocations.testing} testing participants (${data.capacity} total).`;
+                }
+            } else if (!data.roster_full) {
+                readinessMessage = `${data.remaining_seats} active seat(s) remain before the ${data.capacity}-player lock.`;
+            } else if (data.check_in_required && data.unchecked_seats) {
+                readinessMessage = `Launch blocked: ${data.unchecked_seats} active player(s) still need to check in.`;
+            } else {
+                readinessMessage = 'Preflight passed: all required seats and check-ins are ready.';
+            }
+            document.getElementById('cupRosterStatus').textContent = readinessMessage;
+            const createButton = document.getElementById('createCupTournament');
+            createButton.textContent = creationMode === 'empty'
+                ? 'Create empty Cup'
+                : 'Create and start Cup';
+            createButton.disabled = !data.cup_enabled ||
+                Boolean(data.target_cup) ||
+                (creationMode === 'roster' && !data.ready_to_start) ||
+                (creationMode === 'empty' && (
+                    allocationTotal !== data.capacity ||
+                    (seatAllocations.bracket_winner > 0 && !data.qualification_enabled)
+                ));
+            cupRosterTableBody.innerHTML = '';
+            (data.qualifications || []).forEach(q => {
+                const active = q.status === 'qualified' || q.status === 'checked_in';
+                const reserve = q.status === 'reserve';
+                const cup = data.target_cup;
+                const canManageOpenCup = cup && cup.creation_mode === 'empty' && cup.status === 'open';
+                const seatedHere = Boolean(q.is_seated_in_target_cup) &&
+                    Number(q.target_cup_tournament_id) === Number(cup && cup.id);
+                const actions = [];
+                if (canManageOpenCup && active && q.seat_source === 'bracket_winner' && !seatedHere) {
+                    actions.push(`<button data-action="seatQualifiedCupPlayer" data-id="${q.id}" data-cup-id="${cup.id}">Seat in Cup</button>`);
+                }
+                if (canManageOpenCup && active && seatedHere) {
+                    actions.push(`<button data-action="removeCupSeat" data-id="${q.id}" data-cup-id="${cup.id}">Remove from Cup</button>`);
+                }
+                if (q.status === 'qualified') actions.push(`<button data-action="cupCheckIn" data-id="${q.id}">Check in</button>`);
+                if (active) actions.push(`<button data-action="cupReserve" data-id="${q.id}">Reserve</button>`);
+                if (active) actions.push(`<button data-action="cupAbsent" data-id="${q.id}">Replace absent player</button>`);
+                if (!['revoked', 'replaced'].includes(q.status)) actions.push(`<button data-action="cupRevoke" data-id="${q.id}">Revoke</button>`);
+                if (reserve) actions.push(`<button data-action="cupReplace" data-id="${q.id}">Use as replacement</button>`);
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${q.seat_number || '—'}</td>
+                    <td>${escapeHtml(q.username || q.user_id)}</td>
+                    <td>${escapeHtml(q.season)} / ${escapeHtml(q.event_key)}</td>
+                    <td>#${q.source_tournament_id} ${escapeHtml(q.source_tournament_name || '')}</td>
+                    <td><span class="pill">${escapeHtml(q.status.replace('_', ' '))}</span></td>
+                    <td>${seatedHere ? '<span class="pill">Seated</span>' : (active ? 'Waiting' : '—')}</td>
+                    <td>${escapeHtml(q.qualified_at || '')}</td>
+                    <td>${escapeHtml([
+                        q.notes || '',
+                        q.replacement_source_type ? `Source: ${q.replacement_source_type.replace('_', ' ')}` : '',
+                        q.original_username ? `Original player: ${q.original_username}` : '',
+                    ].filter(Boolean).join(' · '))}</td>
+                    <td>${actions.join('')}</td>
+                `;
+                cupRosterTableBody.appendChild(row);
+            });
+        }
+
+        async function findAllocatedCupPlayer() {
+            const search = document.getElementById('allocatedCupPlayerSearch').value.trim();
+            if (!search) throw new Error('Enter a player name or email to search');
+            const response = await fetch(`/api/admin/users?search=${encodeURIComponent(search)}`, {
+                credentials: 'same-origin',
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not search players');
+            const matches = document.getElementById('allocatedCupPlayerMatches');
+            matches.innerHTML = '<option value="">Choose a player</option>' + (data.users || []).map(user =>
+                `<option value="${user.id}">${escapeHtml(user.username || user.email)} · ${escapeHtml(user.email || '')}</option>`
+            ).join('');
+            if ((data.users || []).length === 1) {
+                matches.value = String(data.users[0].id);
+                document.getElementById('allocatedCupUserId').value = data.users[0].id;
+            }
+            document.getElementById('allocatedCupStatus').textContent =
+                `${(data.users || []).length} player(s) found. Select the intended account.`;
         }
 
         function escapeHtml(value) {
@@ -285,6 +956,116 @@
             return response.json();
         }
 
+        const notificationForm = document.getElementById('pushNotificationForm');
+        const notificationStatus = document.getElementById('pushNotificationStatus');
+        const audience = notificationForm.elements.audience;
+        const recipient = notificationForm.elements.username;
+        audience.addEventListener('change', () => {
+            const everyone = audience.value === 'everyone';
+            document.getElementById('pushRecipient').hidden = everyone;
+            recipient.disabled = everyone;
+            recipient.required = !everyone;
+        });
+        notificationForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const fields = new FormData(notificationForm);
+            if (fields.get('audience') === 'everyone' &&
+                !window.confirm('Send this notification to everyone with push notifications enabled?')) return;
+            const button = notificationForm.querySelector('button');
+            button.disabled = true;
+            notificationStatus.textContent = 'Sending…';
+            try {
+                const result = await sendJson(notificationForm.dataset.endpoint, {
+                    body: {audience: fields.get('audience'), username: fields.get('username'), message: fields.get('message')},
+                });
+                if (result.queued) {
+                    notificationStatus.textContent = 'Broadcast queued for everyone with push notifications enabled.';
+                    notificationForm.elements.message.value = '';
+                    return;
+                }
+                notificationStatus.textContent = result.accepted || result.expired || result.failed
+                    ? `Accepted by push providers for ${result.accepted} device(s). Expired: ${result.expired}. Failed: ${result.failed}.`
+                    : 'This user has no devices registered for push notifications.';
+                if (result.accepted) notificationForm.elements.message.value = '';
+            } catch (error) {
+                notificationStatus.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        });
+
+        function placementOptions(players, selectedId) {
+            const options = ['<option value="">Select player</option>'];
+            (players || []).forEach(player => {
+                const selected = Number(selectedId) === Number(player.user_id) ? ' selected' : '';
+                options.push(`<option value="${player.user_id}"${selected}>${escapeHtml(player.username || player.user_id)}</option>`);
+            });
+            return options.join('');
+        }
+
+        function renderCupPlacements(data) {
+            currentCupPlacements = data;
+            const assignments = data.assignments || {};
+            const shared = data.shared_prize_recipients || [];
+            const selectedIds = new Set(shared.map(player => Number(player.user_id)));
+            document.getElementById('cupPlacementStatus').textContent =
+                `${data.tournament_name}: select six equal-prize recipients; no 5th–10th internal order is published.`;
+            document.getElementById('cupPlacementSummary').innerHTML = [1, 2, 3, 4].map(placement => {
+                const player = assignments[String(placement)];
+                return `<div class="summary-card"><span class="pill">Position ${placement}</span><strong>${escapeHtml(player ? player.username : 'Unassigned')}</strong></div>`;
+            }).join('') + `<div class="summary-card"><span class="pill">Shared prize group</span><strong>${shared.length}/6 selected</strong></div>`;
+            document.getElementById('cupSharedRecipients').innerHTML =
+                (data.eligible_shared_prize_recipients || []).map(player =>
+                    `<option value="${player.user_id}"${selectedIds.has(Number(player.user_id)) ? ' selected' : ''}>${escapeHtml(player.username || player.user_id)}</option>`
+                ).join('');
+        }
+
+        async function fetchCupPlacements() {
+            const tournamentId = Number(document.getElementById('cupPlacementTournamentId').value);
+            if (!tournamentId) throw new Error('Enter a valid Cup tournament ID');
+            const response = await fetch(`/api/admin/cup-tournaments/${tournamentId}/placements`, {
+                credentials: 'same-origin',
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not load Cup placements');
+            renderCupPlacements(data);
+            return data;
+        }
+
+        async function chooseCupReplacement(qualificationId) {
+            const response = await fetch('/api/admin/cup-replacement-candidates', {
+                credentials: 'same-origin',
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not load replacements');
+            const candidates = [
+                ...(data.runner_ups || []).map(item => ({
+                    ...item,
+                    label: `${item.username} — runner-up (${item.source_tournament_size}-player ${item.source_tournament_name})`,
+                })),
+                ...(data.referral_leaders || []).map(item => ({
+                    ...item,
+                    label: `${item.username} — ${item.verified_referral_count} verified invite(s)`,
+                })),
+            ];
+            if (!candidates.length) throw new Error('No eligible replacement candidates are available');
+            const menu = candidates.map((item, index) => `${index + 1}. ${item.label}`).join('\n');
+            const selection = prompt(`Select the replacement player:\n\n${menu}`);
+            if (selection === null) return;
+            const candidate = candidates[Number(selection) - 1];
+            if (!candidate) throw new Error('Select a valid replacement number');
+            const reason = prompt('Reason the Cup player is absent and is being replaced:');
+            if (reason === null) return;
+            await sendJson(`/api/admin/cup-qualifications/${qualificationId}/replace-absent`, {
+                body: {
+                    candidate_user_id: candidate.user_id,
+                    source_type: candidate.source_type,
+                    source_tournament_id: candidate.source_tournament_id,
+                    reason,
+                },
+            });
+        }
+
         async function fetchDisputes() {
             const filter = document.getElementById('disputeFilter').value;
             const url = '/api/admin/disputes' + (filter ? `?status=${encodeURIComponent(filter)}` : '');
@@ -292,6 +1073,11 @@
             if (!response.ok) return;
             const data = await response.json();
             renderDisputes(data.disputes || []);
+            const count = data.pending_reversals;
+            document.getElementById('pendingReversalNotice').hidden = !count;
+            document.getElementById('pendingReversalLink').textContent = count === 1
+                ? '1 tournament reversal needs review in Disputes'
+                : `${count} tournament reversals need review in Disputes`;
         }
 
         function renderDisputes(disputes) {
@@ -307,7 +1093,7 @@
                     <td>${escapeHtml(d.status)}</td>
                     <td>${escapeHtml(d.resolution || '')}</td>
                     <td>
-                        <button data-action="resolveDispute" data-id="${d.id}" data-status="resolved">Resolve</button>
+                        <button data-action="resolveDispute" data-id="${d.id}" data-status="resolved">${d.category === 'tournament_refund' ? 'Approve wallet refund' : 'Resolve'}</button>
                         <button data-action="resolveDispute" data-id="${d.id}" data-status="rejected">Reject</button>
                         <button data-action="resolveDispute" data-id="${d.id}" data-status="in_review">In Review</button>
                     </td>
@@ -405,6 +1191,387 @@
             await fetchAuditLogs();
         }
 
+        async function fetchHybridProfiles() {
+            const panel = document.getElementById('hybridProfilesPanel');
+            const response = await fetch('/api/admin/hybrid/profiles', { credentials: 'same-origin' });
+            if (response.status === 404) {
+                panel.style.display = 'none';
+                return;
+            }
+            if (!response.ok) return;
+            const data = await response.json();
+            const body = document.querySelector('#hybridProfilesTable tbody');
+            body.innerHTML = '';
+            (data.profiles || []).forEach(profile => {
+                const row = document.createElement('tr');
+                const moderationActions = profile.custom_caption ? `
+                    <button data-action="moderateHybridCaption" data-id="${profile.id}" data-decision="approved">Approve</button>
+                    <button data-action="moderateHybridCaption" data-id="${profile.id}" data-decision="rejected">Reject</button>
+                ` : '';
+                row.innerHTML = `
+                    <td>${escapeHtml(profile.username || profile.user_id)}</td>
+                    <td>${profile.is_enabled ? 'Yes' : 'No'}</td>
+                    <td>${escapeHtml(profile.intent || '')}</td>
+                    <td>${escapeHtml([profile.category, profile.subcategory].filter(Boolean).join(' / '))}</td>
+                    <td>${escapeHtml(profile.location || '')}</td>
+                    <td>${profile.is_visible ? 'Yes' : 'No'}</td>
+                    <td>${profile.chat_preference_enabled ? 'Allowed' : 'No'}</td>
+                    <td><span class="pill">${escapeHtml((profile.moderation_status || '').replace('_', ' '))}</span></td>
+                    <td>${escapeHtml(profile.custom_caption || profile.predefined_caption || '')}</td>
+                    <td>${moderationActions}</td>
+                `;
+                body.appendChild(row);
+            });
+            if (!(data.profiles || []).length) {
+                body.innerHTML = '<tr><td colspan="10">No Hybrid discovery profiles have been created.</td></tr>';
+            }
+            panel.style.display = '';
+        }
+
+        function syncHybridSettingDependencies() {
+            const master = document.getElementById('settingHybridEnabled');
+            const profile = document.getElementById('settingHybridProfile');
+            const shadow = document.getElementById('settingHybridShadow');
+            const live = document.getElementById('settingHybridLive');
+            const chat = document.getElementById('settingHybridChat');
+            const discovery = document.getElementById('settingHybridDiscovery');
+            if (!master.checked) {
+                profile.checked = false;
+                shadow.checked = false;
+                live.checked = false;
+                chat.checked = false;
+                discovery.checked = false;
+            }
+            profile.disabled = !master.checked;
+            if (!profile.checked) {
+                shadow.checked = false;
+                live.checked = false;
+                chat.checked = false;
+                discovery.checked = false;
+            }
+            shadow.disabled = !master.checked || !profile.checked;
+            live.disabled = !master.checked || !profile.checked;
+            chat.disabled = !master.checked || !profile.checked;
+            discovery.disabled = !master.checked || !profile.checked;
+        }
+
+        async function fetchHybridSettings() {
+            const response = await fetch('/api/admin/hybrid/settings', {
+                credentials: 'same-origin',
+            });
+            if (!response.ok) return;
+            const data = await response.json();
+            const settings = data.settings || {};
+            const values = Object.fromEntries(
+                (settings.editable || []).map(item => [item.key, item])
+            );
+            document.getElementById('settingHybridEnabled').checked = Boolean(values.HYBRID_ENABLED?.enabled);
+            document.getElementById('settingHybridProfile').checked = Boolean(values.HYBRID_PROFILE_ENABLED?.enabled);
+            document.getElementById('settingHybridShadow').checked = Boolean(values.HYBRID_MATCHING_SHADOW_ENABLED?.enabled);
+            document.getElementById('settingHybridLive').checked = Boolean(values.HYBRID_MATCHING_ENABLED?.enabled);
+            document.getElementById('settingHybridChat').checked = Boolean(values.HYBRID_CHAT_ENABLED?.enabled);
+            document.getElementById('settingHybridDiscovery').checked = Boolean(values.HYBRID_BRACKET_DISCOVERY_ENABLED?.enabled);
+            document.getElementById('hybridLockedSettings').innerHTML = (settings.locked || []).map(item =>
+                `<div><strong>${escapeHtml(item.key)}</strong>: ${escapeHtml(item.reason)}</div>`
+            ).join('');
+            const overridden = (settings.editable || []).filter(item => item.source === 'admin_override').length;
+            document.getElementById('hybridSettingsStatus').textContent = overridden
+                ? `Active settings loaded. ${overridden} value(s) are stored as administrator overrides.`
+                : 'Using environment defaults. Saving will create persistent administrator overrides.';
+            syncHybridSettingDependencies();
+        }
+
+        function syncPricingSettingDependencies() {
+            const master = document.getElementById('settingPricingEnabled');
+            const hybrid = document.getElementById('settingPricingHybrid');
+            const hybridPlus = document.getElementById('settingPricingHybridPlus');
+            if (!master.checked) {
+                hybrid.checked = false;
+                hybridPlus.checked = false;
+            }
+            hybrid.disabled = !master.checked;
+            hybridPlus.disabled = !master.checked;
+        }
+
+        async function fetchPricingSettings() {
+            const response = await fetch('/api/admin/pricing/settings', { credentials: 'same-origin' });
+            if (!response.ok) return;
+            const data = await response.json();
+            const settings = data.settings || {};
+            const values = Object.fromEntries((settings.editable || []).map(item => [item.key, item]));
+            document.getElementById('settingPricingEnabled').checked = Boolean(values.PRICING_ENABLED?.enabled);
+            document.getElementById('settingPricingHybrid').checked = Boolean(values.PRICING_HYBRID_ENABLED?.enabled);
+            document.getElementById('settingPricingHybridPlus').checked = Boolean(values.PRICING_HYBRID_PLUS_ENABLED?.enabled);
+            document.getElementById('pricingLockedSettings').innerHTML = (settings.locked || []).map(item =>
+                `<div><strong>${escapeHtml(item.key)}</strong>: ${escapeHtml(item.reason)}</div>`
+            ).join('');
+            document.getElementById('pricingPlanTerms').innerHTML = (data.catalog?.plans || [])
+                .filter(plan => plan.code !== 'free')
+                .map(plan => `<div><strong>${escapeHtml(plan.name)}</strong>: E${Number(plan.price_emalangeni).toFixed(0)} for ${plan.duration_days} day(s) — ${plan.purchasable ? 'available' : 'not for sale'}</div>`)
+                .join('');
+            const overridden = (settings.editable || []).filter(item => item.source === 'admin_override').length;
+            document.getElementById('pricingSettingsStatus').textContent = overridden
+                ? `Plan controls loaded. ${overridden} value(s) are stored as administrator overrides.`
+                : 'Using environment defaults. Saving will create persistent administrator overrides.';
+            syncPricingSettingDependencies();
+        }
+
+        async function savePricingSettings() {
+            syncPricingSettingDependencies();
+            const response = await fetch('/api/admin/pricing/settings', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    PRICING_ENABLED: document.getElementById('settingPricingEnabled').checked,
+                    PRICING_HYBRID_ENABLED: document.getElementById('settingPricingHybrid').checked,
+                    PRICING_HYBRID_PLUS_ENABLED: document.getElementById('settingPricingHybridPlus').checked,
+                }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not save paid plan settings');
+            document.getElementById('pricingSettingsStatus').textContent = data.message;
+            await fetchPricingSettings();
+        }
+
+        function captionSelectOptions(values, selected, includeAny = false) {
+            const options = includeAny ? ['<option value="">Any category</option>'] : [];
+            (values || []).forEach(value => {
+                const isSelected = value === selected ? ' selected' : '';
+                options.push(`<option value="${escapeHtml(value)}"${isSelected}>${escapeHtml(value.replace('_', ' '))}</option>`);
+            });
+            return options.join('');
+        }
+
+        async function fetchHybridCaptions() {
+            const response = await fetch('/api/admin/hybrid/captions', {
+                credentials: 'same-origin',
+            });
+            if (!response.ok) return;
+            const data = await response.json();
+            const body = document.querySelector('#hybridCaptionTable tbody');
+            body.innerHTML = '';
+            (data.captions || []).forEach(caption => {
+                const row = document.createElement('tr');
+                row.dataset.captionId = caption.id;
+                row.innerHTML = `
+                    <td><strong>${escapeHtml(caption.code)}</strong></td>
+                    <td><input data-caption-field="display_name" aria-label="Display name for ${escapeHtml(caption.code)}" maxlength="120" value="${escapeHtml(caption.display_name)}"></td>
+                    <td><select data-caption-field="intent" aria-label="Intent for ${escapeHtml(caption.code)}">${captionSelectOptions(data.intents, caption.intent)}</select></td>
+                    <td><select data-caption-field="category" aria-label="Category for ${escapeHtml(caption.code)}">${captionSelectOptions(data.categories, caption.category, true)}</select></td>
+                    <td><textarea data-caption-field="template_text" aria-label="Template wording for ${escapeHtml(caption.code)}" maxlength="280" rows="3">${escapeHtml(caption.template_text)}</textarea></td>
+                    <td><input data-caption-field="sort_order" aria-label="Display order for ${escapeHtml(caption.code)}" type="number" min="0" max="10000" value="${caption.sort_order}" style="width:75px;"></td>
+                    <td><span class="pill">${caption.is_active ? 'Active' : 'Inactive'}</span></td>
+                    <td>
+                        <button data-action="saveHybridCaption" data-id="${caption.id}">Save</button>
+                        <button data-action="toggleHybridCaption" data-id="${caption.id}" data-active="${caption.is_active}">${caption.is_active ? 'Deactivate' : 'Activate'}</button>
+                    </td>
+                `;
+                body.appendChild(row);
+            });
+            document.getElementById('hybridCaptionStatus').textContent =
+                `${(data.captions || []).length} template(s). Allowed placeholders: ${(data.allowed_placeholders || []).map(value => `{${value}}`).join(', ')}.`;
+        }
+
+        function captionPayloadFromRow(row) {
+            return {
+                display_name: row.querySelector('[data-caption-field="display_name"]').value.trim(),
+                intent: row.querySelector('[data-caption-field="intent"]').value,
+                category: row.querySelector('[data-caption-field="category"]').value || null,
+                template_text: row.querySelector('[data-caption-field="template_text"]').value.trim(),
+                sort_order: Number(row.querySelector('[data-caption-field="sort_order"]').value),
+            };
+        }
+
+        async function createHybridCaption() {
+            await sendJson('/api/admin/hybrid/captions', {
+                body: {
+                    code: document.getElementById('newCaptionCode').value.trim(),
+                    display_name: document.getElementById('newCaptionName').value.trim(),
+                    intent: document.getElementById('newCaptionIntent').value,
+                    category: document.getElementById('newCaptionCategory').value || null,
+                    template_text: document.getElementById('newCaptionText').value.trim(),
+                    sort_order: Number(document.getElementById('newCaptionOrder').value),
+                    is_active: true,
+                },
+            });
+            document.getElementById('newCaptionCode').value = '';
+            document.getElementById('newCaptionName').value = '';
+            document.getElementById('newCaptionText').value = '';
+            await fetchHybridCaptions();
+        }
+
+        async function saveHybridSettings() {
+            syncHybridSettingDependencies();
+            const payload = {
+                HYBRID_ENABLED: document.getElementById('settingHybridEnabled').checked,
+                HYBRID_PROFILE_ENABLED: document.getElementById('settingHybridProfile').checked,
+                HYBRID_MATCHING_SHADOW_ENABLED: document.getElementById('settingHybridShadow').checked,
+                HYBRID_MATCHING_ENABLED: document.getElementById('settingHybridLive').checked,
+                HYBRID_CHAT_ENABLED: document.getElementById('settingHybridChat').checked,
+                HYBRID_BRACKET_DISCOVERY_ENABLED: document.getElementById('settingHybridDiscovery').checked,
+            };
+            const response = await fetch('/api/admin/hybrid/settings', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify(payload),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not save Hybrid settings');
+            document.getElementById('hybridSettingsStatus').textContent = data.message;
+            await fetchHybridSettings();
+            await fetchHybridProfiles();
+            await fetchHybridReports();
+            await fetchHybridMatchAudits();
+            await fetchHybridPilotMetrics();
+            await fetchPricingSettings();
+        }
+
+        async function fetchHybridReports() {
+            const panel = document.getElementById('hybridReportsPanel');
+            const status = document.getElementById('hybridReportStatus').value;
+            const url = '/api/admin/hybrid/reports' + (status ? `?status=${encodeURIComponent(status)}` : '');
+            const response = await fetch(url, { credentials: 'same-origin' });
+            if (response.status === 404) {
+                panel.style.display = 'none';
+                return;
+            }
+            if (!response.ok) return;
+            const data = await response.json();
+            const body = document.querySelector('#hybridReportsTable tbody');
+            body.innerHTML = '';
+            (data.reports || []).forEach(report => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${report.id}</td>
+                    <td>${escapeHtml(report.reporter_username || report.reporter_id)}</td>
+                    <td>${escapeHtml(report.reported_username || report.reported_user_id)}</td>
+                    <td>${escapeHtml((report.reason_code || '').replace('_', ' '))}</td>
+                    <td>${escapeHtml(report.details || '')}</td>
+                    <td>${escapeHtml([
+                        report.tournament_id ? `Tournament #${report.tournament_id}` : '',
+                        report.match_id ? `Match #${report.match_id}` : '',
+                    ].filter(Boolean).join(' / '))}</td>
+                    <td><span class="pill">${escapeHtml((report.status || '').replace('_', ' '))}</span></td>
+                    <td>${escapeHtml(report.resolution || '')}</td>
+                    <td>
+                        <button data-action="reviewHybridReport" data-id="${report.id}" data-status="in_review">Review</button>
+                        <button data-action="reviewHybridReport" data-id="${report.id}" data-status="resolved">Resolve</button>
+                        <button data-action="reviewHybridReport" data-id="${report.id}" data-status="rejected">Reject</button>
+                    </td>
+                `;
+                body.appendChild(row);
+            });
+            if (!(data.reports || []).length) {
+                body.innerHTML = '<tr><td colspan="9">No Hybrid safety reports found.</td></tr>';
+            }
+            panel.style.display = '';
+        }
+
+        async function fetchHybridPilotMetrics() {
+            const status = document.getElementById('hybridPilotMetricsStatus');
+            const grid = document.getElementById('hybridPilotMetricsGrid');
+            const response = await fetch('/api/admin/hybrid/pilot-metrics', {
+                credentials: 'same-origin',
+            });
+            if (!response.ok) {
+                status.textContent = 'Pilot measurements are temporarily unavailable.';
+                grid.innerHTML = '';
+                return;
+            }
+            const metrics = (await response.json()).metrics;
+            const adoption = metrics.adoption || {};
+            const matching = metrics.matching || {};
+            const chat = metrics.qmessanger || {};
+            const safety = metrics.safety || {};
+            const tournaments = metrics.tournaments || {};
+            const card = (label, value, detail) => `
+                <article class="summary-card">
+                    <span>${escapeHtml(label)}</span>
+                    <strong>${escapeHtml(value)}</strong>
+                    <small>${escapeHtml(detail || '')}</small>
+                </article>`;
+            grid.innerHTML = [
+                card('Profile opt-in', `${Number(adoption.opt_in_rate_pct || 0).toFixed(1)}%`, `${adoption.profiles_enabled || 0} of ${adoption.player_accounts || 0} player accounts`),
+                card('Profile completion', `${Number(adoption.profile_completion_rate_pct || 0).toFixed(1)}%`, `${adoption.profiles_complete || 0} of ${adoption.profiles_enabled || 0} enabled profiles`),
+                card('Relevant Hybrid pairs', matching.relevant_pairs || 0, `${Number(matching.relevant_pair_rate_pct || 0).toFixed(1)}% of ${matching.possible_pairs || 0} observed pairs`),
+                card('Legacy fallbacks', matching.fallback_audits || 0, `${Number(matching.fallback_rate_pct || 0).toFixed(1)}% of ${matching.audit_runs || 0} matcher runs`),
+                card('Matcher latency', matching.average_latency_ms == null ? 'No data' : `${Number(matching.average_latency_ms).toFixed(3)} ms`, matching.maximum_latency_ms == null ? '' : `Maximum ${Number(matching.maximum_latency_ms).toFixed(3)} ms`),
+                card('Q-messànger usage', chat.messages_delivered || 0, `${chat.storage_failures || 0} storage failures`),
+                card('Safety activity', `${safety.active_blocks || 0} blocks`, `${safety.reports_total || 0} reports · ${safety.reports_awaiting_action || 0} awaiting action`),
+                card('Tournament completion', `${Number(tournaments.completion_rate_pct || 0).toFixed(1)}%`, `${tournaments.ordinary_completed || 0} of ${tournaments.ordinary_started || 0} started ordinary tournaments`),
+            ].join('');
+            status.textContent = `${metrics.scope}. ${metrics.privacy_note}`;
+        }
+
+        async function fetchHybridMatchAudits() {
+            const panel = document.getElementById('hybridMatchAuditsPanel');
+            const response = await fetch('/api/admin/hybrid/match-audits', {
+                credentials: 'same-origin',
+            });
+            if (response.status === 404) {
+                panel.style.display = 'none';
+                return;
+            }
+            if (!response.ok) return;
+            const data = await response.json();
+            const body = document.querySelector('#hybridMatchAuditsTable tbody');
+            body.innerHTML = '';
+            (data.audits || []).forEach(audit => {
+                const playerLabel = (username, id) =>
+                    `${escapeHtml(username || `Player #${id}`)}${id == null ? '' : ` <small>(#${escapeHtml(id)})</small>`}`;
+                const livePairs = (audit.legacy_pairs || []).map(pair => {
+                    const status = pair.comparison_status === 'same_as_proposed'
+                        ? 'Same in proposal' : 'Changed in proposal';
+                    return `<div style="margin-bottom:8px;">
+                        <strong>${playerLabel(pair.player1_username, pair.player1_id)}</strong>
+                        vs <strong>${playerLabel(pair.player2_username, pair.player2_id)}</strong><br>
+                        <span class="pill">${escapeHtml(status)}</span>
+                    </div>`;
+                }).join('');
+                const proposedPairs = (audit.proposed_pairs || []).map(pair => {
+                    const reasons = (pair.reason_labels || []).length
+                        ? pair.reason_labels.map(escapeHtml).join(' · ')
+                        : 'No commercial match; game pairing only';
+                    const change = pair.comparison_status === 'same_as_live'
+                        ? 'Same as live' : 'Changed from live';
+                    return `<div style="margin-bottom:10px;">
+                        <strong>${playerLabel(pair.player1_username, pair.player1_id)}</strong>
+                        vs <strong>${playerLabel(pair.player2_username, pair.player2_id)}</strong><br>
+                        <span class="pill">${escapeHtml(pair.pair_label_display)}</span>
+                        <span class="pill">${escapeHtml(change)}</span><br>
+                        <small>${reasons}</small>
+                    </div>`;
+                }).join('');
+                const duration = audit.matching_duration_ms == null
+                    ? 'Not recorded' : `${Number(audit.matching_duration_ms).toFixed(3)} ms`;
+                const review = audit.legacy_fallback_recommended
+                    ? 'Legacy fallback recommended'
+                    : audit.pairing_changed
+                        ? 'Hybrid proposed different pairs'
+                        : 'Hybrid agreed with live pairs';
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>#${audit.tournament_id} ${escapeHtml(audit.tournament_name || '')}</td>
+                    <td>${escapeHtml(audit.algorithm_version)}<br><small>${escapeHtml(audit.created_at || '')}</small></td>
+                    <td>${audit.participant_count}</td>
+                    <td><span class="pill">${escapeHtml((audit.status || '').replaceAll('_', ' '))}</span><br>
+                        ${audit.hybrid_pair_count} commercial / ${Math.max(0, Math.floor(audit.participant_count / 2) - audit.hybrid_pair_count)} game-only<br>
+                        <small>Score ${audit.total_score}</small></td>
+                    <td>${escapeHtml(duration)}</td>
+                    <td>${livePairs || 'No live pairs recorded'}</td>
+                    <td>${proposedPairs || 'No proposed pairs recorded'}</td>
+                    <td><span class="pill">${escapeHtml(review)}</span></td>
+                `;
+                body.appendChild(row);
+            });
+            if (!(data.audits || []).length) {
+                body.innerHTML = '<tr><td colspan="8">No shadow audits recorded yet.</td></tr>';
+            }
+            panel.style.display = '';
+        }
+
         // -------------------------
         // Backend print-log viewer
         // -------------------------
@@ -452,6 +1619,47 @@
             }
         }
 
+        async function fetchSecurityEvents() {
+            const viewer = document.getElementById('securityAuditViewer');
+            const status = document.getElementById('securityAuditStatus');
+            if (!viewer || !status) return;
+            const params = new URLSearchParams({
+                tail: document.getElementById('securityTail').value,
+            });
+            const requestId = document.getElementById('securityRequestId').value.trim();
+            const category = document.getElementById('securityCategory').value.trim();
+            if (requestId) params.set('request_id', requestId);
+            if (category) params.set('category', category);
+            try {
+                const response = await fetch(`/api/admin/security-events?${params}`, {
+                    credentials: 'same-origin',
+                });
+                if (!response.ok) return;
+                const data = await response.json();
+                status.textContent = `${data.total || 0} redacted event(s) · mode ${data.mode || 'off'}`;
+                viewer.textContent = (data.events || []).length
+                    ? data.events.map(event => JSON.stringify(event)).join('\n')
+                    : '(no matching security events)';
+            } catch (e) {
+                status.textContent = 'Security events are temporarily unavailable.';
+            }
+        }
+
+        function bindSecurityAuditControls() {
+            const refresh = document.getElementById('securityRefreshBtn');
+            const requestId = document.getElementById('securityRequestId');
+            const category = document.getElementById('securityCategory');
+            const tail = document.getElementById('securityTail');
+            if (refresh) refresh.addEventListener('click', fetchSecurityEvents);
+            if (requestId) requestId.addEventListener('keydown', event => {
+                if (event.key === 'Enter') fetchSecurityEvents();
+            });
+            if (category) category.addEventListener('keydown', event => {
+                if (event.key === 'Enter') fetchSecurityEvents();
+            });
+            if (tail) tail.addEventListener('change', fetchSecurityEvents);
+        }
+
         async function sendUserUpdate(userId, payload) {
             const response = await fetch(`/api/admin/users/${userId}`, {
                 method: 'PATCH',
@@ -493,8 +1701,13 @@
                 }
                 if (action === 'saveBalances') {
                     const realBalance = parseFloat(row.querySelector('input[data-field="real_balance"]').value || 0);
-                    const fakeBalance = parseFloat(row.querySelector('input[data-field="fake_balance"]').value || 0);
-                    await sendUserUpdate(userId, { real_balance: realBalance, fake_balance: fakeBalance });
+                    const promotionalBalance = parseFloat(row.querySelector('input[data-field="promotional_credit_balance"]').value || 0);
+                    const verifiedReferralCount = parseInt(row.querySelector('input[data-field="verified_referral_count"]').value || 0, 10);
+                    await sendUserUpdate(userId, {
+                        real_balance: realBalance,
+                        promotional_credit_balance: promotionalBalance,
+                        verified_referral_count: verifiedReferralCount,
+                    });
                 }
                 if (action === 'lockTournament') {
                     await sendTournamentAction(userId, 'lock');
@@ -503,15 +1716,52 @@
                     await sendTournamentAction(userId, 'start');
                 }
                 if (action === 'cancelTournament') {
+                    if (!confirm('Cancel this ordinary tournament? Players will no longer be able to continue it.')) return;
                     await sendTournamentAction(userId, 'cancel');
+                    await fetchTournaments();
+                }
+                if (action === 'revokeCup') {
+                    if (!confirm('Revoke this Cup? It will be cancelled, active allocated seats will be revoked, and its history will be retained.')) return;
+                    await sendJson(`/api/admin/cup-tournaments/${userId}/revoke`);
+                    await fetchTournaments();
+                    await fetchCupRoster();
+                }
+                if (action === 'depositRealWallet') {
+                    const amount = prompt('Real wallet deposit amount (E):');
+                    if (amount === null) return;
+                    const value = Number(amount);
+                    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim()) || !Number.isFinite(value) || value <= 0) {
+                        throw new Error('Enter a positive amount with up to two decimal places.');
+                    }
+                    const reason = prompt('Reason:', 'Promotional challenge prize');
+                    if (reason === null || !reason.trim()) return;
+                    if (!confirm(`Deposit E${value.toFixed(2)} into this player’s real wallet and notify them on WhatsApp?`)) return;
+                    button.disabled = true;
+                    try {
+                        const result = await sendJson(`/api/admin/wallets/${userId}/adjust`, {
+                            body: { balance_type: 'real', delta: value, reason: reason.trim(), notify_real_deposit: true },
+                        });
+                        alert(result.wallet.wallet_notification_queued
+                            ? 'Deposit saved. WhatsApp notification queued.'
+                            : 'Deposit saved. WhatsApp notification could not be queued. Check the registered phone number and notification settings.');
+                    } finally {
+                        button.disabled = false;
+                    }
                 }
                 if (action === 'awardCredits') {
                     const amount = prompt('Amount to award (E):', '10');
                     if (amount === null) return;
-                    const reason = prompt('Reason:', 'Free credits');
+                    const reason = prompt('Reason:', 'Promotional credits');
                     await sendJson(`/api/admin/users/${userId}/credits`, {
                         method: 'POST',
-                        body: { amount: parseFloat(amount) || 0, balance_type: 'fake', reason: reason || 'Free credits' },
+                        body: { amount: parseFloat(amount) || 0, balance_type: 'promotional', reason: reason || 'Promotional credits' },
+                    });
+                }
+                if (action === 'renewCredits') {
+                    const reason = prompt('Reason for renewing this promotional balance:');
+                    if (reason === null) return;
+                    await sendJson(`/api/admin/users/${userId}/credits/renew`, {
+                        body: { reason: reason.trim() },
                     });
                 }
                 if (action === 'resolveDispute') {
@@ -522,6 +1772,175 @@
                         method: 'POST',
                         body: { status, resolution: resolution.trim() || undefined },
                     });
+                }
+                if (action === 'moderateHybridCaption') {
+                    const decision = button.dataset.decision;
+                    const note = prompt(
+                        decision === 'rejected' ? 'Required rejection reason:' : 'Optional approval note:',
+                        ''
+                    );
+                    if (note === null) return;
+                    await sendJson(`/api/admin/hybrid/profiles/${button.dataset.id}/moderation`, {
+                        method: 'PATCH', body: { decision, note },
+                    });
+                }
+                if (action === 'saveHybridCaption') {
+                    await sendJson(`/api/admin/hybrid/captions/${button.dataset.id}`, {
+                        method: 'PATCH', body: captionPayloadFromRow(row),
+                    });
+                    await fetchHybridCaptions();
+                }
+                if (action === 'toggleHybridCaption') {
+                    await sendJson(`/api/admin/hybrid/captions/${button.dataset.id}`, {
+                        method: 'PATCH',
+                        body: { is_active: button.dataset.active !== 'true' },
+                    });
+                    await fetchHybridCaptions();
+                }
+                if (action === 'reviewHybridReport') {
+                    const status = button.dataset.status;
+                    const resolution = prompt(
+                        status === 'in_review' ? 'Optional review note:' : 'Required resolution:',
+                        ''
+                    );
+                    if (resolution === null) return;
+                    await sendJson(`/api/admin/hybrid/reports/${button.dataset.id}`, {
+                        method: 'PATCH', body: { status, resolution },
+                    });
+                }
+                if (action === 'cupCheckIn') {
+                    await sendJson(`/api/admin/cup-qualifications/${button.dataset.id}/check-in`);
+                }
+                if (action === 'cupReserve') {
+                    const reason = prompt('Reason for moving this qualifier to reserve:');
+                    if (reason === null) return;
+                    await sendJson(`/api/admin/cup-qualifications/${button.dataset.id}/reserve`, {
+                        body: { reason },
+                    });
+                }
+                if (action === 'cupRevoke') {
+                    const reason = prompt('Reason for revoking this qualification:');
+                    if (reason === null) return;
+                    await sendJson(`/api/admin/cup-qualifications/${button.dataset.id}/revoke`, {
+                        body: { reason },
+                    });
+                }
+                if (action === 'cupReplace') {
+                    const sourceId = prompt('Active qualification ID to replace with this reserve:');
+                    if (sourceId === null) return;
+                    const reason = prompt('Replacement reason:');
+                    if (reason === null) return;
+                    await sendJson(`/api/admin/cup-qualifications/${Number(sourceId)}/replace`, {
+                        body: {
+                            replacement_qualification_id: Number(button.dataset.id),
+                            reason,
+                        },
+                    });
+                }
+                if (action === 'cupAbsent') {
+                    await chooseCupReplacement(Number(button.dataset.id));
+                }
+                if (action === 'createCupTournament') {
+                    const capacity = Number(document.getElementById('cupCapacity').value);
+                    const creationMode = document.getElementById('cupCreationMode').value;
+                    const allocations = {
+                        bracket_winner: Number(document.getElementById('cupBracketWinnerSeats').value || 0),
+                        admin_invite: Number(document.getElementById('cupAdminInviteSeats').value || 0),
+                        sponsor: Number(document.getElementById('cupSponsorSeats').value || 0),
+                        testing: Number(document.getElementById('cupTestingSeats').value || 0),
+                    };
+                    const message = creationMode === 'empty'
+                        ? `Create an empty ${capacity}-player Cup with the selected reserved-seat allocations?`
+                        : `Create and start the ${capacity}-player Cup from the approved active roster?`;
+                    if (!confirm(message)) return;
+                    const name = document.getElementById('cupEventName').value.trim() || 'uMshova Cup';
+                    const created = await sendJson('/api/admin/cup-tournaments', {
+                        body: {
+                            capacity,
+                            creation_mode: creationMode,
+                            seat_allocations: allocations,
+                            ...cupEventPayload(),
+                            tournament_name: name,
+                        },
+                    });
+                    document.getElementById('cupPlacementTournamentId').value = created.cup.tournament_id;
+                    document.getElementById('cupEventTournamentId').value = created.cup.tournament_id;
+                    document.getElementById('cupEventDetailsStatus').textContent =
+                        `Created ${name} (#${created.cup.tournament_id}) with its public event details. ` +
+                        `${created.cup.automatically_seated_qualifiers || 0} existing qualifier(s) were seated automatically.`;
+                    if (creationMode === 'roster') await fetchCupPlacements();
+                    await fetchCupRoster();
+                }
+                if (action === 'findAllocatedCupPlayer') {
+                    await findAllocatedCupPlayer();
+                }
+                if (action === 'seatQualifiedCupPlayer') {
+                    if (!confirm('Seat this qualified winner in the selected Cup?')) return;
+                    await sendJson(
+                        `/api/admin/cup-tournaments/${button.dataset.cupId}/qualifier-seats/${button.dataset.id}`
+                    );
+                    await fetchCupRoster();
+                }
+                if (action === 'removeCupSeat') {
+                    const reason = prompt('Reason for removing this player from the Cup:');
+                    if (reason === null) return;
+                    await sendJson(
+                        `/api/admin/cup-tournaments/${button.dataset.cupId}/seats/${button.dataset.id}`,
+                        { method: 'DELETE', body: { reason: reason.trim() } }
+                    );
+                    await fetchCupRoster();
+                }
+                if (action === 'syncCupQualifiers') {
+                    const tournamentId = Number(document.getElementById('allocatedCupId').value);
+                    if (!tournamentId) throw new Error('Load an open Cup first');
+                    if (!confirm('Seat all eligible existing winners, up to the remaining winner allocation? Checked-in players are prioritised.')) return;
+                    const synced = await sendJson(`/api/admin/cup-tournaments/${tournamentId}/sync-qualifiers`);
+                    document.getElementById('allocatedCupStatus').textContent =
+                        `${synced.seated_qualifiers} existing qualifier(s) were seated.`;
+                    await fetchCupRoster();
+                }
+                if (action === 'assignAllocatedCupSeat') {
+                    const tournamentId = Number(document.getElementById('allocatedCupId').value);
+                    const userId = Number(document.getElementById('allocatedCupUserId').value);
+                    const source = document.getElementById('allocatedCupSeatSource').value;
+                    const reference = document.getElementById('allocatedCupReference').value.trim();
+                    const reason = document.getElementById('allocatedCupReason').value.trim();
+                    const assigned = await sendJson(`/api/admin/cup-tournaments/${tournamentId}/seats`, {
+                        body: { user_id: userId, source, reference, reason },
+                    });
+                    document.getElementById('allocatedCupStatus').textContent = assigned.message;
+                    await fetchCupRoster();
+                }
+                if (action === 'startAllocatedCup') {
+                    const tournamentId = Number(document.getElementById('allocatedCupId').value);
+                    if (!confirm('Lock the completed allocations and generate the Cup bracket now?')) return;
+                    const started = await sendJson(`/api/admin/cup-tournaments/${tournamentId}/start`);
+                    document.getElementById('allocatedCupStatus').textContent = started.message;
+                    await fetchCupRoster();
+                }
+                if (action === 'loadCupEventDetails') {
+                    await fetchCupEventDetails();
+                }
+                if (action === 'saveCupEventDetails') {
+                    await saveCupEventDetails();
+                }
+                if (action === 'viewCupPublicPage') {
+                    const tournamentId = Number(document.getElementById('cupEventTournamentId').value);
+                    if (!tournamentId) throw new Error('Enter or load a valid Cup tournament ID');
+                    window.location.href = `/cups/${tournamentId}`;
+                    return;
+                }
+                if (action === 'loadCupPlacements') {
+                    await fetchCupPlacements();
+                }
+                if (action === 'saveCupSharedRecipients') {
+                    const tournamentId = Number(document.getElementById('cupPlacementTournamentId').value);
+                    const user_ids = Array.from(document.getElementById('cupSharedRecipients').selectedOptions).map(option => Number(option.value));
+                    const reason = document.getElementById('cupSharedRecipientsReason').value.trim();
+                    const data = await sendJson(`/api/admin/cup-tournaments/${tournamentId}/shared-prize-recipients`, {
+                        method: 'PATCH', body: { user_ids, reason },
+                    });
+                    renderCupPlacements(data);
                 }
                 if (action === 'viewActivity') {
                     await viewUserActivity(userId);
@@ -535,6 +1954,12 @@
                 await fetchUsers(searchInput.value.trim());
                 await fetchTournaments();
                 await fetchDisputes();
+                await fetchCupRoster();
+                await fetchHybridProfiles();
+                await fetchHybridReports();
+                await fetchHybridMatchAudits();
+                await fetchHybridPilotMetrics();
+                await fetchHybridCaptions();
                 if (currentAuditUserId) { await viewUserActivity(currentAuditUserId); } else { await fetchAuditLogs(); }
             } catch (err) {
                 statusEl.textContent = 'Update failed: ' + err.message;
@@ -550,14 +1975,133 @@
         });
         document.getElementById('disputeFilter').addEventListener('change', fetchDisputes);
         document.getElementById('reloadDisputes').addEventListener('click', fetchDisputes);
+        document.getElementById('cupStatusFilter').addEventListener('change', fetchCupRoster);
+        document.getElementById('cupCapacity').addEventListener('change', () => {
+            const capacity = Number(document.getElementById('cupCapacity').value);
+            const qualifierSeats = document.getElementById('cupBracketWinnerSeats');
+            qualifierSeats.max = capacity;
+            if (Number(qualifierSeats.value) > capacity) qualifierSeats.value = capacity;
+            fetchCupRoster();
+        });
+        document.getElementById('cupCreationMode').addEventListener('change', fetchCupRoster);
+        ['cupBracketWinnerSeats', 'cupAdminInviteSeats', 'cupSponsorSeats', 'cupTestingSeats'].forEach(id => {
+            document.getElementById(id).addEventListener('change', fetchCupRoster);
+        });
+        document.getElementById('setupEmptyTestCup').addEventListener('click', () => {
+            const capacity = Number(document.getElementById('cupCapacity').value);
+            document.getElementById('cupCreationMode').value = 'empty';
+            document.getElementById('cupBracketWinnerSeats').value = 0;
+            document.getElementById('cupAdminInviteSeats').value = 0;
+            document.getElementById('cupSponsorSeats').value = 0;
+            document.getElementById('cupTestingSeats').value = capacity;
+            fetchCupRoster();
+        });
+        document.getElementById('reloadCupRoster').addEventListener('click', fetchCupRoster);
+        document.getElementById('allocatedCupPlayerMatches').addEventListener('change', event => {
+            if (event.target.value) {
+                document.getElementById('allocatedCupUserId').value = event.target.value;
+            }
+        });
+        document.getElementById('reloadHybridProfiles').addEventListener('click', fetchHybridProfiles);
+        document.getElementById('reloadHybridCaptions').addEventListener('click', fetchHybridCaptions);
+        document.getElementById('createHybridCaption').addEventListener('click', async () => {
+            try {
+                await createHybridCaption();
+            } catch (err) {
+                document.getElementById('hybridCaptionStatus').textContent = 'Create failed: ' + err.message;
+            }
+        });
+        document.getElementById('settingHybridEnabled').addEventListener('change', syncHybridSettingDependencies);
+        document.getElementById('settingHybridProfile').addEventListener('change', syncHybridSettingDependencies);
+        document.getElementById('settingHybridDiscovery').addEventListener('change', syncHybridSettingDependencies);
+        document.getElementById('settingHybridShadow').addEventListener('change', event => {
+            if (event.target.checked) document.getElementById('settingHybridLive').checked = false;
+            syncHybridSettingDependencies();
+        });
+        document.getElementById('settingHybridLive').addEventListener('change', event => {
+            if (event.target.checked) document.getElementById('settingHybridShadow').checked = false;
+            syncHybridSettingDependencies();
+        });
+        document.getElementById('saveHybridSettings').addEventListener('click', async () => {
+            try {
+                await saveHybridSettings();
+            } catch (err) {
+                document.getElementById('hybridSettingsStatus').textContent = 'Save failed: ' + err.message;
+            }
+        });
+        document.getElementById('settingPricingEnabled').addEventListener('change', syncPricingSettingDependencies);
+        document.getElementById('savePricingSettings').addEventListener('click', async () => {
+            try {
+                await savePricingSettings();
+            } catch (err) {
+                document.getElementById('pricingSettingsStatus').textContent = 'Save failed: ' + err.message;
+            }
+        });
+        document.getElementById('hybridReportStatus').addEventListener('change', fetchHybridReports);
+        document.getElementById('reloadHybridReports').addEventListener('click', fetchHybridReports);
+        document.getElementById('reloadHybridMatchAudits').addEventListener('click', fetchHybridMatchAudits);
+        document.getElementById('reloadHybridPilotMetrics').addEventListener('click', fetchHybridPilotMetrics);
 
         fetchDashboard();
         fetchUsers();
         fetchTournaments();
         fetchDisputes();
+        fetchCupRoster();
+        fetchHybridProfiles();
+        fetchHybridSettings();
+        fetchPricingSettings();
+        fetchHybridCaptions();
+        fetchHybridReports();
+        fetchHybridMatchAudits();
+        fetchHybridPilotMetrics();
+        let olderPaymentCursor = null;
+        async function fetchPayments(cursor) {
+            const status = document.getElementById('paymentActivityStatus');
+            const rows = document.getElementById('paymentRows');
+            const older = document.getElementById('olderPayments');
+            const load = document.getElementById('loadPayments');
+            const filter = document.getElementById('paymentStatusFilter');
+            const query = new URLSearchParams({limit: '25'});
+            if (filter.value) query.set('status', filter.value);
+            if (cursor) query.set('before_id', cursor);
+            older.disabled = load.disabled = filter.disabled = true;
+            status.textContent = 'Loading payments…';
+            rows.replaceChildren();
+            olderPaymentCursor = null;
+            try {
+                const response = await fetch('/api/admin/payments?' + query);
+                if (!response.ok) throw new Error('Could not load payments');
+                const data = await response.json();
+                for (const payment of data.payments) {
+                    const row = rows.insertRow();
+                    for (const value of [
+                        payment.created_at, payment.player_id, payment.transaction_type,
+                        Number(payment.amount).toFixed(2) + ' ' + (payment.currency || ''),
+                        [payment.status, payment.payment_environment, payment.reconciliation_code]
+                            .filter(Boolean).join(' / '),
+                        payment.external_ref_id, payment.gateway_transaction_id,
+                    ]) {
+                        row.insertCell().textContent = value ?? '—';
+                    }
+                }
+                olderPaymentCursor = data.next_before_id;
+                status.textContent = (data.payments.length ? 'Showing ' + data.payments.length + ' payments.' : 'No matching payments.')
+                    + (data.real_money_enabled ? '' : ' Cash is paused.');
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                older.disabled = !olderPaymentCursor;
+                load.disabled = filter.disabled = false;
+            }
+        }
+        document.getElementById('loadPayments').addEventListener('click', () => fetchPayments());
+        document.getElementById('olderPayments').addEventListener('click', () => fetchPayments(olderPaymentCursor));
+        document.getElementById('paymentStatusFilter').addEventListener('change', () => fetchPayments());
         fetchAuditLogs();
         bindLogControls();
         fetchBackendLogs();
+        bindSecurityAuditControls();
+        fetchSecurityEvents();
     </script>
 </body>
 </html>

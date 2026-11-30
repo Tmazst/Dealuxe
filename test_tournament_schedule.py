@@ -1,8 +1,14 @@
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from datetime import datetime, timedelta
+import uuid
 
 os.environ['ENV'] = 'development'
+_TEST_DATABASE_PATH = Path(tempfile.gettempdir()) / f'dealuxe-schedule-{uuid.uuid4().hex}.db'
+os.environ['DEALUXE_DATABASE_URI'] = f'sqlite:///{_TEST_DATABASE_PATH.as_posix()}'
+os.environ['PILOT_MODE'] = 'false'
 
 from app import app
 from database import (
@@ -29,6 +35,7 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
         app.config['TESTING'] = True
         app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
         app.config['MOJAPOS_MOCK_MODE'] = 'true'
+        app.config['PILOT_MODE'] = False
         self.app_context = app.app_context()
         self.app_context.push()
         db.drop_all()
@@ -66,6 +73,73 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
         })
         self.assertEqual(r.status_code, 200, r.get_json())
         return r.get_json()['tournament']['id']
+
+    def test_game_preferences_saved_and_inherited_by_matches(self):
+        self._login(self.users[0])
+        response = self.client.post('/api/tournaments/create', json={
+            'tournament_type': 'standard', 'card_count': 8,
+            'turn_duration_seconds': 120,
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        data = response.get_json()['tournament']
+        self.assertEqual(data['card_count'], 8)
+        self.assertEqual(data['turn_duration_seconds'], 120)
+        tournament = db.session.get(Tournament, data['id'])
+        from controllers.tournament_controller import _create_match_for_bracket
+        bracket = TournamentBracket(tournament_id=tournament.id, round_number=1, round_name="Semi-Final",
+                                    match_number=1, player1_id=self.users[0].id,
+                                    player2_id=self.users[1].id)
+        db.session.add(bracket)
+        db.session.flush()
+        match = _create_match_for_bracket(bracket, tournament)
+        self.assertEqual(match.card_count, 8)
+        from controllers.tournament_controller import start_tournament_match_helper
+        from database import GameRoom
+        _, payload, code = start_tournament_match_helper(tournament.id, match.id, user_id=self.users[0].id)
+        self.assertEqual(code, 200, payload)
+        room = db.session.get(GameRoom, match.game_room_id)
+        self.assertEqual(room.card_count, 8)
+        self.assertEqual(room.turn_duration_seconds, 120)
+        self.assertAlmostEqual((room.turn_deadline - datetime.utcnow()).total_seconds(), 120, delta=5)
+        engine = app.extensions['game_manager'].get_game(room.game_id)
+        self.assertEqual([len(player.hand) for player in engine.players], [8, 8])
+
+
+    def test_offline_match_alert_presence_and_deduplication(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from services.wallet_notification_service import queue_offline_match_start
+        from database import WalletNotification
+        tournament = create_tournament_record(self.users[0].id, 'standard')
+        self.users[1].phone = '+27821234567'
+        self.users[1].country = 'ZA'
+        db.session.commit()
+        room = SimpleNamespace(player1_id=self.users[0].id, player2_id=self.users[1].id,
+                               match_id=123, turn_duration_seconds=240, room_code='ABC123')
+        socket = Mock()
+        with patch.dict(app.config, OPENWA_WALLET_NOTIFICATIONS_ENABLED=True, PUBLIC_APP_URL='https://umshova.games'):
+            socket.server.manager.get_participants.return_value = iter([('sid', 'engine_sid')])
+            self.assertIsNone(queue_offline_match_start(tournament, room, self.users[0].id, socket))
+            socket.server.manager.get_participants.side_effect = lambda *args: iter([])
+            row = queue_offline_match_start(tournament, room, self.users[0].id, socket)
+            self.assertIsNotNone(row)
+            self.assertIn('4 minutes', row.message_body)
+            self.assertIn('player1', row.message_body)
+            self.assertIn('/game/ABC123', row.message_body)
+            db.session.flush()
+            again = queue_offline_match_start(tournament, room, self.users[0].id, socket)
+            self.assertEqual(row.id, again.id)
+            self.assertEqual(WalletNotification.query.count(), 1)
+
+    def test_invalid_game_preferences_rejected_before_creation(self):
+        self._login(self.users[0])
+        for settings in ({'card_count': 5}, {'card_count': 9},
+                         {'card_count': True}, {'turn_duration_seconds': 0},
+                         {'turn_duration_seconds': '300'},
+                         {'turn_duration_seconds': 60}, {'turn_duration_seconds': 600}):
+            response = self.client.post('/api/tournaments/create', json=settings)
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(Tournament.query.count(), 0)
 
     def test_schedule_seats_filled(self):
         tid = self._create('seats_filled')

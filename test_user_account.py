@@ -1,12 +1,13 @@
 """
 Tests for the user account area: dedicated account page, profile editing,
-KYC / ID photo uploads, protected file serving, and mock-mode wallet topup.
+KYC / ID photo uploads, protected file serving, and wallet top-up controls.
 """
 import io
 import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 os.environ['ENV'] = 'development'
 
@@ -16,9 +17,11 @@ from database import db, User, Player, get_player_by_user_id
 
 class TestUserAccount(unittest.TestCase):
     def setUp(self):
+        options = patch.dict(app.config, REAL_MONEY_ENABLED=False, MOJAPOS_MOCK_MODE=True)
+        options.start()
+        self.addCleanup(options.stop)
         app.config['TESTING'] = True
         app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
-        app.config['MOJAPOS_MOCK_MODE'] = 'true'
         app.config['WTF_CSRF_ENABLED'] = False  # form POST tests don't carry CSRF tokens
         self._tmp_uploads = tempfile.mkdtemp()
         app.config['UPLOAD_FOLDER'] = self._tmp_uploads
@@ -52,6 +55,29 @@ class TestUserAccount(unittest.TestCase):
         self.client.post('/api/auth/logout')
         return self.client.post('/api/auth/login', json={'username': user.username, 'password': 'pw'})
 
+    def test_admin_real_wallet_deposit_queues_private_whatsapp(self):
+        from unittest.mock import patch
+        from database import WalletAdjustment, WalletNotification
+
+        self.user.is_super_admin = True
+        self.other.country = 'Eswatini'
+        db.session.commit()
+        self._login(self.user)
+        with patch.dict(app.config, OPENWA_WALLET_NOTIFICATIONS_ENABLED=True, REAL_MONEY_ENABLED=True):
+            response = self.client.post(f'/api/admin/wallets/{self.other.id}/adjust', json={
+                'balance_type': 'real', 'delta': 25.50,
+                'reason': 'Promotional challenge prize', 'notify_real_deposit': True,
+            })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertTrue(response.get_json()['wallet']['wallet_notification_queued'])
+        self.assertEqual(get_player_by_user_id(self.other.id).real_balance, 25.50)
+        notification = WalletNotification.query.one()
+        self.assertEqual(notification.wallet_adjustment_id, WalletAdjustment.query.one().id)
+        self.assertEqual(notification.recipient_chat_id, '26877000000@c.us')
+        self.assertIn('E25.50', notification.message_body)
+        self.assertIn('real wallet', notification.message_body)
+        self.assertEqual(notification.status, 'pending')
+
     @staticmethod
     def _png_file(name='id.png'):
         return (io.BytesIO(
@@ -76,6 +102,27 @@ class TestUserAccount(unittest.TestCase):
         self.assertIn(b'My Account', r.data)
         self.assertIn(b'+26876000000', r.data)
 
+    def test_account_page_populates_hybrid_profile_choices_when_enabled(self):
+        original = {
+            key: app.config.get(key)
+            for key in ('HYBRID_ENABLED', 'HYBRID_PROFILE_ENABLED')
+        }
+        try:
+            app.config.update(
+                HYBRID_ENABLED=True,
+                HYBRID_PROFILE_ENABLED=True,
+            )
+            self._login(self.user)
+            response = self.client.get('/account')
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b'Hybrid Discovery', response.data)
+            self.assertIn(b'Selling products', response.data)
+            self.assertIn(b'Looking to buy', response.data)
+            self.assertIn(b'data-intent="selling"', response.data)
+            self.assertIn(b'id="hybridCaptionPreview"', response.data)
+        finally:
+            app.config.update(original)
+
     def test_account_api_returns_profile_and_kyc(self):
         self._login(self.user)
         r = self.client.get('/account/api')
@@ -94,6 +141,8 @@ class TestUserAccount(unittest.TestCase):
         r = self.client.post('/account/profile', data={
             'full_name': 'Alice Mamba',
             'phone': '+26876123456',
+            'mobile_money_number': '+268 78-123-456',
+            'match_chat': 'off',
             'country': 'Eswatini',
             'address': 'Mbabane, Eswatini',
             'date_of_birth': '1990-01-01',
@@ -103,10 +152,26 @@ class TestUserAccount(unittest.TestCase):
         db.session.refresh(self.user)
         self.assertEqual(self.user.full_name, 'Alice Mamba')
         self.assertEqual(self.user.phone, '+26876123456')
+        self.assertEqual(self.user.mobile_money_number, '+26878123456')
+        self.assertFalse(self.user.match_chat_enabled)
         self.assertEqual(self.user.country, 'Eswatini')
         self.assertEqual(self.user.address, 'Mbabane, Eswatini')
         self.assertEqual(self.user.id_number, 'ESW123456')
         self.assertIsNotNone(self.user.date_of_birth)
+
+    def test_mobile_money_number_can_be_cleared_and_rejects_invalid_input(self):
+        from controllers.tournament_controller import _get_user_phone
+        self.user.mobile_money_number = '+26878123456'
+        db.session.commit()
+        self._login(self.user)
+        self.assertEqual(_get_user_phone(self.user.id), '+26878123456')
+        self.client.post('/account/profile', data={'mobile_money_number': 'invalid'})
+        db.session.refresh(self.user)
+        self.assertEqual(self.user.mobile_money_number, '+26878123456')
+        self.client.post('/account/profile', data={'mobile_money_number': ''})
+        db.session.refresh(self.user)
+        self.assertIsNone(self.user.mobile_money_number)
+        self.assertEqual(_get_user_phone(self.user.id), self.user.phone or '')
 
     def test_profile_update_rejects_phone_already_in_use(self):
         self._login(self.user)
@@ -179,19 +244,36 @@ class TestUserAccount(unittest.TestCase):
     # Wallet topup (mock mode)
     # -------------------------
 
-    def test_wallet_topup_mock_credits_balance(self):
+    def test_wallet_topup_cannot_credit_real_balance_in_mock_mode(self):
         self._login(self.user)
         before = get_player_by_user_id(self.user.id).real_balance
-        r = self.client.post('/account/topup', json={'amount': 25})
-        self.assertEqual(r.status_code, 200)
-        data = r.get_json()
-        self.assertTrue(data.get('mock'))
-        self.assertEqual(data['new_balance'], before + 25)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True):
+            for route in ('/account/topup', '/player/deposit'):
+                response = self.client.post(route, json={'amount': 25})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(get_player_by_user_id(self.user.id).real_balance, before)
 
     def test_wallet_topup_rejects_invalid_amount(self):
         self._login(self.user)
-        r = self.client.post('/account/topup', json={'amount': -5})
-        self.assertEqual(r.status_code, 400)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
+                        MOJAPOS_EXPECTED_ENVIRONMENT='LIVE'):
+            for amount in (-5, 'NaN', 'Infinity', '2.001', True):
+                r = self.client.post('/account/topup', json={'amount': amount})
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json()['error'], 'Invalid amount')
+
+    def test_topup_cap_is_enforced_before_gateway_initiation(self):
+        self._login(self.user)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
+                        MOJAPOS_EXPECTED_ENVIRONMENT='LIVE',
+                        WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT=50):
+            response = self.client.post('/account/topup', json={'amount': 50.01})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()['error'], 'Daily wallet top-up limit reached')
+
+    def test_payment_callback_is_unavailable_during_pause(self):
+        response = self.client.post('/api/payment/callback', json={})
+        self.assertEqual(response.status_code, 503)
 
     def test_me_endpoint_exposes_new_fields(self):
         self._login(self.user)
@@ -205,4 +287,3 @@ class TestUserAccount(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-

@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include '_pwa_head.html' %}
+    {% include '_security_head.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Join uMshova Deluxe tournaments, compete in live matches, and claim the prize pool.">
+    <meta name="description" content="{% if config.PILOT_MODE %}Practice, learn and qualify through uMshova Deluxe pilot tournaments.{% else %}Join uMshova Deluxe tournaments, compete in live matches, and claim the prize pool.{% endif %}">
     <title>uMshova Deluxe | Tournament Arena</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ stylesheet_url('css/style.css') }}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root { --ink: #f8f7ff; --line: rgba(255,255,255,.12); --panel: rgba(15,23,36,.82); --gold: #ffe46b; }
@@ -23,6 +25,9 @@
         .nav-links a { color: var(--muted); text-decoration: none; font-size: .9rem; font-weight: 700; transition: color .2s; display: inline-flex; align-items: center; gap: 6px; }
         .nav-links a:hover { color: white; }
         .nav-play { color: #100d24 !important; background: var(--gold); padding: 10px 15px; border-radius: 9px; }
+        .pwa-dialog { position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: #1a0836; }
+        .pwa-dialog::backdrop { background: rgba(0, 0, 0, .65); }
+        .pwa-dialog-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
         .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(330px, .85fr); gap: 42px; align-items: center; padding: clamp(46px, 8vw, 96px) 0 62px; }
         .eyebrow { color: var(--success); letter-spacing: .13em; text-transform: uppercase; font-weight: 800; font-size: .73rem; display: inline-flex; align-items: center; gap: 8px; }
         .eyebrow i { font-size: .55rem; }
@@ -43,7 +48,8 @@
         .next-match-info .countdown { color: var(--gold); font-variant-numeric: tabular-nums; }
         .modal-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(5,8,16,.72); backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity .2s; }
         .modal-backdrop.visible { opacity: 1; pointer-events: auto; }
-        .modal { width: min(560px, 100%); background: linear-gradient(160deg, rgba(25,14,54,.98), var(--panel)); border: 1px solid rgba(255,228,107,.3); border-radius: 18px; padding: 26px; box-shadow: 0 30px 70px rgba(0,0,0,.4); }
+        #createModal select { width: 100%; padding: 12px; border-radius: 10px; background: #190e36; color: var(--text); border: 1px solid rgba(255,228,107,.3); }
+        .modal { max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; width: min(560px, 100%); background: linear-gradient(160deg, rgba(25,14,54,.98), var(--panel)); border: 1px solid rgba(255,228,107,.3); border-radius: 18px; padding: 26px; box-shadow: 0 30px 70px rgba(0,0,0,.4); }
         .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 18px; }
         .modal-head h3 { margin: 0; color: var(--ink); font-size: 1.35rem; letter-spacing: -.03em; }
         .modal-head p { margin: 6px 0 0; color: var(--muted); font-size: .82rem; }
@@ -94,10 +100,34 @@
         .section-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 21px; }.section-head h2 { font-size: clamp(1.65rem, 3vw, 2.35rem); letter-spacing: -.04em; margin: 0; }.section-head p { color: var(--muted); margin: 8px 0 0; }.section-head a { color: var(--gold); text-decoration: none; white-space: nowrap; font-weight: 800; font-size: .88rem; }
         .filters { display: flex; flex-wrap: wrap; gap: 9px; }.filter { color: var(--muted); padding: 9px 13px; background: rgba(255,255,255,.045); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-weight: 700; transition: .2s; }.filter:hover, .filter.active { background: rgba(139,92,246,.24); border-color: var(--accent-1); color: white; }
         .tournaments-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 18px; }.tournament-card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 15px; padding: 22px; overflow: hidden; transition: transform .25s, border-color .25s, box-shadow .25s; }.tournament-card:hover { transform: translateY(-6px); border-color: rgba(139,92,246,.8); box-shadow: 0 20px 45px rgba(0,0,0,.18); }
+        .cups-section { margin-bottom: 76px; }
+        .cups-kicker { color: var(--gold); }
+        .cups-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 20px; }
+        .cup-card { position: relative; overflow: hidden; min-height: 320px; padding: 27px; border: 1px solid rgba(255,228,107,.38); border-radius: 20px; background: linear-gradient(135deg, rgba(48,34,8,.9), rgba(18,22,39,.94) 59%, rgba(10,56,48,.72)); box-shadow: 0 24px 60px rgba(0,0,0,.2); }
+        .cup-card::after { content: '\f091'; position: absolute; right: -16px; top: -42px; color: var(--gold); opacity: .07; font: 900 12rem/1 'Font Awesome 6 Free'; pointer-events: none; }
+        .cup-card > * { position: relative; z-index: 1; }
+        .cup-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 9px; align-items: center; }
+        .cup-type-badge { display: inline-flex; align-items: center; gap: 7px; color: #271f00; background: var(--gold); border-radius: 999px; padding: 7px 11px; font-size: .69rem; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+        .cup-card h3 { margin: 23px 0 8px; max-width: 620px; color: white; font-size: clamp(1.65rem, 4vw, 2.5rem); line-height: 1; letter-spacing: -.04em; }
+        .cup-card-copy { color: var(--muted); margin: 0 0 20px; line-height: 1.5; }
+        .cup-event-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+        .cup-event { display: grid; grid-template-columns: 31px 1fr; gap: 9px; align-items: center; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.045); }
+        .cup-event i { color: var(--gold); text-align: center; }
+        .cup-event small { display: block; color: var(--muted); font-size: .64rem; font-weight: 900; text-transform: uppercase; letter-spacing: .07em; }
+        .cup-event strong { display: block; overflow: hidden; color: white; font-size: .84rem; text-overflow: ellipsis; white-space: nowrap; }
+        .cup-card .card-actions { max-width: 480px; }
         .card-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 20px; }.type-badge, .status { font-size: .67rem; padding: 6px 8px; border-radius: 6px; font-weight: 900; letter-spacing: .07em; text-transform: uppercase; }.type-badge.standard { color: #d6c5ff; background: rgba(139,92,246,.18); }.type-badge.premium { color: var(--gold); background: rgba(255,228,107,.13); }.type-badge.deluxe { color: var(--success); background: rgba(62,230,181,.12); }.status { color: var(--success); background: rgba(62,230,181,.11); }.status.locked { color: var(--gold); background: rgba(255,228,107,.13); }.status.in_progress { color: #d6c5ff; background: rgba(139,92,246,.2); }.status.completed { color: var(--muted); background: rgba(255,255,255,.08); }
         .tournament-card h3 { font-size: 1.3rem; margin: 0 0 8px; color: white; }.creator { color: var(--muted); font-size: .83rem; margin: 0; }.creator i { color: var(--accent-1); margin-right: 6px; }.card-prize { display: flex; align-items: baseline; justify-content: space-between; margin: 23px 0 16px; }.card-prize span { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; }.card-prize strong { font-size: 1.75rem; color: var(--gold); letter-spacing: -.04em; }
+        .card-promotion { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+        .card-promotion-label { margin: 0; padding: 10px; border-radius: 8px; background: #fbbf24; color: #111827; font-weight: 700; }
+        .card-promotion-schedule { margin: 0; line-height: 1.5; }
+        .card-created-at { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--muted); font-size: .73rem; font-weight: 700; }.card-created-at i { color: var(--gold); font-size: .7rem; }
         .slots { display: flex; justify-content: space-between; color: var(--muted); font-size: .83rem; margin-bottom: 8px; }.slots strong { color: white; }.progress { height: 7px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.09); }.progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-1), var(--success)); border-radius: inherit; }.card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 20px; }.card-actions .button { min-height: 42px; padding-inline: 10px; font-size: .77rem; }.button-join { background: var(--success); color: #08251d; }.button-detail { background: rgba(255,255,255,.045); color: white; border-color: var(--line); }
         .empty-state { border: 1px dashed rgba(255,255,255,.2); border-radius: 15px; padding: 68px 20px; text-align: center; color: var(--muted); grid-column: 1 / -1; }.empty-state i { color: var(--accent-1); font-size: 2.5rem; margin-bottom: 14px; }.empty-state h3 { color: white; margin: 0 0 7px; }
+        .referral-share-button { position: fixed; right: 22px; bottom: 24px; z-index: 45; width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid rgba(255,228,107,.6); border-radius: 50%; background: linear-gradient(135deg, var(--gold), #f59e0b); color: #201606; box-shadow: 0 14px 32px rgba(0,0,0,.34); cursor: pointer; font-size: 1.18rem; transition: transform .2s, box-shadow .2s; }
+        .referral-share-button:hover, .referral-share-button:focus-visible { transform: translateY(-3px) scale(1.04); box-shadow: 0 19px 38px rgba(0,0,0,.45); outline: none; }
+        .referral-share-button::before { content: 'Invite players'; position: absolute; right: 64px; width: max-content; padding: 8px 10px; border-radius: 8px; background: #141a2b; color: white; font-size: .74rem; font-weight: 800; opacity: 0; pointer-events: none; transform: translateX(5px); transition: .18s; box-shadow: 0 8px 22px rgba(0,0,0,.28); }
+        .referral-share-button:hover::before, .referral-share-button:focus-visible::before { opacity: 1; transform: translateX(0); }
         /* Results podium on completed tournament cards (1st / 2nd / 3rd + prizes) */
         .card-podium { display: flex; flex-direction: column; gap: 6px; margin: 20px 0 16px; }
         .podium-row { display: flex; align-items: center; gap: 9px; font-size: .82rem; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line); background: rgba(255,255,255,.045); }
@@ -110,7 +140,7 @@
         .completed-note { text-align: center; justify-content: center; }
         .how-to-play { margin-top: 92px; padding: 34px; border: 1px solid var(--line); border-radius: 20px; background: linear-gradient(115deg, rgba(139,92,246,.16), rgba(15,23,36,.76) 58%); }.how-grid { display: grid; grid-template-columns: .9fr 1.4fr; gap: 44px; align-items: center; }.how-copy h2 { font-size: clamp(1.8rem, 3.5vw, 3rem); letter-spacing: -.045em; margin: 10px 0; }.how-copy p { color: var(--muted); line-height: 1.6; }.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }.step { border: 1px solid var(--line); padding: 17px; background: rgba(8,5,20,.32); border-radius: 12px; }.step i { color: var(--gold); font-size: 1.35rem; margin-bottom: 16px; }.step span { display: block; color: var(--success); font-size: .69rem; font-weight: 900; letter-spacing: .1em; margin-bottom: 6px; }.step strong { display: block; font-size: .94rem; }.step p { font-size: .78rem; margin: 7px 0 0; }
         @media (max-width: 820px) { .nav { padding-inline: 12px; }.nav-links { gap: 4px 12px; }.nav-links a { gap: 5px; }.nav-links a .nav-label { display: none; }.nav-links a i { font-size: 1.05rem; }.nav-links .nav-play { padding: 8px 11px; }.account-widget { gap: 6px; }.nav-links .account-widget a.account-link { padding: 7px 10px; font-size: .74rem; }.hero, .how-grid { grid-template-columns: 1fr; }.hero { padding-top: 48px; }.prize-strip { grid-template-columns: 1fr; }.prize-strip article { border-right: 0; border-bottom: 1px solid var(--line); }.prize-strip article:last-child { border-bottom: 0; }.how-to-play { padding: 24px; }.steps { grid-template-columns: 1fr; }.section-head { align-items: start; flex-direction: column; }.section-head a { display: none; } }
-        @media (max-width: 480px) { .arena { padding-inline: 15px; }.nav { min-height: 52px; }.hero h1 { font-size: 3rem; }.prize-board { padding: 19px; }.prize-total strong { font-size: 3rem; }.filters { width: 100%; }.filter { flex: 1; }.card-actions { grid-template-columns: 1fr; } }
+        @media (max-width: 480px) { .arena { padding-inline: 15px; }.nav { min-height: 52px; }.hero h1 { font-size: 3rem; }.prize-board { padding: 19px; }.prize-total strong { font-size: 3rem; }.filters { width: 100%; }.filter { flex: 1; }.card-actions { grid-template-columns: 1fr; }.cup-event-grid { grid-template-columns: 1fr; }.cup-card { padding: 21px; }.referral-share-button { right: 16px; bottom: 16px; }.referral-share-button::before { display: none; } }
     .three_cards{
         width:100%;
         max-width:1250px;
@@ -120,31 +150,40 @@
 </head>
 <body>
     <main class="arena">
-        <nav class="nav" aria-label="Main navigation">
-            <a class="brand" href="/"><i class="fa-solid fa-crown"></i>uMSHOVA DELUXE</a>
+        <nav style="flex-wrap:wrap" class="nav" aria-label="Main navigation">
+            <a class="brand" href="/"><i class="fa-solid fa-crown"></i>MARKETING & GAMING HYBRID</a>
             <div class="nav-links">
                 <!-- <a href="#tournaments"><i class="fa-solid fa-trophy"></i><span class="nav-label">Tournaments</span></a>  -->
                 <!-- <a href="#how-to-play"><i class="fa-solid fa-book-open"></i><span class="nav-label">How to play</span></a> -->
                 <!-- <a href="/lobby"><i class="fa-solid fa-gamepad"></i><span class="nav-label">Versus lobby</span></a>  -->
                 {% if is_admin %}<a href="/admin/test-tournament"><i class="fa-solid fa-flask"></i><span class="nav-label">Test arena</span></a>{% endif %}
+                <button type="button" class="nav-play" id="pwa-install" hidden>Install uMshova</button>
                 {% include '_account_widget.html' %}
                 <!-- <a class="nav-play" href="#tournaments"><i class="fa-solid fa-play"></i><span class="nav-label">Play now</span></a> -->
             </div>
         </nav>
+        <dialog id="pwa-install-dialog" class="pwa-dialog" aria-labelledby="pwa-install-title">
+            <h2 id="pwa-install-title">Install uMshova</h2>
+            <p id="pwa-install-help">Open uMshova directly from your home screen.</p>
+            <form method="dialog" class="pwa-dialog-actions">
+                <button type="button" class="nav-play" id="pwa-install-confirm">Install</button>
+                <button type="submit" autofocus>Close</button>
+            </form>
+        </dialog>
         <section class="three_cards" >
             <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 150px; height:auto; ">
-        </section>
+        </section><br>
 
-        <div class="hero-actions">
+        <div style="max-width:1200px;margin:0 auto;" class="hero-actions">
             <!-- Connected to the create-tournament modal (POST /api/tournaments/create); hidden automatically when the player already has a tournament in progress -->
             <a class="button button-primary" style="background-color: rgb(216, 8, 8) !important;" href="#" id="createTournamentBtn" aria-haspopup="dialog"><i class="fa-solid fa-trophy"></i> Create tournament</a>
             <!-- Connected to GET /api/tournaments/me/next-match; points at the player's next fixture (game room / bracket) or falls back to /lobby -->
-            <a class="button button-secondary" href="/lobby" id="nextMatchBtn"><i class="fa-regular fa-circle-play"></i> Next Match</a>
+            <a class="button button-secondary" href="#" id="nextMatchBtn"><i class="fa-regular fa-circle-play"></i> Next Match</a>
         </div>
-        <p class="hero-note" id="nextMatchInfo" style="display:none;"></p>
+        <p style="max-width:1200px;margin:0 auto;" class="hero-note" id="nextMatchInfo" style="display:none;"></p>
 
         <!-- Seats-full / tournament-starting prompt (visible to participants) -->
-        <div class="arena-notice" id="arenaNotice" style="display:none; align-items:center; gap:14px; margin:0 auto 22px; padding:14px 18px; border:1px solid rgba(250,204,21,.45); border-radius:14px; background:rgba(250,204,21,.10); color:#fff; max-width:1250px; justify-content:space-between;">
+        <div class="arena-notice" id="arenaNotice" style="display:none; align-items:center; gap:14px; margin:0 auto; padding:14px 18px; border:1px solid rgba(250,204,21,.45); border-radius:14px; background:rgba(250,204,21,.10); color:#fff; max-width:1250px; justify-content:space-between;">
             <span id="arenaNoticeText"></span>
             <span style="display:flex; align-items:center; gap:10px;">
                 <a class="button button-primary" id="arenaNoticeBtn" href="#" style="margin:0; padding:10px 16px; font-size:.82rem;">Go to game</a>
@@ -154,16 +193,35 @@
 
         <section class="hero" aria-labelledby="hero-title">
             <div>
-                <div class="eyebrow"><i class="fa-solid fa-circle"></i> Tournament arena is open</div>
+                <div class="eyebrow"><i class="fa-solid fa-circle"></i> Build for Marketing + Entertainment</div>
+                {% if config.PILOT_MODE %}
+                <h1 id="hero-title">Play. Compete. <span>Qualify.</span></h1>
+                <p class="hero-copy">Umshova Dealuxe is a multiplayer card game, designed to enhance cognitive skill development while providing an engaging entertainment experience. Players of the game can also build entrepreneural networks while competing. Winners in 4-player tournaments receive qualifying points to compete in uMshova Cup Championships.</p>
+                {% else %}
                 <h1 id="hero-title">4 Ways to Win Your <span>Game</span></h1>
                 <p class="hero-copy">Enter a uMshova Deluxe knockout tournament. Win positions 1, 2 & 3. Mind Games Challenges. We keep money flowing to every hand.</p>
+                {% endif %}
                 <div class="hero-actions">
                     <a class="button button-primary" href="#tournaments"><i class="fa-solid fa-trophy"></i> Join a tournament</a>
                     <a class="button button-secondary" href="#how-to-play"><i class="fa-regular fa-circle-play"></i> Learn the game</a>
                 </div>
-                <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> E10.00 entry fee. Live knockout tournament brackets. Winners prices are paid instantly.</p>
+                {% if config.PILOT_MODE %}
+                <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> Entry uses 10 non-withdrawable promotional credit.</p>
+                {% else %}
+                <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> E10.00 entry fee. Live knockout tournament brackets. Winners prizes are paid instantly.</p>
+                {% endif %}
             </div>
-            <aside class="prize-board" aria-label="Tournament prize breakdown">
+            <aside class="prize-board" aria-label="{% if config.PILOT_MODE %}Pilot qualification path{% else %}Tournament prize breakdown{% endif %}">
+                {% if config.PILOT_MODE %}
+                <div class="board-top"><span class="board-title">Pilot Session</span><span class="live-pill"><i class="fa-solid fa-circle"></i> Completed</span></div>
+                <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 70px; height:auto; ">
+                <div class="prize-total"><span>uMshova Cup 2 - November</span><strong>E1000</strong><small>Cash prize</small></div>
+                <div class="prize-ladder">
+                    <div class="ladder-row"><i class="fa-solid fa-chess-knight"></i><span>Practice</span><strong>28 November 2026</strong></div>
+                    <div class="ladder-row"><i class="fa-solid fa-ranking-star"></i><span>Venue</span><strong>Caritas - Mabalizinyawo</strong></div>
+                    <div class="ladder-row"><i class="fa-solid fa-trophy"></i><span>Winner</span><strong>Lihle The Great</strong></div>
+                </div>
+                {% else %}
                 <div class="board-top"><span class="board-title">Prize pool breakdown</span><span class="live-pill"><i class="fa-solid fa-circle"></i> LIVE GAMES</span></div>
                 <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 70px; height:auto; ">
                 <div class="prize-total"><span>Win up to</span><strong>E80.00</strong><small>per tournament</small></div>
@@ -172,37 +230,48 @@
                     <div class="ladder-row"><img class="tournament_badge" src="/static/images/premium.png" alt="badge"><span>Premium - 8 Players</span><strong>E40</strong></div>
                     <div class="ladder-row"><img class="tournament_badge" src="/static/images/standard.png" alt="badge"><span>Standard - 4 Players</span><strong>E20</strong></div>
                 </div>
+                {% endif %}
             </aside>
         </section>
 
         <section class="prize-strip" aria-label="Tournament highlights">
-            <article><i class="fa-solid fa-ticket"></i><div><span>Entry</span><strong>E10 per player</strong></div></article>
+            <article><i class="fa-solid fa-ticket"></i><div><span>Entry</span><strong>{% if config.PILOT_MODE %}E10 promotional credit{% else %}E10 per player{% endif %}</strong></div></article>
             <article><i class="fa-solid fa-users"></i><div><span>Formats</span><strong>4, 8 &amp; 16-player brackets</strong></div></article>
-            <article><i class="fa-solid fa-ranking-star"></i><div><span>Reward</span><strong>Live results and prize placements</strong></div></article>
+            <article><i class="fa-solid fa-ranking-star"></i><div><span>Reward</span><strong>{% if config.PILOT_MODE %}Placement progress and Cup qualification{% else %}Live results and prize placements{% endif %}</strong></div></article>
+        </section>
+
+        <section class="section cups-section" id="cups" aria-labelledby="cups-title">
+            <div class="section-head">
+                <div><div class="eyebrow cups-kicker"><i class="fa-solid fa-crown"></i> Qualified-player events</div><h2 id="cups-title">Tournament Cups</h2><p>Official Cup events with their public date, time, physical location, player roster and live bracket.</p></div>
+                {% if is_admin %}<a href="/admin"><i class="fa-solid fa-shield-halved"></i> Manage Cup events</a>{% endif %}
+            </div>
+            <div class="cups-grid" id="cups-grid" aria-live="polite">
+                <div class="empty-state"><i class="fa-solid fa-spinner fa-spin"></i><h3>Loading Tournament Cups</h3><p>Checking for the latest qualified-player events.</p></div>
+            </div>
         </section>
 
         <section class="section" id="tournaments" aria-labelledby="tournaments-title">
             <div class="section-head">
-                <div><div class="eyebrow"><i class="fa-solid fa-circle"></i> Choose your table</div><h2 id="tournaments-title">Tournament board</h2><p>Pick an open bracket, reserve your seat and play for the pool.</p></div>
+                <div><div class="eyebrow"><i class="fa-solid fa-circle"></i> Choose your table</div><h2 id="tournaments-title">Tournament brackets</h2><p>{% if config.PILOT_MODE %}Pick an ordinary 4, 8 or 16-player bracket, use promotional credit and play to qualify for a Cup.{% else %}Pick an ordinary bracket, reserve your seat and play for the pool.{% endif %}</p></div>
                 <div class="filters" aria-label="Tournament filters">
-                    <button class="filter active" type="button" data-filter="all">All</button>
-                    <button class="filter" type="button" data-filter="open">Open</button>
+                    <button class="filter" type="button" data-filter="all">All</button>
+                    <button class="filter active" type="button" data-filter="open">Open</button>
                     <button class="filter" type="button" data-filter="in_progress">Live</button>
                     <button class="filter" type="button" data-filter="completed">Results</button>
                 </div>
             </div>
             <div class="tournaments-grid" id="tournaments-grid" aria-live="polite">
-                <div class="empty-state"><i class="fa-solid fa-spinner fa-spin"></i><h3>Loading the tournament board</h3><p>Finding the latest brackets and prize pools.</p></div>
+                <div class="empty-state"><i class="fa-solid fa-spinner fa-spin"></i><h3>Loading the tournament board</h3><p>{% if config.PILOT_MODE %}Finding the latest pilot brackets and qualification results.{% else %}Finding the latest brackets and prize pools.{% endif %}</p></div>
             </div>
         </section>
 
         <section class="how-to-play" id="how-to-play" aria-labelledby="how-title">
             <div class="how-grid">
-                <div class="how-copy"><div class="eyebrow"><i class="fa-solid fa-book-open"></i> New to the table?</div><h2 id="how-title">Three moves to your first tournament.</h2><p>uMshova Deluxe rewards thoughtful play. Start with a smaller bracket, learn the rhythm of a live match, then come back for larger prize pools.</p><a class="button button-secondary" href="/lobby" style="margin-top:22px"><i class="fa-solid fa-gamepad"></i> Explore versus play</a></div>
+                <div class="how-copy"><div class="eyebrow"><i class="fa-solid fa-book-open"></i> New to the table?</div><h2 id="how-title">Three moves to your first tournament.</h2><p>{% if config.PILOT_MODE %}Start with a smaller bracket, learn the rhythm of a live match and work toward Position 1 qualification.{% else %}uMshova Deluxe rewards thoughtful play. Start with a smaller bracket, learn the rhythm of a live match, then come back for larger prize pools.{% endif %}</p><a class="button button-secondary" href="/lobby" style="margin-top:22px"><i class="fa-solid fa-gamepad"></i> Explore versus play</a></div>
                 <div class="steps">
-                    <article class="step"><i class="fa-solid fa-magnifying-glass"></i><span>01</span><strong>Choose a bracket</strong><p>Compare entry fees, seats and prize pools.</p></article>
+                    <article class="step"><i class="fa-solid fa-magnifying-glass"></i><span>01</span><strong>Choose a bracket</strong><p>{% if config.PILOT_MODE %}Compare bracket sizes and available seats.{% else %}Compare entry fees, seats and prize pools.{% endif %}</p></article>
                     <article class="step"><i class="fa-solid fa-chess-knight"></i><span>02</span><strong>Play your match</strong><p>Win your round to move through the bracket.</p></article>
-                    <article class="step"><i class="fa-solid fa-trophy"></i><span>03</span><strong>Claim your place</strong><p>Finish on the podium to earn your share.</p></article>
+                    <article class="step"><i class="fa-solid fa-trophy"></i><span>03</span><strong>Claim your place</strong><p>{% if config.PILOT_MODE %}Finish Position 1 to qualify for the uMshova Cup.{% else %}Finish on the podium to earn your share.{% endif %}</p></article>
                 </div>
             </div>
         </section>
@@ -212,31 +281,49 @@
                 <div class="modal-head">
                     <div>
                         <h3 id="createModalTitle"><i class="fa-solid fa-trophy" style="color:var(--gold); margin-right:8px;"></i>Create a tournament</h3>
-                        <p>Choose a bracket size and pay the E10.00 entry fee to reserve your seat.</p>
+                        <p>{% if config.PILOT_MODE %}Choose a bracket size and use E10 promotional credit to reserve your seat.{% else %}Choose a bracket size and pay the E10.00 entry fee to reserve your seat.{% endif %}</p>
                     </div>
                     <button class="modal-close" type="button" id="createModalClose" aria-label="Close">&times;</button>
                 </div>
                 <div class="type-grid" id="typeGrid">
                     <button class="type-option selected" type="button" data-type="standard" data-max="4">
                         <img src="/static/images/standard.png" alt="Standard">
-                        <strong>Standard</strong><small>4 players &middot; E20 top prize</small>
+                        <strong>Standard</strong><small>4 players &middot; {% if config.PILOT_MODE %}Position 1 qualifies{% else %}E20 top prize{% endif %}</small>
                     </button>
                     <button class="type-option" type="button" data-type="premium" data-max="8">
                         <img src="/static/images/premium.png" alt="Premium">
-                        <strong>Premium</strong><small>8 players &middot; E40 top prize</small>
+                        <strong>Premium</strong><small>8 players &middot; {% if config.PILOT_MODE %}Position 1 qualifies{% else %}E40 top prize{% endif %}</small>
                     </button>
                     <button class="type-option" type="button" data-type="deluxe" data-max="16">
                         <img src="/static/images/deluxe.png" alt="Deluxe">
-                        <strong>Deluxe</strong><small>16 players &middot; E80 top prize</small>
+                        <strong>Deluxe</strong><small>16 players &middot; {% if config.PILOT_MODE %}Position 1 qualifies{% else %}E80 top prize{% endif %}</small>
                     </button>
                 </div>
                 <div class="form-field">
                     <label for="tournamentName">Tournament name <span style="text-transform:none; font-weight:400;">(optional)</span></label>
                     <input type="text" id="tournamentName" placeholder="e.g. Friday Night Showdown" maxlength="80">
                 </div>
-                <label class="checkbox-field" for="autoLock">
-                    <input type="checkbox" id="autoLock">
-                    <span>Auto-lock the bracket once the table is full</span>
+                <div class="form-field">
+                    <label for="startingCardCount">Starting cards per player</label>
+                    <select id="startingCardCount"><option value="6">6 cards</option><option value="8">8 cards</option></select>
+                </div>
+                <div class="form-field">
+                    <label for="turnDuration">Time per turn</label>
+                    <select id="turnDuration">
+                        <option value="120">2 minutes</option><option value="180">3 minutes</option><option value="240">4 minutes</option>
+                        <option value="300" selected>5 minutes</option>
+                    </select>
+                    <small>Applies to every match. When time runs out, the turn passes without playing or drawing cards.</small>
+                </div>
+                {% if is_admin %}
+                <label class="checkbox-field" for="promotionalTournament">
+                    <input type="checkbox" id="promotionalTournament">
+                    <span>Promotional tournament — host does not play. Open to everyone. Custom time uses South Africa time (SAST). {% if config.PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED %}Prize deposits enabled.{% else %}Results only; no prize deposits.{% endif %}</span>
+                </label>
+                {% endif %}
+                <label class="checkbox-field" for="autoLock" >
+                    <input type="checkbox" id="autoLock" checked>
+                    <span>Auto-lock early if the table fills before a scheduled start(leave it checked)</span>
                 </label>
                 <div class="form-field">
                     <label>Start time</label>
@@ -245,15 +332,15 @@
                             <input type="radio" name="start_option" value="seats_filled" checked>
                             <span>When seats are filled</span>
                         </label>
-                        <label class="schedule-option">
+                        <label class="schedule-option" style="display: none;">
                             <input type="radio" name="start_option" value="in_5min">
                             <span>In 5 minutes</span>
                         </label>
-                        <label class="schedule-option">
+                        <label class="schedule-option" style="display: none;">
                             <input type="radio" name="start_option" value="in_10min">
                             <span>In 10 minutes</span>
                         </label>
-                        <label class="schedule-option">
+                        <label class="schedule-option" style="display: none;">
                             <input type="radio" name="start_option" value="in_20min">
                             <span>In 20 minutes</span>
                         </label>
@@ -267,70 +354,220 @@
                 </div>
                 <div class="modal-actions">
                     <button class="button button-secondary" type="button" id="createCancelBtn">Cancel</button>
-                    <button class="button button-primary" type="button" id="createSubmitBtn" style="background: linear-gradient(135deg, rgb(216, 8, 8), #b91c1c);"><i class="fa-solid fa-bolt"></i> Create &amp; pay E10.00</button>
+                    <button class="button button-primary" type="button" id="createSubmitBtn" style="background: linear-gradient(135deg, rgb(216, 8, 8), #b91c1c);"><i class="fa-solid fa-bolt"></i> {% if config.PILOT_MODE %}Create with 10 credits{% else %}Create &amp; pay E10.00{% endif %}</button>
                 </div>
             </div>
         </div>
+        <button class="referral-share-button" id="referralShareButton" type="button" aria-label="Invite players" title="Invite players">
+            <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
+        </button>
     </main>
 
     <script src="/static/js/socket.io.min.js"></script>
     <script>
         const socket = io({ transports: {{ config.SOCKET_TRANSPORTS|tojson }} });
-        let currentFilter = 'all';
+        const pilotMode = {{ config.PILOT_MODE|tojson }};
+        let currentFilter = 'open';
         let tournamentsData = [];
         const grid = document.getElementById('tournaments-grid');
+        const cupsGrid = document.getElementById('cups-grid');
+
+        async function shareReferralLink() {
+            const shareButton = document.getElementById('referralShareButton');
+            if (shareButton) shareButton.disabled = true;
+            try {
+                const response = await fetch('/api/auth/referral-link', {
+                    headers: { 'Accept': 'application/json' },
+                    cache: 'no-store',
+                });
+                if (response.status === 401) {
+                    window.location.href = '/login?next=' + encodeURIComponent('/tournaments');
+                    return;
+                }
+                if (!response.ok) throw new Error('Unable to prepare your invitation link.');
+                const referral = await response.json();
+                const credits = Number(referral.pilot_reward_credits || 10);
+                const message = pilotMode
+                    ? `Join me on uMshova Dealuxe. Use my invitation link to get started — I earn ${credits} credits when your account is verified.`
+                    : 'Join me on uMshova Dealuxe using my invitation link.';
+                if (navigator.share) {
+                    await navigator.share({ title: 'Join uMshova Dealuxe', text: message, url: referral.link });
+                    return;
+                }
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(referral.link);
+                    alert('Your invitation link has been copied. Share it with a new player!');
+                    return;
+                }
+                window.prompt('Copy and share your invitation link:', referral.link);
+            } catch (error) {
+                if (error && error.name === 'AbortError') return;
+                alert(error.message || 'Unable to prepare your invitation link. Please try again.');
+            } finally {
+                if (shareButton) shareButton.disabled = false;
+            }
+        }
+        const referralShareButton = document.getElementById('referralShareButton');
+        if (referralShareButton) referralShareButton.addEventListener('click', shareReferralLink);
 
         socket.on('connect', fetchTournaments);
-        socket.on('tournaments_list', (data) => { tournamentsData = data.tournaments || []; renderTournaments(); });
+        socket.on('connect_error', (error) => {
+            console.warn('Live tournament updates are unavailable; using board polling.', error.message);
+        });
+        socket.on('tournaments_list', (data) => {
+            tournamentsData = data.tournaments || [];
+            renderCupTournaments();
+            renderTournaments();
+        });
         socket.on('tournament_updated', handleTournamentUpdated);
         socket.on('tournament_error', (data) => { console.error('Tournament error:', data.message); });
 
         document.querySelectorAll('.filter').forEach((button) => button.addEventListener('click', () => {
             currentFilter = button.dataset.filter;
             document.querySelectorAll('.filter').forEach((item) => item.classList.toggle('active', item === button));
-            fetchTournaments();
+            renderTournaments();
         }));
 
-        function fetchTournaments() { socket.emit('get_tournaments', { filter: currentFilter, limit: 50 }); }
+        async function fetchTournaments() {
+            // The board must not depend on Socket.IO for its initial contents.
+            // HTTP remains available behind proxies that do not permit a
+            // WebSocket upgrade, while Socket.IO continues to trigger fast
+            // refreshes when the real-time connection is healthy.
+            try {
+                const response = await fetch('/api/tournaments', {
+                    headers: { 'Accept': 'application/json' },
+                    cache: 'no-store',
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                tournamentsData = Array.isArray(data.tournaments)
+                    ? data.tournaments : [];
+                renderCupTournaments();
+                renderTournaments();
+            } catch (error) {
+                console.error('Unable to load tournament board:', error);
+                cupsGrid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i><h3>Tournament Cups unavailable</h3><p>Please refresh the page or try again shortly.</p></div>';
+                grid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i><h3>Tournament board unavailable</h3><p>Please refresh the page or try again shortly.</p></div>';
+            }
+        }
         function amount(value) { return Number(value || 0); }
         function escapeHtml(value) { const node = document.createElement('span'); node.textContent = value || ''; return node.innerHTML; }
-        function labelForType(type) { return { standard: 'Standard · 4 players', premium: 'Premium · 8 players', deluxe: 'Deluxe · 16 players' }[type] || 'Tournament'; }
+        function labelForType(type) { return { standard: 'Standard · 4 players', premium: 'Premium · 8 players', deluxe: 'Deluxe · 16 players', cup: 'uMshova Cup' }[type] || 'Tournament'; }
         function labelForStatus(status) { return { open: 'Open seats', locked: 'Bracket locked', in_progress: 'Live now', completed: 'Complete' }[status] || status; }
         // Advertised top prize (1st place at a FULL bracket) - fixed per type so a
         // partially-filled tournament never shows a misleading "win E10" figure.
         const TOP_PRIZE_BY_TYPE = { standard: 20, premium: 40, deluxe: 80 };
 
+        function formatCupDate(value) {
+            if (!value) return 'Date to be announced';
+            const parsed = new Date(value);
+            if (Number.isNaN(parsed.getTime())) return 'Date to be announced';
+            return new Intl.DateTimeFormat(undefined, {
+                weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+                hour: '2-digit', minute: '2-digit',
+            }).format(parsed);
+        }
+
+        function formatTournamentCreatedAt(value) {
+            if (!value) return 'Recently created';
+            // Database timestamps are UTC but older API records have no UTC
+            // suffix. Add it before parsing so every browser shows local time.
+            const source = /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`;
+            const created = new Date(source);
+            if (Number.isNaN(created.getTime())) return 'Recently created';
+            const now = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const createdDay = new Date(created.getFullYear(), created.getMonth(), created.getDate());
+            const daysAgo = Math.floor((today - createdDay) / 86400000);
+            if (daysAgo === 0) {
+                const time = new Intl.DateTimeFormat(undefined, {
+                    hour: 'numeric', minute: '2-digit', hour12: true,
+                }).format(created);
+                return `Today ${time}`;
+            }
+            if (daysAgo === 1) return 'Yesterday';
+            if (daysAgo > 1 && daysAgo <= 6) return `${daysAgo} days ago`;
+            const day = String(created.getDate()).padStart(2, '0');
+            const month = new Intl.DateTimeFormat('en', { month: 'short' }).format(created);
+            const year = String(created.getFullYear()).slice(-2);
+            return `${day}-${month}-${year}`;
+        }
+
+        function renderCupTournaments() {
+            const cups = tournamentsData.filter((tournament) => tournament.type === 'cup');
+            if (!cups.length) {
+                cupsGrid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-crown"></i><h3>No Tournament Cup is published yet</h3><p>Qualified players will see official event information here after an administrator creates the Cup.</p></div>';
+                return;
+            }
+            cupsGrid.innerHTML = cups.map((tournament) => {
+                const event = tournament.event || {};
+                const current = amount(tournament.current_players);
+                const maximum = Math.max(amount(tournament.max_players), 1);
+                const season = event.season ? `Season ${escapeHtml(event.season)}` : `${maximum}-player event`;
+                return `<article class="cup-card">
+                    <div class="cup-card-meta">
+                        <span class="cup-type-badge"><i class="fa-solid fa-crown"></i> uMshova Cup</span>
+                        <span class="status ${escapeHtml(tournament.status)}">${escapeHtml(labelForStatus(tournament.status))}</span>
+                    </div>
+                    <h3>${escapeHtml(tournament.name)}</h3>
+                    <p class="cup-card-copy">${season} · ${current}/${maximum} seats filled</p>
+                    <div class="cup-event-grid">
+                        <div class="cup-event"><i class="fa-regular fa-calendar"></i><div><small>Date and time</small><strong>${escapeHtml(formatCupDate(event.start_at))}</strong></div></div>
+                        <div class="cup-event"><i class="fa-solid fa-location-dot"></i><div><small>Physical location</small><strong>${escapeHtml(event.venue_name || 'Venue to be announced')}</strong></div></div>
+                        <div class="cup-event"><i class="fa-solid fa-trophy"></i><div><small>Prize to play for</small><strong>${escapeHtml(event.prize_description || 'To be announced')}</strong></div></div>
+                    </div>
+                    <div class="card-actions">
+                        <button class="button button-primary" type="button" onclick="viewCup(${Number(tournament.id)})"><i class="fa-solid fa-circle-info"></i> Cup details</button>
+                        <button class="button button-detail" type="button" onclick="viewBracket(${Number(tournament.id)})"><i class="fa-solid fa-diagram-project"></i> View bracket</button>
+                    </div>
+                </article>`;
+            }).join('');
+        }
+
         function renderTournaments() {
-            if (!tournamentsData.length) {
+            const ordinaryTournaments = tournamentsData.filter((tournament) =>
+                tournament.type !== 'cup'
+                && (currentFilter === 'all' || tournament.status === currentFilter)
+            );
+            if (!ordinaryTournaments.length) {
                 grid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-trophy"></i><h3>No tournaments in this view</h3><p>Try another filter or return shortly for a new bracket.</p></div>';
                 return;
             }
-            grid.innerHTML = tournamentsData.map((tournament) => {
+            grid.innerHTML = ordinaryTournaments.map((tournament) => {
+                const cashPrizesEnabled = !pilotMode && tournament.cash_prizes_enabled !== false;
                 const prizePool = TOP_PRIZE_BY_TYPE[tournament.type] ?? (amount(tournament.prize_pool) * 0.5);
                 const current = amount(tournament.current_players);
                 const maximum = Math.max(amount(tournament.max_players), 1);
                 const progress = Math.min((current / maximum) * 100, 100);
                 const canJoin = tournament.status === 'open';
                 const isComplete = tournament.status === 'completed';
+                const createdAtLabel = formatTournamentCreatedAt(tournament.created_at);
                 // Final placement list (1st/2nd/3rd + prize amounts) once the bracket is over.
                 const podium = isComplete && Array.isArray(tournament.podium) ? tournament.podium : null;
                 const podiumHtml = podium && podium.length ? `<div class="card-podium">${[1, 2, 3].map((p) => {
                     const entry = podium.find((e) => Number(e.placement) === p) || {};
                     const medal = p === 1 ? '🥇' : p === 2 ? '🥈' : '🥉';
-                    return `<div class="podium-row podium-${p}"><span class="podium-medal">${medal}</span><span class="podium-name">${escapeHtml(entry.username || '—')}</span><strong class="podium-prize">E${amount(entry.amount).toFixed(2)}</strong></div>`;
+                    const qualifierLabel = entry.qualification_status === 'duplicate_win'
+                        ? 'Already qualified'
+                        : 'Cup qualifier';
+                    const resultLabel = tournament.is_promotional && !tournament.wallet_payouts_enabled ? `Position ${p}` : cashPrizesEnabled ? `E${amount(entry.amount).toFixed(2)}` : (p === 1 ? qualifierLabel : `Position ${p}`);
+                    return `<div class="podium-row podium-${p}"><span class="podium-medal">${medal}</span><span class="podium-name">${escapeHtml(entry.username || '—')}</span><strong class="podium-prize">${resultLabel}</strong></div>`;
                 }).join('')}</div>` : null;
-                const badge =tournament.tournament_type === "standard"
+                const badge = tournament.type === "standard"
                         ? "standard"
-                        : tournament.tournament_type === "premium"
+                        : tournament.type === "premium"
                         ? "premium"
                         : "deluxe";
-                // console.log('Rendering tournament:', tournament.name, 'Type:', tournament.tournament_type, 'Badge:', tournament.tournament_type);
                 // Completed cards show the results podium (and explicitly close
                 // the door to new joinings) instead of the advertised prize.
                 const resultBody = isComplete
                     ? (podiumHtml || '<div class="card-prize completed-note"><span>Tournament finished</span><strong>🎊</strong></div>')
                         + '<div class="slots completed-note"><span>🔒 No new joinings — bracket closed</span></div>'
-                    : `<div class="card-prize"><span>Win</span><strong>E${prizePool.toFixed(2)}</strong></div>`
+                    : (cashPrizesEnabled
+                        ? `<div class="card-prize"><span>Win</span><strong>E${prizePool.toFixed(2)}</strong></div>`
+                        : tournament.is_promotional && !tournament.wallet_payouts_enabled
+                            ? '<div class="card-prize"><small>No credits prizes game</small></div>'
+                            : '<div class="card-prize"><span>Pilot goal</span><strong>QUALIFY</strong></div>')
                         + `<div class="slots"><span><i class="fa-solid fa-users"></i> <strong>${current}</strong> Currently joined</span><span>${Math.max(maximum - current, 0)} left</span></div>`
                         + `<div class="progress"><span style="width:${progress}%"></span></div>`;
                 return `<article class="tournament-card">
@@ -338,9 +575,28 @@
                     <img class="tournament_badge" src="/static/images/${badge}.png" alt="badge">
                 
                     <div class="card-meta"><span class="type-badge ${escapeHtml(tournament.type)}">${escapeHtml(labelForType(tournament.type))}</span><span class="status ${escapeHtml(tournament.status)}">${escapeHtml(labelForStatus(tournament.status))}</span></div>
-                    <h3>${escapeHtml(tournament.name)}</h3><p class="creator"><i class="fa-solid fa-user"></i>Hosted by ${escapeHtml(tournament.creator || 'uMshova')}</p>
+                    <h3>${escapeHtml(tournament.name)}</h3><p class="creator"><i class="fa-solid fa-user"></i>Hosted by ${escapeHtml(tournament.creator || 'uMshova')}</p><p class="card-created-at"><i class="fa-regular fa-clock"></i>${escapeHtml(createdAtLabel)}</p>
+                    ${tournament.is_promotional ? '<div class="card-promotion"><p class="card-promotion-label">Promotional Tournament · Open to everyone</p><p class="card-promotion-schedule">' + escapeHtml((tournament.schedule_message || '').replace('If seats are not filled by then, it will start as soon as they are.', '').trim()) + '</p></div>' : ''}
                     ${resultBody}
-                    <div class="card-actions">${canJoin ? `<button class="button button-join" type="button" onclick="joinTournament(${Number(tournament.id)})"><i class="fa-solid fa-bolt"></i> Join for E${amount(tournament.entry_fee).toFixed(2)}</button>` : `<button class="button button-primary" type="button" onclick="viewBracket(${Number(tournament.id)})"><i class="fa-solid ${isComplete ? 'fa-trophy' : 'fa-gamepad'}"></i> ${isComplete ? 'View results' : 'Go to game'}</button>`}<button class="button button-detail" type="button" onclick="viewTournament(${Number(tournament.id)})"><i class="fa-solid fa-arrow-right"></i> Details</button></div>
+                    <div class="card-actions">
+                            ${canJoin
+                                ? `<button class="button button-join" type="button" onclick="joinTournament(${Number(tournament.id)})">
+                                        <i class="fa-solid fa-bolt"></i>
+                                        ${pilotMode ? `Join with ${amount(tournament.entry_fee).toFixed(2)} credits` : `Join for E${amount(tournament.entry_fee).toFixed(2)}`}
+                                </button>`
+                                : `<button class="button button-primary" type="button" onclick="viewBracket(${Number(tournament.id)})">
+                                        <i class="fa-solid ${isComplete ? 'fa-trophy' : 'fa-gamepad'}"></i>
+                                        ${isComplete ? 'View results' : 'Go to game'}
+                                </button>`
+                            }
+
+                            ${!isComplete
+                                ? `<button class="button button-detail" type="button" onclick="viewTournament(${Number(tournament.id)})">
+                                        <i class="fa-solid fa-arrow-right"></i> Details
+                                </button>`
+                                : ''
+                            }
+                    </div>
                 </article>`;
             }).join('');
         }
@@ -348,11 +604,13 @@
         async function joinTournament(tournamentId) {
             const response = await fetch(`/api/tournaments/${tournamentId}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
             const result = await response.json();
+            if (response.status === 401) { window.location.href = '/login?next=' + encodeURIComponent('/tournaments'); return; }
             if (!response.ok) { alert(result.error || 'Unable to join tournament'); return; }
             if (result.payment && result.payment.payment_url) { window.location.href = result.payment.payment_url; return; }
             window.location.href = `/tournaments/${tournamentId}`;
         }
         function viewTournament(tournamentId) { window.location.href = `/tournaments/${tournamentId}`; }
+        function viewCup(tournamentId) { window.location.href = `/cups/${tournamentId}`; }
         function viewBracket(tournamentId) { window.location.href = `/tournaments/${tournamentId}/bracket`; }
 
         async function handleTournamentUpdated(data) {
@@ -392,6 +650,8 @@
             if (notice) notice.style.display = 'none';
             if (window.__arenaNoticeTimer) clearInterval(window.__arenaNoticeTimer);
         }
+        // Load immediately even if Socket.IO cannot connect on the live host.
+        fetchTournaments();
         setInterval(fetchTournaments, 30000);
 
         // ---------- Create tournament (hero CTA) ----------
@@ -402,13 +662,23 @@
         function openCreateModal() { createModal.classList.add('visible'); createModal.setAttribute('aria-hidden', 'false'); }
         function closeCreateModal() { createModal.classList.remove('visible'); createModal.setAttribute('aria-hidden', 'true'); }
 
-        createTournamentBtn.addEventListener('click', async (event) => {
-            event.preventDefault();
+        async function beginCreateTournament() {
+            const createDestination = '/tournaments?create=1';
             try {
                 const res = await fetch('/api/auth/me', { headers: { 'Accept': 'application/json' } });
-                if (!res.ok) { window.location.href = '/login'; return; }
-            } catch (err) { window.location.href = '/login'; return; }
+                if (!res.ok) { window.location.href = '/login?next=' + encodeURIComponent(createDestination); return; }
+            } catch (err) { window.location.href = '/login?next=' + encodeURIComponent(createDestination); return; }
             openCreateModal();
+            document.getElementById('tournamentName').focus();
+            const currentUrl = new URL(window.location.href);
+            if (currentUrl.searchParams.has('create')) {
+                currentUrl.searchParams.delete('create');
+                window.history.replaceState(null, '', currentUrl.pathname + currentUrl.search + currentUrl.hash);
+            }
+        }
+        createTournamentBtn.addEventListener('click', async (event) => {
+            event.preventDefault();
+            await beginCreateTournament();
         });
         document.getElementById('createModalClose').addEventListener('click', closeCreateModal);
         document.getElementById('createCancelBtn').addEventListener('click', closeCreateModal);
@@ -430,19 +700,30 @@
             });
         });
 
+        document.getElementById('promotionalTournament')?.addEventListener('change', (event) => {
+            document.getElementById('createSubmitBtn').textContent = event.target.checked ? 'Create promotional tournament (host only)' : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}'Create & pay E10.00'{% endif %};
+            if (event.target.checked) document.getElementById('autoLock').checked = false;
+        });
+
         document.getElementById('createSubmitBtn').addEventListener('click', async (event) => {
             const btn = event.currentTarget;
             btn.disabled = true;
             try {
                 const name = document.getElementById('tournamentName').value.trim();
-                const autoLock = document.getElementById('autoLock').checked;
                 const startOption = document.querySelector('#scheduleGrid input[name="start_option"]:checked').value;
+                // "When seats are filled" is itself an automatic start rule.
+                // The checkbox additionally allows scheduled tournaments to
+                // begin early if every seat fills before their chosen time.
+                const autoLock = startOption === 'seats_filled' || document.getElementById('autoLock').checked;
                 const customTimeStr = startOption === 'custom' ? (customTimeInput.value || '') : null;
                 const res = await fetch('/api/tournaments/create', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
+                        is_promotional: document.getElementById('promotionalTournament')?.checked || false,
                         tournament_type: selectedType,
+                        card_count: Number(document.getElementById('startingCardCount').value),
+                        turn_duration_seconds: Number(document.getElementById('turnDuration').value),
                         tournament_name: name || undefined,
                         is_auto_lock: autoLock,
                         start_option: startOption,
@@ -450,12 +731,14 @@
                     }),
                 });
                 const result = await res.json();
-                if (res.status === 401) { window.location.href = '/login'; return; }
+                if (res.status === 401) { window.location.href = '/login?next=' + encodeURIComponent('/tournaments'); return; }
                 if (!res.ok) { alert(result.error || 'Unable to create tournament'); return; }
                 if (result.payment && result.payment.payment_url) { window.location.href = result.payment.payment_url; return; }
+                {% if not config.PILOT_MODE %}
                 if (result.payment && result.payment.payment_required) {
                     alert('Payment initiated \u2014 check your phone (MTN MoMo) to approve. You will be joined automatically once the payment is confirmed.');
                 }
+                {% endif %}
                 const tournamentId = result.tournament && result.tournament.id;
                 window.location.href = tournamentId ? `/tournaments/${tournamentId}` : '/tournaments';
             } catch (err) {
@@ -494,7 +777,7 @@
                 const res = await fetch('/api/tournaments/me/active', { headers: { 'Accept': 'application/json' } });
                 if (!res.ok) return;
                 const data = await res.json();
-                if (data.tournaments && data.tournaments.length > 0 && createTournamentBtn) {
+                if (data.tournaments && data.tournaments.length > 0 && createTournamentBtn && {{ (not is_admin)|tojson }}) {
                     createTournamentBtn.style.display = 'none';
                 }
             } catch (err) { /* keep the CTA visible */ }
@@ -557,6 +840,8 @@
                 tournamentBtn.style.display="flex";
             }
         }
+
+        if (new URL(window.location.href).searchParams.get('create') === '1') beginCreateTournament();
 
         loadActiveTournaments();
         loadNextMatch();

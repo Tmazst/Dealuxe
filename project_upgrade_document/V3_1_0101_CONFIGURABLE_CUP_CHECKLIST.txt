@@ -1,0 +1,51 @@
+V3.1-0101 — Configurable Cup Events and Shared Prize Group
+
+Status: In progress — capacity, shared-prize and public Cup experience increments complete
+
+[x] Permit only balanced 16, 32 and 64-seat Cup brackets.
+[x] Keep an environment allowlist and default capacity.
+[x] Let administrators select capacity from the Cup roster dashboard.
+[x] Calculate roster and check-in readiness against the selected capacity.
+[x] Create dynamic Round of 16, Round of 32 and Round of 64 brackets.
+[x] Add a reviewed SQLite migration expanding the Cup capacity constraint.
+[x] Replace published positions 5–10 with one six-player equal-prize group.
+[x] Require an administrator reason and immutable audit record for that group.
+[x] Retain numeric 5–10 slots internally only for backward compatibility.
+[x] Prepare a MySQL administrator-acceptance roster for the 16-seat flow: one
+    existing genuine qualifier plus fifteen clearly labelled synthetic
+    qualifiers, each backed by a completed four-player qualifying tournament.
+[x] Leave every rehearsal seat unchecked and leave the Cup uncreated so the
+    administrator can test check-in, capacity selection and Cup creation in UI.
+[x] Separate created Cups from ordinary 4/8/16-player brackets on the public
+    Tournament page with a distinctive Cup badge and no public join action.
+[x] Redirect legacy Cup detail links to a dedicated public Cup page instead of
+    the ordinary waiting room.
+[x] Persist administrator-managed Cup start/check-in date and time, physical
+    venue, address and public notes; show safe "To be announced" fallbacks.
+[x] Limit the public Cup roster to usernames and competition status; never
+    expose player email addresses, phone numbers or private contact fields.
+[x] Add a forward-only Alembic migration for the Cup event-detail columns and
+    verify it on a newly created disposable database.
+[x] Preserve full-roster Cup creation and add a second empty-Cup creation option.
+[x] Require predefined administrator-invite, sponsor and testing allocations;
+    calculate remaining bracket-winner seats from Cup capacity.
+[x] Allow controlled 64-seat testing allocations for full rehearsals.
+[x] Attach future bracket winners only to available qualifier seats and retain
+    later winners as reserves when that allocation is full.
+[x] Allow audited manual assignments for invite, sponsor and testing seats.
+[x] Prevent duplicate players, allocation overfill and reductions below occupied seats.
+[x] Require an explicit administrator start after all allocated seats are filled.
+[x] Publish neutral seat-source labels without administrative reasons or contacts.
+[x] Add a forward MySQL migration and isolated 16/64-seat regression coverage.
+
+[ ] Add persistent Cup Event records with draft/qualifying/check-in/ready/active/completed/cancelled lifecycle.
+[x] Link qualifications to the target Cup tournament for the MVP allocation flow.
+[ ] Replace the MVP tournament link with a dedicated persistent Cup Event ID.
+[ ] Allow multiple historical and future Cup events without weakening duplicate-launch protection per event.
+[ ] Freeze capacity and event identity once qualification/check-in begins.
+[ ] Add qualification-window dates and private administrator notes to the
+    future persistent Cup Event record.
+[ ] Add focused 32-player acceptance and full migration rehearsal.
+
+Database safety: every automated test must select a unique temporary database.
+Never run db.drop_all against instance/dealuxe_game.db.

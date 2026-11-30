@@ -247,9 +247,16 @@ function updateProgressBars(data) {
 async function updateAgent(state) {
     const text = document.getElementById('agent-text');
     if (!text) return;
+    const writeAgent = (message, channel = 'gameplay') => {
+        if (window.hybridPanel) {
+            window.hybridPanel.setMessage(channel, message);
+        } else {
+            text.textContent = message;
+        }
+    };
 
     if (!state) {
-        text.innerText = "Waiting for game state...";
+        writeAgent("Waiting for game state...", 'status');
         return;
     }
 
@@ -262,24 +269,24 @@ async function updateAgent(state) {
 
     if (phase === 'ATTACK') {
         if (attacker === localPlayerIndex) {
-            text.innerText = `It's your turn to attack. Choose a card to attack with (4-13).`;
+            writeAgent(`It's your turn to attack. Choose a card to attack with (4-13).`);
         } else {
-            text.innerText = `Opponent is deciding their attack...`;
+            writeAgent(`Opponent is deciding their attack...`);
         }
     } else if (phase === 'DEFENSE') {
         if (defender === localPlayerIndex) {
-text.innerText = `Defend against ${attackCard}. Choose two or three cards whose values sum to it, or draw.`;
+            writeAgent(`Defend against ${attackCard}. Choose two or three cards whose values sum to it, or draw.`);
         } else {
-            text.innerText = `Waiting for opponent to defend against ${attackCard}...`;
+            writeAgent(`Waiting for opponent to defend against ${attackCard}...`);
         }
     } else if (phase === 'RULE_8') {
-        text.innerText = `Rule 8: drop a trail value (1-3) if prompted.`;
+        writeAgent(`Rule 8: drop a trail value (1-3) if prompted.`);
     } else if (phase === 'GAME_OVER') {
-        text.innerText = `Game over. Check results in the leaderboard.`;
+        writeAgent(`Game over. Check results in the leaderboard.`);
         console.log("[FRONTEND] Game over detected, showing modal");
         showGameModal();
     } else {
-        text.innerText = `Phase: ${phase}`;
+        writeAgent(`Phase: ${phase}`);
     }
 
     // Update a simple turn indicator in the header
@@ -295,7 +302,7 @@ text.innerText = `Defend against ${attackCard}. Choose two or three cards whose 
         }
         if (turnIndicator) {
             const myTurn = (phase === 'ATTACK' && attacker === localPlayerIndex) || (phase === 'DEFENSE' && defender === localPlayerIndex) || (phase === 'RULE_8' && attacker === localPlayerIndex);
-            turnIndicator.textContent = myTurn ? 'Your Turn' : 'Opponent Turn';
+            setTurnIndicatorLabel(myTurn ? 'Your Turn' : 'Opponent Turn');
             turnIndicator.classList.toggle('your-turn', myTurn);
             turnIndicator.classList.toggle('opponent-turn', !myTurn);
         }
@@ -310,40 +317,57 @@ text.innerText = `Defend against ${attackCard}. Choose two or three cards whose 
 
 let turnCountdownTimer = null;
 
-function startTurnCountdown(deadlineIso, isMyTurn) {
-    stopTurnCountdown();
-    const el = document.getElementById('turn-timer');
-    if (!el) return;
-    if (!isMyTurn || !deadlineIso) {
-        el.style.display = 'none';
-        return;
+function setTurnIndicatorLabel(text) {
+    const indicator = document.getElementById('turn-indicator');
+    if (!indicator) return;
+    let label = indicator.querySelector('.turn-label');
+    if (!label) {
+        indicator.textContent = '';
+        label = document.createElement('span');
+        label.className = 'turn-label';
+        indicator.appendChild(label);
     }
-    const deadline = new Date(deadlineIso).getTime();
-    if (isNaN(deadline)) { el.style.display = 'none'; return; }
-    el.style.display = 'inline-flex';
-    const tick = () => {
-        const msLeft = deadline - Date.now();
-        if (msLeft <= 0) {
-            el.textContent = '⏰ Time expired';
-            el.classList.add('urgent');
-            stopTurnCountdown();
-            return;
-        }
-        const totalSec = Math.ceil(msLeft / 1000);
-        const m = Math.floor(totalSec / 60);
-        const s = totalSec % 60;
-        el.textContent = '⏱ ' + m + ':' + (s < 10 ? '0' : '') + s;
-        el.classList.toggle('urgent', totalSec <= 10);
-    };
-    tick();
-    turnCountdownTimer = setInterval(tick, 1000);
+    label.textContent = text;
 }
 
-function stopTurnCountdown() {
-    if (turnCountdownTimer) {
-        clearInterval(turnCountdownTimer);
-        turnCountdownTimer = null;
+function startTurnCountdown(deadlineIso, isMyTurn) {
+    stopTurnCountdown(true);
+    const indicator = document.getElementById('turn-indicator');
+    if (!indicator || !deadlineIso) return;
+    // Legacy server timestamps without an offset are UTC, not browser local time.
+    const source = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(deadlineIso) ? deadlineIso : deadlineIso + 'Z';
+    const deadline = Date.parse(source);
+    if (!Number.isFinite(deadline)) return;
+    if (!indicator.querySelector('.turn-label')) setTurnIndicatorLabel(isMyTurn ? 'Your Turn' : 'Opponent Turn');
+    const timer = document.createElement('span');
+    timer.className = 'turn-countdown';
+    timer.setAttribute('aria-hidden', 'true');
+    indicator.appendChild(timer);
+    indicator.classList.add('visible');
+    const tick = () => {
+        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        const value = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
+        timer.textContent = remaining ? '⏱ ' + value : '0:00 · Updating turn…';
+        indicator.classList.toggle('urgent', remaining <= 10);
+        if (!remaining && turnCountdownTimer) {
+            clearInterval(turnCountdownTimer);
+            turnCountdownTimer = null;
+        }
+    };
+    turnCountdownTimer = setInterval(tick, 1000);
+    tick();
+}
+
+function stopTurnCountdown(hideTimer) {
+    if (turnCountdownTimer) clearInterval(turnCountdownTimer);
+    turnCountdownTimer = null;
+    const indicator = document.getElementById('turn-indicator');
+    if (indicator) {
+        indicator.classList.remove('urgent');
+        indicator.querySelectorAll('.turn-countdown').forEach(el => el.remove());
     }
+    const oldTimer = document.getElementById('turn-timer');
+    if (oldTimer) oldTimer.style.display = 'none';
 }
 
 function showTurnTimeoutBanner(message) {
@@ -355,11 +379,20 @@ function showTurnTimeoutBanner(message) {
     el._hideTimer = setTimeout(() => { el.style.display = 'none'; }, 7000);
 }
 
+function hideTurnTimeoutBanner() {
+    const el = document.getElementById('turn-timeout-banner');
+    if (!el) return;
+    clearTimeout(el._hideTimer);
+    el.style.display = 'none';
+    el.textContent = '';
+}
+
 function showSocketReconnectNotice() {
     const el = document.getElementById('turn-timeout-banner');
     if (el) {
         el.textContent = '🔌 Connection lost — reconnecting… Your move was not sent.';
         el.style.display = 'block';
+        clearTimeout(el._hideTimer);
     }
 }
 
@@ -837,7 +870,12 @@ function animateOpponentDefense(values) {
 }
 
 function setOpponentStatus(text) {
-    document.getElementById("agent-text").textContent = text;
+    const agentText = document.getElementById("agent-text");
+    if (window.hybridPanel) {
+        window.hybridPanel.setMessage('status', text);
+    } else if (agentText) {
+        agentText.textContent = text;
+    }
 }
 /* -----------------------------
    RENDERING (TEMP / DEBUG)
@@ -1754,6 +1792,9 @@ function renderCards(cards) {
     cards.forEach((card, index) => {
         const div = document.createElement("div");
         div.className = "card player-card";
+        div.tabIndex = 0;
+        div.setAttribute('role', 'button');
+        div.setAttribute('aria-label', `${card.rank} of ${card.suit}`);
         // Real-deck coloring: clubs & spades are black (hearts/diamonds stay red)
         if (card.suit === "♠" || card.suit === "♣") div.className += " black-suit";
         div.style.left = `${index * overlap}px`;
@@ -1770,6 +1811,11 @@ function renderCards(cards) {
         if (cardBg) div.className += ' player-card-' + cardBg + '-bg';
 
         div.addEventListener("click", () => onCardClick(index));
+        div.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            onCardClick(index);
+        });
 
         container.appendChild(div);
     });

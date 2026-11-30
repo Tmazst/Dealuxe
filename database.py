@@ -2,13 +2,113 @@
 Database Configuration and Models
 SQLAlchemy setup for Dealuxe Card Game
 """
+from flask import current_app
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
-from sqlalchemy import text
+import os
+from pathlib import Path
+import uuid
+from sqlalchemy import DateTime as SQLAlchemyDateTime, inspect, text
+from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import synonym
 from werkzeug.security import generate_password_hash, check_password_hash
 
 
 db = SQLAlchemy()
+
+# SQLite already retains microseconds. MySQL requires DATETIME(6) explicitly;
+# without it, a migration silently truncates ordering/audit timestamps.
+PRECISE_DATETIME = SQLAlchemyDateTime().with_variant(
+    MySQLDateTime(fsp=6), 'mysql'
+)
+
+_sqlalchemy_drop_all = db.drop_all
+
+
+_TEST_ENVIRONMENT_NAMES = {'test', 'testing'}
+
+
+def _is_test_environment(app):
+    environment = str(
+        os.environ.get('APP_ENV')
+        or os.environ.get('FLASK_ENV')
+        or os.environ.get('ENV')
+        or ''
+    ).strip().lower()
+    return bool(app.config.get('TESTING')) or environment in _TEST_ENVIRONMENT_NAMES
+
+
+def _is_protected_sqlite_url(url, instance_path):
+    if url.get_backend_name() != 'sqlite' or not url.database:
+        return False
+    if url.database == ':memory:':
+        return False
+    active_path = Path(url.database)
+    if not active_path.is_absolute():
+        active_path = Path(instance_path) / active_path
+    active_path = active_path.resolve()
+    protected_path = (Path(instance_path) / 'dealuxe_game.db').resolve()
+    return active_path == protected_path
+
+
+def _mysql_test_database_is_explicitly_disposable(url):
+    database_name = str(url.database or '').strip().lower()
+    return (
+        url.get_backend_name() == 'mysql'
+        and database_name.endswith(('_test', '_testing'))
+        and str(os.environ.get(
+            'DEALUXE_ALLOW_TEST_DATABASE_DROP', 'false'
+        )).strip().lower() in {'1', 'true', 'yes', 'on'}
+    )
+
+
+def _validate_test_database_target(app):
+    """Refuse test startup when it points at a live/local application DB."""
+    if not _is_test_environment(app):
+        return
+    url = make_url(app.config['SQLALCHEMY_DATABASE_URI'])
+    backend = url.get_backend_name()
+    if backend == 'sqlite':
+        if _is_protected_sqlite_url(url, app.instance_path):
+            raise RuntimeError(
+                'Refusing test startup against instance/dealuxe_game.db. '
+                'Set DEALUXE_DATABASE_URI to an explicit disposable database '
+                'before importing app.'
+            )
+        return
+    if backend == 'mysql' and not _mysql_test_database_is_explicitly_disposable(url):
+        raise RuntimeError(
+            'Refusing test startup against MySQL unless the database name ends '
+            'in _test or _testing and DEALUXE_ALLOW_TEST_DATABASE_DROP=true.'
+        )
+    if backend != 'mysql':
+        raise RuntimeError('Unsupported database backend selected for tests')
+
+
+def _guarded_drop_all(*args, **kwargs):
+    """Fail closed before destructive cleanup can reach a persistent database."""
+    url = db.engine.url
+    backend = url.get_backend_name()
+    if _is_protected_sqlite_url(url, current_app.instance_path):
+        raise RuntimeError(
+            'Refusing db.drop_all() against instance/dealuxe_game.db. Select an '
+            'explicit disposable database.'
+        )
+    if backend == 'mysql' and not (
+        _is_test_environment(current_app)
+        and _mysql_test_database_is_explicitly_disposable(url)
+    ):
+        raise RuntimeError(
+            'Refusing db.drop_all() against MySQL. Destructive cleanup is allowed '
+            'only for an explicitly opted-in _test or _testing database.'
+        )
+    if backend not in {'sqlite', 'mysql'}:
+        raise RuntimeError('Refusing db.drop_all() for an unapproved database backend')
+    return _sqlalchemy_drop_all(*args, **kwargs)
+
+
+db.drop_all = _guarded_drop_all
 
 
 def _table_has_column(table_name, column_name):
@@ -84,6 +184,8 @@ def ensure_user_account_schema():
         return
 
     user_columns = [
+        ('match_chat_enabled', 'BOOLEAN NOT NULL DEFAULT 1'),
+        ('mobile_money_number', 'VARCHAR(20)'),
         ('country', 'VARCHAR(50)'),
         ('address', 'VARCHAR(200)'),
         ('date_of_birth', 'DATE'),
@@ -91,8 +193,10 @@ def ensure_user_account_schema():
         ('kyc_document_path', 'VARCHAR(255)'),
         ('id_photo_path', 'VARCHAR(255)'),
         ('id_photo_back_path', 'VARCHAR(255)'),
+        ('profile_image_path', 'VARCHAR(255)'),
         ('kyc_status', "VARCHAR(20) DEFAULT 'not_submitted'"),
         ('kyc_submitted_at', 'DATETIME'),
+        ('verified_referral_count', 'INTEGER DEFAULT 0'),
     ]
     with db.session.begin():
         for column_name, column_definition in user_columns:
@@ -116,32 +220,228 @@ def ensure_payment_schema():
             db.session.execute(text('ALTER TABLE transactions ADD COLUMN external_ref_id VARCHAR(64)'))
         if not _table_has_column('transactions', 'status'):
             db.session.execute(text("ALTER TABLE transactions ADD COLUMN status VARCHAR(20) DEFAULT 'pending'"))
+        if not _table_has_column('transactions', 'gateway_transaction_id'):
+            db.session.execute(text(
+                'ALTER TABLE transactions ADD COLUMN gateway_transaction_id VARCHAR(255)'
+            ))
+        if not _table_has_column('transactions', 'currency'):
+            db.session.execute(text(
+                "ALTER TABLE transactions ADD COLUMN currency VARCHAR(3) DEFAULT 'SZL'"
+            ))
+        if not _table_has_column('transactions', 'payment_environment'):
+            db.session.execute(text(
+                'ALTER TABLE transactions ADD COLUMN payment_environment VARCHAR(20)'
+            ))
+        if not _table_has_column('transactions', 'reconciled_at'):
+            db.session.execute(text(
+                'ALTER TABLE transactions ADD COLUMN reconciled_at DATETIME'
+            ))
+        if not _table_has_column('transactions', 'reconciliation_code'):
+            db.session.execute(text(
+                'ALTER TABLE transactions ADD COLUMN reconciliation_code VARCHAR(40)'
+            ))
         db.session.execute(text(
             'CREATE INDEX IF NOT EXISTS idx_transactions_external_ref_id '
             'ON transactions (external_ref_id)'
         ))
+        db.session.execute(text(
+            'CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_external_ref_id '
+            'ON transactions (external_ref_id) WHERE external_ref_id IS NOT NULL'
+        ))
+        db.session.execute(text(
+            'CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_gateway_transaction_id '
+            'ON transactions (gateway_transaction_id) '
+            'WHERE gateway_transaction_id IS NOT NULL'
+        ))
+
+
+def ensure_cup_qualification_schema():
+    """Add roster-workflow fields to an existing Cup qualification table."""
+    if db.engine is None or db.engine.name != 'sqlite':
+        return
+    if not inspect(db.engine).has_table('cup_qualifications'):
+        return
+    columns = [
+        ('status_updated_at', 'DATETIME'),
+        ('status_updated_by', 'INTEGER'),
+        ('replacement_for_id', 'INTEGER'),
+        ('original_user_id', 'INTEGER'),
+        ('replacement_source_type', 'VARCHAR(30)'),
+        ('replacement_source_reference', 'VARCHAR(120)'),
+        ('target_cup_tournament_id', 'INTEGER'),
+        ("seat_source", "VARCHAR(30) DEFAULT 'bracket_winner'"),
+        ('seat_source_reference', 'VARCHAR(120)'),
+        ('seat_assigned_by', 'INTEGER'),
+    ]
+    with db.session.begin():
+        for column_name, column_definition in columns:
+            if not _table_has_column('cup_qualifications', column_name):
+                db.session.execute(text(
+                    f'ALTER TABLE cup_qualifications ADD COLUMN {column_name} {column_definition}'
+                ))
+
+
+def ensure_hybrid_shadow_audit_schema():
+    """Add observational matcher timing to databases created before migration 009."""
+    if db.engine is None or db.engine.name != 'sqlite':
+        return
+    if not inspect(db.engine).has_table('discovery_match_audits'):
+        return
+    with db.session.begin():
+        if not _table_has_column('discovery_match_audits', 'matching_duration_ms'):
+            db.session.execute(text(
+                'ALTER TABLE discovery_match_audits '
+                'ADD COLUMN matching_duration_ms FLOAT'
+            ))
+
+
+def ensure_hybrid_game_preferences_schema():
+    """Default-on per-game profile sharing for existing multiplayer rooms."""
+    if db.engine is None or db.engine.name != 'sqlite':
+        return
+    if not inspect(db.engine).has_table('game_rooms'):
+        return
+    with db.session.begin():
+        for column_name in (
+            'player1_profile_visible',
+            'player2_profile_visible',
+        ):
+            if not _table_has_column('game_rooms', column_name):
+                db.session.execute(text(
+                    f'ALTER TABLE game_rooms ADD COLUMN {column_name} '
+                    'BOOLEAN NOT NULL DEFAULT 1'
+                ))
+
+
+def ensure_cup_event_details_schema():
+    """Add public Cup event fields to an existing legacy SQLite database."""
+    if db.engine is None or db.engine.name != 'sqlite':
+        return
+    if not inspect(db.engine).has_table('tournaments'):
+        return
+    columns = [
+        ('card_count', 'INTEGER NOT NULL DEFAULT 6'),
+        ('turn_duration_seconds', 'INTEGER NOT NULL DEFAULT 300'),
+        ('is_promotional', 'BOOLEAN NOT NULL DEFAULT 0'),
+        ('promotional_wallet_payouts', 'BOOLEAN NOT NULL DEFAULT 0'),
+        ('event_start_at', 'DATETIME'),
+        ('event_check_in_at', 'DATETIME'),
+        ('event_venue_name', 'VARCHAR(160)'),
+        ('event_venue_address', 'VARCHAR(255)'),
+        ('event_public_notes', 'TEXT'),
+        ('event_prize_description', 'VARCHAR(160)'),
+        ('cup_creation_mode', 'VARCHAR(30)'),
+        ('cup_qualifier_seats', 'INTEGER'),
+        ('cup_admin_invite_seats', 'INTEGER'),
+        ('cup_sponsor_seats', 'INTEGER'),
+        ('cup_testing_seats', 'INTEGER'),
+    ]
+    with db.session.begin():
+        for column_name, column_definition in columns:
+            if not _table_has_column('tournaments', column_name):
+                db.session.execute(text(
+                    'ALTER TABLE tournaments ADD COLUMN {0} {1}'.format(
+                        column_name, column_definition
+                    )
+                ))
 
 
 def init_db(app):
     """Initialize database with Flask app"""
-    # SQLite configuration (will switch to MySQL later)
-    app.config['SQLALCHEMY_DATABASE_URI'] ='sqlite:///dealuxe_game.db'
+    environment_database_uri = os.environ.get('DEALUXE_DATABASE_URI')
+    if _is_test_environment(app):
+        environment_database_uri = (
+            os.environ.get('DEALUXE_TEST_DATABASE_URI')
+            or environment_database_uri
+        )
+    app.config['SQLALCHEMY_DATABASE_URI'] = (
+        app.config.get('SQLALCHEMY_DATABASE_URI')
+        or environment_database_uri
+        or 'sqlite:///dealuxe_game.db'
+    )
+    if (
+        app.config.get('REAL_MONEY_ENABLED')
+        and make_url(app.config['SQLALCHEMY_DATABASE_URI']).get_backend_name() != 'mysql'
+    ):
+        raise RuntimeError('Real-money wallet controls require MySQL row locks')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['SQLALCHEMY_ECHO'] = False  # Set to True for SQL debugging
+
+    _validate_test_database_target(app)
     
     db.init_app(app)
     
     with app.app_context():
-        db.create_all()
-        ensure_tournament_schema()
-        ensure_user_account_schema()
-        ensure_payment_schema()
+        backend = db.engine.url.get_backend_name()
+        schema_mode = str(os.environ.get(
+            'DATABASE_SCHEMA_MODE', 'auto'
+        )).strip().lower()
+        if schema_mode not in {'auto', 'create', 'verify'}:
+            raise RuntimeError(
+                'DATABASE_SCHEMA_MODE must be auto, create or verify'
+            )
+
+        should_create = schema_mode == 'create' or (
+            schema_mode == 'auto' and backend == 'sqlite'
+        )
+        if should_create:
+            if backend != 'sqlite':
+                raise RuntimeError(
+                    'Application-start schema creation is disabled for MySQL. '
+                    'Run the reviewed Alembic/bootstrap migration first.'
+                )
+            db.create_all()
+            ensure_tournament_schema()
+            ensure_user_account_schema()
+            ensure_payment_schema()
+            ensure_cup_qualification_schema()
+            ensure_hybrid_shadow_audit_schema()
+            ensure_hybrid_game_preferences_schema()
+            ensure_cup_event_details_schema()
+        else:
+            database_inspector = inspect(db.engine)
+            existing_tables = set(database_inspector.get_table_names())
+            model_tables = set(db.metadata.tables)
+            missing_tables = sorted(model_tables - existing_tables)
+            stale_columns = []
+            for table_name in sorted(model_tables & existing_tables):
+                existing_columns = {
+                    column['name']
+                    for column in database_inspector.get_columns(table_name)
+                }
+                missing_columns = sorted(
+                    set(db.metadata.tables[table_name].columns.keys())
+                    - existing_columns
+                )
+                if missing_columns:
+                    stale_columns.append(
+                        '{0}({1})'.format(table_name, ','.join(missing_columns))
+                    )
+            if missing_tables or stale_columns:
+                details = []
+                if missing_tables:
+                    details.append('missing tables: ' + ', '.join(missing_tables))
+                if stale_columns:
+                    details.append('missing columns: ' + '; '.join(stale_columns))
+                raise RuntimeError(
+                    'Database schema is not ready; run the reviewed migration. '
+                    + ' | '.join(details)
+                )
         print("[DATABASE] Database initialized successfully")
 
 
 # ========================================
 # USER MODEL
 # ========================================
+
+class MatchChatPushSubscription(db.Model):
+    __tablename__ = 'match_chat_push_subscriptions'
+
+    browser_id = db.Column(db.String(32), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    endpoint_hash = db.Column(db.String(64), nullable=False, unique=True)
+    subscription = db.Column(db.JSON, nullable=False)
+
 
 class User(db.Model):
     """User authentication and profile"""
@@ -151,6 +451,8 @@ class User(db.Model):
     username = db.Column(db.String(80), unique=True, nullable=False, index=True)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     phone = db.Column(db.String(20), unique=True, nullable=True)
+    mobile_money_number = db.Column(db.String(20), nullable=True)
+    match_chat_enabled = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     password_hash = db.Column(db.String(255), nullable=False)
     
     # Profile
@@ -164,15 +466,19 @@ class User(db.Model):
     kyc_document_path = db.Column(db.String(255))       # proof of address / KYC doc
     id_photo_path = db.Column(db.String(255))           # ID / passport photo (front)
     id_photo_back_path = db.Column(db.String(255))      # ID / passport photo (back)
+    # Dedicated public-facing avatar. Never substitute private KYC/ID images.
+    profile_image_path = db.Column(db.String(255))
     kyc_status = db.Column(db.String(20), default='not_submitted')  # not_submitted/pending_review/verified/rejected
-    kyc_submitted_at = db.Column(db.DateTime)
+    kyc_submitted_at = db.Column(PRECISE_DATETIME)
     is_active = db.Column(db.Boolean, default=True)
     is_admin = db.Column(db.Boolean, default=False)
     is_super_admin = db.Column(db.Boolean, default=False)  # CLI-bootstrap-only role (promotes/demotes admins)
+    # Denormalized count of rewarded referrals for roster/admin reporting.
+    verified_referral_count = db.Column(db.Integer, nullable=False, default=0)
     
     # Timestamps
-    created_at = db.Column(db.DateTime, default=datetime.now)
-    last_login = db.Column(db.DateTime)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.now)
+    last_login = db.Column(PRECISE_DATETIME)
     
     # Relationships
     player = db.relationship('Player', backref='user', uselist=False, cascade='all, delete-orphan')
@@ -194,6 +500,25 @@ class User(db.Model):
         return f'<User {self.username}>'
 
 
+class RegistrationVerification(db.Model):
+    """Short-lived registration challenge; designed for additional purposes later."""
+    __tablename__ = 'registration_verifications'
+
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    purpose = db.Column(db.String(30), nullable=False, default='registration')
+    channel = db.Column(db.String(10), nullable=False)
+    recipient = db.Column(db.String(160), nullable=False)
+    code_hash = db.Column(db.String(64), nullable=False)
+    pending_data = db.Column(db.Text, nullable=False)
+    expires_at = db.Column(PRECISE_DATETIME, nullable=False)
+    resend_after = db.Column(PRECISE_DATETIME, nullable=False)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    resends = db.Column(db.Integer, nullable=False, default=0)
+    consumed_at = db.Column(PRECISE_DATETIME)
+    created_at = db.Column(PRECISE_DATETIME, nullable=False, default=datetime.now)
+
+
 # ========================================
 # PLAYER MODEL (Wallet & Stats)
 # ========================================
@@ -205,11 +530,20 @@ class Player(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, unique=True)
     
-    # Wallet balances
+    # Wallet balances. Version 3 reuses the existing fake-wallet columns for
+    # non-withdrawable promotional credits. The physical column names remain
+    # unchanged during the compatibility period so existing databases migrate
+    # without a destructive rename.
     real_balance = db.Column(db.Float, default=0.0)
-    fake_balance = db.Column(db.Float, default=0.0)
-    fake_balance_expires_at = db.Column(db.DateTime)
-    fake_cash_target = db.Column(db.Float, default=0.0)
+    promotional_credit_balance = db.Column('fake_balance', db.Float, default=0.0)
+    promotional_credit_expires_at = db.Column('fake_balance_expires_at', PRECISE_DATETIME)
+    promotional_credit_target = db.Column('fake_cash_target', db.Float, default=0.0)
+
+    # Backward-compatible Python/API aliases. New Version 3 code must use the
+    # promotional-credit names; remove these only after all clients migrate.
+    fake_balance = synonym('promotional_credit_balance')
+    fake_balance_expires_at = synonym('promotional_credit_expires_at')
+    fake_cash_target = synonym('promotional_credit_target')
     
     # Statistics
     total_games = db.Column(db.Integer, default=0)
@@ -221,11 +555,11 @@ class Player(db.Model):
     # Daily spending limit (E50 / 24h) — regulatory requirement
     daily_spending_limit = db.Column(db.Float, default=50.0)
     daily_spending_amount = db.Column(db.Float, default=0.0)
-    last_spending_reset = db.Column(db.DateTime, nullable=True)
+    last_spending_reset = db.Column(PRECISE_DATETIME, nullable=True)
 
     # Timestamps
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    updated_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships - specify foreign_keys to avoid ambiguity
     bet_sessions = db.relationship('BetSession', 
@@ -253,24 +587,53 @@ class Player(db.Model):
         if bet_type == GameConfig.BET_TYPE_REAL:
             return self.real_balance >= amount
         elif bet_type == GameConfig.BET_TYPE_FAKE:
-            if not self.is_fake_cash_valid():
+            if not self.has_active_promotional_credits():
                 return False
-            return self.fake_balance >= amount
+            return self.promotional_credit_balance >= amount
         return False
-    
-    def is_fake_cash_valid(self):
-        """Check if fake cash hasn't expired"""
-        if self.fake_balance_expires_at is None:
+
+    def has_active_promotional_credits(self):
+        """Return whether the registered user's promotional credits are active."""
+        if self.promotional_credit_expires_at is None:
             return False
-        return datetime.utcnow() < self.fake_balance_expires_at
-    
-    def award_free_cash(self):
-        """Award free cash for 24 hours"""
+        return datetime.utcnow() < self.promotional_credit_expires_at
+
+    def is_fake_cash_valid(self):
+        """Deprecated compatibility alias for legacy game clients."""
+        return self.has_active_promotional_credits()
+
+    def grant_promotional_credits(self, amount, *, replace=False, commit=True):
+        """Grant non-transferable, nonwithdrawable credits for 30 days."""
         from config import GameConfig
-        self.fake_balance = GameConfig.get_random_free_cash()
-        self.fake_cash_target = GameConfig.get_random_free_target()
-        self.fake_balance_expires_at = datetime.utcnow() + GameConfig.get_free_cash_expiry()
-        db.session.commit()
+
+        amount = round(float(amount), 2)
+        if amount <= 0:
+            raise ValueError('Promotional credit amount must be positive')
+
+        now = datetime.utcnow()
+        current = float(self.promotional_credit_balance or 0.0)
+        if self.promotional_credit_expires_at and self.promotional_credit_expires_at <= now:
+            current = 0.0
+
+        self.promotional_credit_balance = amount if replace else round(current + amount, 2)
+        self.promotional_credit_expires_at = now + GameConfig.get_promotional_credit_expiry()
+        self.promotional_credit_target = 0.0
+        if commit:
+            db.session.commit()
+        return self.promotional_credit_balance
+
+    def grant_registration_promotional_credits(self, *, commit=True):
+        """Apply the approved one-time E10 registration grant."""
+        from config import GameConfig
+        return self.grant_promotional_credits(
+            GameConfig.get_registration_promotional_credit(),
+            replace=True,
+            commit=commit,
+        )
+
+    def award_free_cash(self):
+        """Deprecated registered-wallet alias; grants promotional credits."""
+        return self.grant_registration_promotional_credits()
 
     def _rollover_daily_spending(self):
         """Reset the daily spending accumulator if the 24-hour window has elapsed."""
@@ -300,7 +663,7 @@ class Player(db.Model):
         if bet_type == GameConfig.BET_TYPE_REAL:
             self.real_balance -= amount
         elif bet_type == GameConfig.BET_TYPE_FAKE:
-            self.fake_balance -= amount
+            self.promotional_credit_balance -= amount
         
         self.total_wagered += amount
         db.session.commit()
@@ -312,7 +675,7 @@ class Player(db.Model):
         if bet_type == GameConfig.BET_TYPE_REAL:
             self.real_balance += amount
         elif bet_type == GameConfig.BET_TYPE_FAKE:
-            self.fake_balance += amount
+            self.promotional_credit_balance += amount
         
         self.total_winnings += amount
         db.session.commit()
@@ -339,10 +702,14 @@ class Player(db.Model):
             'user_id': self.user_id,
             'username': self.user.username if self.user else None,
             'real_balance': self.real_balance,
-            'fake_balance': self.fake_balance,
-            'fake_balance_expires_at': self.fake_balance_expires_at.isoformat() if self.fake_balance_expires_at else None,
-            'fake_cash_target': self.fake_cash_target,
-            'is_fake_cash_valid': self.is_fake_cash_valid(),
+            'promotional_credit_balance': self.promotional_credit_balance,
+            'promotional_credit_expires_at': self.promotional_credit_expires_at.isoformat() if self.promotional_credit_expires_at else None,
+            'has_active_promotional_credits': self.has_active_promotional_credits(),
+            # Legacy response aliases for existing game clients.
+            'fake_balance': self.promotional_credit_balance,
+            'fake_balance_expires_at': self.promotional_credit_expires_at.isoformat() if self.promotional_credit_expires_at else None,
+            'fake_cash_target': self.promotional_credit_target,
+            'is_fake_cash_valid': self.has_active_promotional_credits(),
             'total_games': self.total_games,
             'wins': self.wins,
             'losses': self.losses,
@@ -387,8 +754,8 @@ class BetSession(db.Model):
     tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), nullable=True)
     
     # Timestamps
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    completed_at = db.Column(db.DateTime)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    completed_at = db.Column(PRECISE_DATETIME)
     
     def complete_session(self, winner_id, win_type=None):
         """Mark session as completed with winner"""
@@ -469,8 +836,8 @@ class GameHistory(db.Model):
     total_turns = db.Column(db.Integer, default=0)
     
     # Timestamps
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    completed_at = db.Column(db.DateTime)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    completed_at = db.Column(PRECISE_DATETIME)
     
     def __repr__(self):
         return f'<GameHistory {self.game_id}>'
@@ -522,7 +889,12 @@ TX_WITHDRAWAL = 'withdrawal'      # Wallet withdrawal / payout
 TX_WALLET_TOPUP = 'wallet_topup'  # Player loaded funds into the wallet
 TX_BET = 'bet'                    # Versus stake (v1 practice)
 TX_WIN = 'win'                    # Versus winnings (v1 practice)
-TX_FREE_CASH = 'free_cash'        # Welcome / promotional free cash
+TX_PROMOTIONAL_CREDIT = 'promotional_credit'
+TX_PROMOTIONAL_ENTRY = 'promotional_entry'
+TX_PROMOTIONAL_ENTRY_REVERSAL = 'promotional_entry_reversal'
+TX_REFERRAL_REWARD = 'referral_reward'
+TX_PLAN_PURCHASE = 'plan_purchase'
+TX_FREE_CASH = TX_PROMOTIONAL_CREDIT  # Deprecated compatibility name
 
 
 # ========================================
@@ -535,8 +907,17 @@ class Transaction(db.Model):
     
     id = db.Column(db.Integer, primary_key=True)
     player_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=False)
-    external_ref_id = db.Column(db.String(64), nullable=True, index=True)  # strong UUID ref sent to the gateway
+    external_ref_id = db.Column(
+        db.String(64), nullable=True, unique=True, index=True
+    )  # strong UUID ref sent to the gateway
+    gateway_transaction_id = db.Column(
+        db.String(255), nullable=True, unique=True, index=True
+    )
     status = db.Column(db.String(20), default='initiated')  # pending/completed/failed
+    currency = db.Column(db.String(3), nullable=True, default='SZL')
+    payment_environment = db.Column(db.String(20), nullable=True)
+    reconciled_at = db.Column(PRECISE_DATETIME, nullable=True)
+    reconciliation_code = db.Column(db.String(40), nullable=True)
     
     transaction_type = db.Column(db.String(50), nullable=False)  # see TX_* constants above
     amount = db.Column(db.Float, nullable=False)
@@ -552,10 +933,124 @@ class Transaction(db.Model):
     
     description = db.Column(db.String(255))
     tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
     
     def __repr__(self):
         return f'<Transaction {self.id} - {self.transaction_type}: {self.amount}>'
+
+
+class ReferralCode(db.Model):
+    """One reusable referral code available to every active user."""
+    __tablename__ = 'referral_codes'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, unique=True)
+    code = db.Column(db.String(20), nullable=False, unique=True, index=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+
+
+class Referral(db.Model):
+    """Immutable attribution plus idempotent qualification/reward state."""
+    __tablename__ = 'referrals'
+    __table_args__ = (
+        db.CheckConstraint('referrer_id != referred_user_id', name='ck_referrals_not_self'),
+        db.Index('idx_referrals_referrer', 'referrer_id'),
+        db.Index('idx_referrals_status', 'status'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    referral_code_id = db.Column(
+        db.Integer, db.ForeignKey('referral_codes.id'), nullable=False
+    )
+    referrer_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    referred_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, unique=True
+    )
+    status = db.Column(db.String(20), nullable=False, default='pending')
+    reward_amount = db.Column(db.Float, nullable=False, default=10.0)
+    first_valid_tournament_id = db.Column(
+        db.Integer, db.ForeignKey('tournaments.id'), nullable=True
+    )
+    reward_transaction_id = db.Column(
+        db.Integer, db.ForeignKey('transactions.id'), nullable=True, unique=True
+    )
+    qualified_at = db.Column(PRECISE_DATETIME, nullable=True)
+    rewarded_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+
+    referral_code = db.relationship('ReferralCode')
+    referrer = db.relationship('User', foreign_keys=[referrer_id])
+    referred_user = db.relationship('User', foreign_keys=[referred_user_id])
+    first_valid_tournament = db.relationship('Tournament')
+    reward_transaction = db.relationship('Transaction')
+
+
+class PricingFeatureSetting(db.Model):
+    """Persistent administrator override for paid-plan availability."""
+    __tablename__ = 'pricing_feature_settings'
+
+    id = db.Column(db.Integer, primary_key=True)
+    setting_key = db.Column(db.String(80), unique=True, nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    updated_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+
+class PlanPurchase(db.Model):
+    """One idempotent request to purchase a non-renewing plan pass."""
+    __tablename__ = 'plan_purchases'
+    __table_args__ = (
+        db.Index('idx_plan_purchases_user', 'user_id'),
+        db.Index('idx_plan_purchases_status', 'status'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    plan_code = db.Column(db.String(30), nullable=False)
+    amount = db.Column(db.Float, nullable=False)
+    duration_days = db.Column(db.Integer, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='initiated')
+    external_ref_id = db.Column(db.String(64), nullable=False, unique=True)
+    gateway_transaction_id = db.Column(db.String(255), nullable=True, unique=True)
+    transaction_id = db.Column(
+        db.Integer, db.ForeignKey('transactions.id'), nullable=True, unique=True
+    )
+    completed_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+    transaction = db.relationship('Transaction')
+
+
+class PlanEntitlement(db.Model):
+    """Historical and current access granted by a completed plan purchase."""
+    __tablename__ = 'plan_entitlements'
+    __table_args__ = (
+        db.Index('idx_plan_entitlements_user_status', 'user_id', 'status'),
+        db.Index('idx_plan_entitlements_expiry', 'expires_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    plan_code = db.Column(db.String(30), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='active')
+    purchase_id = db.Column(
+        db.Integer, db.ForeignKey('plan_purchases.id'), nullable=False, unique=True
+    )
+    starts_at = db.Column(PRECISE_DATETIME, nullable=False)
+    expires_at = db.Column(PRECISE_DATETIME, nullable=False)
+    revoked_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+    purchase = db.relationship('PlanPurchase')
 
 
 class Tournament(db.Model):
@@ -563,17 +1058,27 @@ class Tournament(db.Model):
     __tablename__ = 'tournaments'
     __table_args__ = (
         db.CheckConstraint('entry_fee >= 0', name='ck_tournaments_entry_fee_nonnegative'),
-        db.CheckConstraint('max_players IN (4, 8, 16)', name='ck_tournaments_max_players_allowed'),
+        db.CheckConstraint(
+            "(tournament_type = 'cup' AND max_players IN (16, 32, 64)) OR "
+            "(tournament_type != 'cup' AND max_players IN (4, 8, 16))",
+            name='ck_tournaments_max_players_allowed',
+        ),
         db.Index('idx_tournaments_status', 'status'),
         db.Index('idx_tournaments_tournament_type', 'tournament_type'),
         db.Index('idx_tournaments_creator_id', 'creator_id'),
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    tournament_code = db.Column(db.String(20), unique=True, nullable=False, index=True)
+    # Historical timestamp-based codes are 22 characters long. Keep room for
+    # both those values and the current 20-character UUID-based format.
+    tournament_code = db.Column(db.String(32), unique=True, nullable=False, index=True)
     tournament_name = db.Column(db.String(255), nullable=False)
-    tournament_type = db.Column(db.String(20), nullable=False)  # standard, premium, deluxe
+    tournament_type = db.Column(db.String(20), nullable=False)  # standard, premium, deluxe, cup
     creator_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    is_promotional = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    promotional_wallet_payouts = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    card_count = db.Column(db.Integer, nullable=False, default=6, server_default='6')
+    turn_duration_seconds = db.Column(db.Integer, nullable=False, default=300, server_default='300')
     entry_fee = db.Column(db.Float, nullable=False, default=10.0)
     prize_pool_amount = db.Column(db.Float, nullable=False, default=0.0)
     max_players = db.Column(db.Integer, nullable=False)
@@ -581,16 +1086,32 @@ class Tournament(db.Model):
     status = db.Column(db.String(20), nullable=False, default='open')
     is_auto_lock = db.Column(db.Boolean, default=False)
     locked_player_count = db.Column(db.Integer, nullable=True)
-    locked_at = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    started_at = db.Column(db.DateTime, nullable=True)
-    completed_at = db.Column(db.DateTime, nullable=True)
+    locked_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    started_at = db.Column(PRECISE_DATETIME, nullable=True)
+    completed_at = db.Column(PRECISE_DATETIME, nullable=True)
     finals_match_id = db.Column(db.Integer, nullable=True)
     third_place_match_id = db.Column(db.Integer, nullable=True)
     winner_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     runner_up_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     third_place_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     notes = db.Column(db.Text, nullable=True)
+    # Public event information is used primarily by Cup tournaments. Keeping it
+    # on the tournament preserves the current MVP while a fuller Cup Event
+    # lifecycle remains a later Version 3.1 increment.
+    event_start_at = db.Column(PRECISE_DATETIME, nullable=True)
+    event_check_in_at = db.Column(PRECISE_DATETIME, nullable=True)
+    event_venue_name = db.Column(db.String(160), nullable=True)
+    event_venue_address = db.Column(db.String(255), nullable=True)
+    event_public_notes = db.Column(db.Text, nullable=True)
+    # A public, display-only description of the Cup prize. It deliberately
+    # does not drive the payout ledger or pilot-credit calculations.
+    event_prize_description = db.Column(db.String(160), nullable=True)
+    cup_creation_mode = db.Column(db.String(30), nullable=True)
+    cup_qualifier_seats = db.Column(db.Integer, nullable=True)
+    cup_admin_invite_seats = db.Column(db.Integer, nullable=True)
+    cup_sponsor_seats = db.Column(db.Integer, nullable=True)
+    cup_testing_seats = db.Column(db.Integer, nullable=True)
 
     creator = db.relationship('User', foreign_keys='Tournament.creator_id', backref='created_tournaments')
     bet_sessions = db.relationship('BetSession', foreign_keys='BetSession.tournament_id', backref='tournament', lazy='dynamic')
@@ -601,6 +1122,8 @@ class Tournament(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
+            'is_promotional': bool(self.is_promotional),
+            'wallet_payouts_enabled': not self.is_promotional or bool(self.promotional_wallet_payouts),
             'tournament_code': self.tournament_code,
             'tournament_name': self.tournament_name,
             'tournament_type': self.tournament_type,
@@ -615,6 +1138,17 @@ class Tournament(db.Model):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'started_at': self.started_at.isoformat() if self.started_at else None,
             'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'event_start_at': self.event_start_at.isoformat() if self.event_start_at else None,
+            'event_check_in_at': self.event_check_in_at.isoformat() if self.event_check_in_at else None,
+            'event_venue_name': self.event_venue_name,
+            'event_venue_address': self.event_venue_address,
+            'event_public_notes': self.event_public_notes,
+            'event_prize_description': self.event_prize_description,
+            'cup_creation_mode': self.cup_creation_mode,
+            'cup_qualifier_seats': self.cup_qualifier_seats,
+            'cup_admin_invite_seats': self.cup_admin_invite_seats,
+            'cup_sponsor_seats': self.cup_sponsor_seats,
+            'cup_testing_seats': self.cup_testing_seats,
         }
 
 
@@ -639,14 +1173,286 @@ class TournamentParticipant(db.Model):
     payment_method = db.Column(db.String(100), nullable=True)
     final_placement = db.Column(db.Integer, nullable=True)
     prize_awarded = db.Column(db.Float, nullable=False, default=0.0)
-    registered_at = db.Column(db.DateTime, default=datetime.utcnow)
-    payment_completed_at = db.Column(db.DateTime, nullable=True)
+    registered_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    payment_completed_at = db.Column(PRECISE_DATETIME, nullable=True)
     lock_voted = db.Column(db.Boolean, default=False)  # manual-lock consensus vote (D3)
-    withdrew_at = db.Column(db.DateTime, nullable=True)
+    withdrew_at = db.Column(PRECISE_DATETIME, nullable=True)
     notes = db.Column(db.Text, nullable=True)
 
     tournament = db.relationship('Tournament', backref='participants')
     user = db.relationship('User', backref='tournament_participations')
+
+
+class CupQualification(db.Model):
+    """Records every qualifying win while allowing one active seat per event."""
+    __tablename__ = 'cup_qualifications'
+    __table_args__ = (
+        db.UniqueConstraint('source_tournament_id', name='uq_cup_qualification_source'),
+        db.Index('idx_cup_qualifications_user_event', 'user_id', 'event_key'),
+        db.Index('idx_cup_qualifications_status', 'status'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    source_tournament_id = db.Column(
+        db.Integer, db.ForeignKey('tournaments.id'), nullable=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    season = db.Column(db.String(40), nullable=False)
+    event_key = db.Column(db.String(80), nullable=False)
+    status = db.Column(db.String(30), nullable=False, default='qualified')
+    # Only an active qualification receives a seat key. Its unique constraint
+    # prevents a user from holding two active seats in the same Cup event while
+    # still allowing later wins to be recorded as duplicate_win rows.
+    seat_key = db.Column(db.String(160), nullable=True, unique=True)
+    qualified_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    checked_in_at = db.Column(PRECISE_DATETIME, nullable=True)
+    status_updated_at = db.Column(PRECISE_DATETIME, nullable=True)
+    status_updated_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    replacement_for_id = db.Column(
+        db.Integer, db.ForeignKey('cup_qualifications.id'), nullable=True
+    )
+    original_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    replacement_source_type = db.Column(db.String(30), nullable=True)
+    replacement_source_reference = db.Column(db.String(120), nullable=True)
+    target_cup_tournament_id = db.Column(
+        db.Integer, db.ForeignKey('tournaments.id'), nullable=True
+    )
+    seat_source = db.Column(
+        db.String(30), nullable=False, default='bracket_winner'
+    )
+    seat_source_reference = db.Column(db.String(120), nullable=True)
+    seat_assigned_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+
+    source_tournament = db.relationship(
+        'Tournament', foreign_keys=[source_tournament_id],
+        backref='cup_qualifications',
+    )
+    user = db.relationship(
+        'User', foreign_keys=[user_id], backref='cup_qualifications'
+    )
+    status_admin = db.relationship('User', foreign_keys=[status_updated_by])
+    original_user = db.relationship('User', foreign_keys=[original_user_id])
+    target_cup = db.relationship(
+        'Tournament', foreign_keys=[target_cup_tournament_id],
+        backref='targeted_qualifications',
+    )
+    seat_assigner = db.relationship('User', foreign_keys=[seat_assigned_by])
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'source_tournament_id': self.source_tournament_id,
+            'user_id': self.user_id,
+            'season': self.season,
+            'event_key': self.event_key,
+            'status': self.status,
+            'has_active_seat': bool(self.seat_key),
+            'qualified_at': self.qualified_at.isoformat() if self.qualified_at else None,
+            'checked_in_at': self.checked_in_at.isoformat() if self.checked_in_at else None,
+            'status_updated_at': self.status_updated_at.isoformat() if self.status_updated_at else None,
+            'status_updated_by': self.status_updated_by,
+            'replacement_for_id': self.replacement_for_id,
+            'original_user_id': self.original_user_id,
+            'replacement_source_type': self.replacement_source_type,
+            'replacement_source_reference': self.replacement_source_reference,
+            'target_cup_tournament_id': self.target_cup_tournament_id,
+            'seat_source': self.seat_source,
+            'seat_source_reference': self.seat_source_reference,
+            'seat_assigned_by': self.seat_assigned_by,
+        }
+
+
+class DiscoveryProfile(db.Model):
+    """Private, owner-controlled Hybrid discovery profile foundation."""
+    __tablename__ = 'discovery_profiles'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', name='uq_discovery_profiles_user_id'),
+        db.Index('idx_discovery_profiles_visibility', 'is_visible'),
+        db.Index('idx_discovery_profiles_moderation', 'moderation_status'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    is_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    intent = db.Column(db.String(30), nullable=True)
+    category = db.Column(db.String(50), nullable=True)
+    subcategory = db.Column(db.String(80), nullable=True)
+    location = db.Column(db.String(120), nullable=True)
+    predefined_caption = db.Column(db.String(80), nullable=True)
+    custom_caption = db.Column(db.String(280), nullable=True)
+    moderation_status = db.Column(
+        db.String(30), nullable=False, default='not_required'
+    )
+    moderation_note = db.Column(db.String(500), nullable=True)
+    moderated_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    moderated_at = db.Column(PRECISE_DATETIME, nullable=True)
+    is_visible = db.Column(db.Boolean, nullable=False, default=True)
+    chat_preference_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    user = db.relationship('User', backref=db.backref(
+        'discovery_profile', uselist=False, cascade='all, delete-orphan'
+    ), foreign_keys=[user_id])
+
+
+class UserBlock(db.Model):
+    """A persistent, mutual hard exclusion for future Hybrid features."""
+    __tablename__ = 'user_blocks'
+    __table_args__ = (
+        db.UniqueConstraint('blocker_id', 'blocked_id', name='uq_user_blocks_pair'),
+        db.Index('idx_user_blocks_blocker_active', 'blocker_id', 'is_active'),
+        db.Index('idx_user_blocks_blocked_active', 'blocked_id', 'is_active'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    blocker_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    blocked_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    blocker = db.relationship('User', foreign_keys=[blocker_id])
+    blocked = db.relationship('User', foreign_keys=[blocked_id])
+
+
+class DiscoveryReport(db.Model):
+    """Private safety report about another user's Hybrid profile or conduct."""
+    __tablename__ = 'discovery_reports'
+    __table_args__ = (
+        db.Index('idx_discovery_reports_reporter', 'reporter_id'),
+        db.Index('idx_discovery_reports_reported', 'reported_user_id'),
+        db.Index('idx_discovery_reports_status', 'status'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    reported_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    profile_id = db.Column(
+        db.Integer, db.ForeignKey('discovery_profiles.id'), nullable=True
+    )
+    tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), nullable=True)
+    match_id = db.Column(db.Integer, nullable=True)
+    reason_code = db.Column(db.String(40), nullable=False)
+    details = db.Column(db.String(1000), nullable=True)
+    status = db.Column(db.String(30), nullable=False, default='pending')
+    resolution = db.Column(db.String(1000), nullable=True)
+    reviewed_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    reviewed_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    reporter = db.relationship('User', foreign_keys=[reporter_id])
+    reported_user = db.relationship('User', foreign_keys=[reported_user_id])
+    profile = db.relationship('DiscoveryProfile')
+
+
+class DiscoveryMatchAudit(db.Model):
+    """Privacy-safe record of a Hybrid matcher shadow-mode decision."""
+    __tablename__ = 'discovery_match_audits'
+    __table_args__ = (
+        db.UniqueConstraint(
+            'tournament_id', 'mode', 'algorithm_version',
+            name='uq_discovery_match_audits_run',
+        ),
+        db.Index('idx_discovery_match_audits_tournament', 'tournament_id'),
+        db.Index('idx_discovery_match_audits_created', 'created_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    tournament_id = db.Column(
+        db.Integer, db.ForeignKey('tournaments.id'), nullable=False
+    )
+    mode = db.Column(db.String(20), nullable=False, default='shadow')
+    algorithm_version = db.Column(db.String(80), nullable=False)
+    status = db.Column(db.String(40), nullable=False)
+    participant_count = db.Column(db.Integer, nullable=False)
+    total_score = db.Column(db.Integer, nullable=False, default=0)
+    hybrid_pair_count = db.Column(db.Integer, nullable=False, default=0)
+    matching_duration_ms = db.Column(db.Float, nullable=True)
+    legacy_fallback_recommended = db.Column(db.Boolean, nullable=False, default=False)
+    proposed_seed_order_json = db.Column(db.Text, nullable=False, default='[]')
+    legacy_seed_order_json = db.Column(db.Text, nullable=False, default='[]')
+    pairs_json = db.Column(db.Text, nullable=False, default='[]')
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    tournament = db.relationship('Tournament')
+
+
+class HybridFeatureSetting(db.Model):
+    """Persistent administrator override for an approved Hybrid MVP flag."""
+    __tablename__ = 'hybrid_feature_settings'
+    __table_args__ = (
+        db.Index('idx_hybrid_feature_settings_updated', 'updated_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    setting_key = db.Column(db.String(80), unique=True, nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    updated_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    administrator = db.relationship('User', foreign_keys=[updated_by])
+
+
+class HybridPilotMetric(db.Model):
+    """Aggregate pilot counters only; never stores captions or message bodies."""
+    __tablename__ = 'hybrid_pilot_metrics'
+
+    id = db.Column(db.Integer, primary_key=True)
+    metric_key = db.Column(db.String(80), unique=True, nullable=False)
+    total_count = db.Column(db.Integer, nullable=False, default=0)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+
+class DiscoveryCaptionTemplate(db.Model):
+    """Administrator-managed structured caption offered to discovery profiles."""
+    __tablename__ = 'discovery_caption_templates'
+    __table_args__ = (
+        db.Index('idx_discovery_caption_templates_active', 'is_active'),
+        db.Index('idx_discovery_caption_templates_intent_category', 'intent', 'category'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(80), unique=True, nullable=False)
+    display_name = db.Column(db.String(120), nullable=False)
+    intent = db.Column(db.String(30), nullable=False)
+    category = db.Column(db.String(50), nullable=True)
+    template_text = db.Column(db.String(280), nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    sort_order = db.Column(db.Integer, nullable=False, default=100)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    updated_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    creator = db.relationship('User', foreign_keys=[created_by])
+    administrator = db.relationship('User', foreign_keys=[updated_by])
 
 
 class TournamentBracket(db.Model):
@@ -667,9 +1473,9 @@ class TournamentBracket(db.Model):
     match_id = db.Column(db.Integer, nullable=True)
     status = db.Column(db.String(20), nullable=False, default='pending')
     winner_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    started_at = db.Column(db.DateTime, nullable=True)
-    completed_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    started_at = db.Column(PRECISE_DATETIME, nullable=True)
+    completed_at = db.Column(PRECISE_DATETIME, nullable=True)
 
 
 class TournamentMatch(db.Model):
@@ -692,9 +1498,9 @@ class TournamentMatch(db.Model):
     loser_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     card_count = db.Column(db.Integer, nullable=False, default=6)
     bet_amount = db.Column(db.Float, nullable=False, default=0.0)
-    scheduled_for = db.Column(db.DateTime, nullable=True)
-    started_at = db.Column(db.DateTime, nullable=True)
-    completed_at = db.Column(db.DateTime, nullable=True)
+    scheduled_for = db.Column(PRECISE_DATETIME, nullable=True)
+    started_at = db.Column(PRECISE_DATETIME, nullable=True)
+    completed_at = db.Column(PRECISE_DATETIME, nullable=True)
     win_type = db.Column(db.String(50), nullable=True)
     duration_seconds = db.Column(db.Integer, nullable=True)
     player1_timeout = db.Column(db.Boolean, default=False)
@@ -721,10 +1527,69 @@ class TournamentPrizePool(db.Model):
 
     status = db.Column(db.String(20), nullable=False, default='pending')  # pending/awarded/withdrawn/failed
 
-    award_date = db.Column(db.DateTime, nullable=True)
-    withdrawal_date = db.Column(db.DateTime, nullable=True)
+    award_date = db.Column(PRECISE_DATETIME, nullable=True)
+    withdrawal_date = db.Column(PRECISE_DATETIME, nullable=True)
     notes = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+
+
+class TournamentBroadcast(db.Model):
+    """Durable, idempotent WhatsApp announcements for ordinary tournaments."""
+    __tablename__ = 'tournament_broadcasts'
+    __table_args__ = (
+        db.UniqueConstraint('event_key', name='uq_tournament_broadcast_event_key'),
+        db.Index('idx_tournament_broadcasts_status_next', 'status', 'next_attempt_at'),
+        db.Index('idx_tournament_broadcasts_tournament_id', 'tournament_id'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), nullable=False)
+    event_type = db.Column(db.String(40), nullable=False)
+    event_key = db.Column(db.String(160), nullable=False)
+    message_body = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='pending')
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    next_attempt_at = db.Column(PRECISE_DATETIME, nullable=True)
+    openwa_message_id = db.Column(db.String(255), nullable=True)
+    last_error = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    sent_at = db.Column(PRECISE_DATETIME, nullable=True)
+
+    tournament = db.relationship('Tournament', backref='broadcasts')
+
+
+class WalletNotification(db.Model):
+    """Durable direct WhatsApp notifications for wallet activity."""
+    __tablename__ = 'wallet_notifications'
+    __table_args__ = (
+        db.UniqueConstraint('event_key', name='uq_wallet_notification_event_key'),
+        db.Index('idx_wallet_notifications_status_next', 'status', 'next_attempt_at'),
+        db.Index('idx_wallet_notifications_user_id', 'user_id'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    wallet_adjustment_id = db.Column(
+        db.Integer, db.ForeignKey('wallet_adjustments.id'), nullable=True, unique=True
+    )
+    transaction_id = db.Column(
+        db.Integer, db.ForeignKey('transactions.id'), nullable=True, unique=True
+    )
+    event_type = db.Column(db.String(40), nullable=False)
+    event_key = db.Column(db.String(160), nullable=False)
+    recipient_chat_id = db.Column(db.String(64), nullable=False)
+    message_body = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='pending')
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    next_attempt_at = db.Column(PRECISE_DATETIME, nullable=True)
+    openwa_message_id = db.Column(db.String(255), nullable=True)
+    last_error = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    sent_at = db.Column(PRECISE_DATETIME, nullable=True)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+    wallet_adjustment = db.relationship('WalletAdjustment')
+    transaction = db.relationship('Transaction')
 
 
 class WithdrawalRequest(db.Model):
@@ -742,7 +1607,7 @@ class WithdrawalRequest(db.Model):
     status = db.Column(db.String(20), nullable=False, default='pending')
     mobile_number = db.Column(db.String(30), nullable=True)
     transaction_id = db.Column(db.String(255), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
 
 # ========================================
@@ -767,7 +1632,7 @@ class AdminAuditLog(db.Model):
     entity_id = db.Column(db.Integer, nullable=True)
     summary = db.Column(db.String(255), nullable=True)
     details = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
     def __repr__(self):
         return f'<AdminAuditLog {self.action} by admin {self.admin_user_id}>'
@@ -790,8 +1655,8 @@ class Dispute(db.Model):
     status = db.Column(db.String(20), nullable=False, default='pending')  # pending/in_review/resolved/rejected
     resolution = db.Column(db.Text, nullable=True)
     resolved_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
-    resolved_at = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    resolved_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
     def __repr__(self):
         return f'<Dispute {self.id} - {self.status}>'
@@ -810,7 +1675,7 @@ class WalletAdjustment(db.Model):
     delta = db.Column(db.Float, nullable=False)
     reason = db.Column(db.String(255), nullable=False)
     admin_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
     def __repr__(self):
         return f'<WalletAdjustment {self.delta:+.2f} {self.balance_type} for user {self.user_id}>'
@@ -832,10 +1697,10 @@ class TournamentSchedule(db.Model):
     tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), nullable=False)
     # seats_filled | in_5min | in_10min | in_20min | custom
     start_option = db.Column(db.String(30), nullable=False, default='seats_filled')
-    scheduled_start_at = db.Column(db.DateTime, nullable=True)
+    scheduled_start_at = db.Column(PRECISE_DATETIME, nullable=True)
     custom_time_str = db.Column(db.String(5), nullable=True)  # 'HH:MM' for display
     fallback_option = db.Column(db.String(30), nullable=False, default='seats_filled')
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
     def __repr__(self):
         return f'<TournamentSchedule {self.tournament_id} - {self.start_option}>'
@@ -857,12 +1722,12 @@ class MatchRoll(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     match_id = db.Column(db.Integer, db.ForeignKey('tournament_matches.id'), nullable=False)
     requested_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
-    requested_at = db.Column(db.DateTime, default=datetime.utcnow)
-    deadline = db.Column(db.DateTime, nullable=False)
+    requested_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    deadline = db.Column(PRECISE_DATETIME, nullable=False)
     status = db.Column(db.String(20), nullable=False, default='rolling')  # rolling/resolved/cancelled
     winner_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
-    resolved_at = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    resolved_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
     def __repr__(self):
         return f'<MatchRoll {self.match_id} - {self.status}>'
@@ -872,7 +1737,10 @@ class MatchRoll(db.Model):
 # HELPER FUNCTIONS
 # ========================================
 
-def create_user(username, email, password, phone=None, full_name=None, country=None):
+def create_user(
+    username, email, password, phone=None, full_name=None, country=None,
+    *, commit=True, password_hash=None,
+):
     """Create a new user and associated player"""
     user = User(
         username=username,
@@ -881,7 +1749,7 @@ def create_user(username, email, password, phone=None, full_name=None, country=N
         full_name=full_name,
         country=country,
     )
-    user.set_password(password)
+    user.password_hash = password_hash if password_hash else generate_password_hash(password)
     
     db.session.add(user)
     db.session.flush()  # Get user.id before creating player
@@ -889,7 +1757,10 @@ def create_user(username, email, password, phone=None, full_name=None, country=N
     player = Player(user_id=user.id)
     db.session.add(player)
     
-    db.session.commit()
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
     return user, player
 
 
@@ -926,8 +1797,9 @@ def create_bet_session(game_id, player_id, opponent_type, bet_type, bet_amount, 
     return session
 
 
-def log_transaction(player_id, transaction_type, amount, balance_type, balance_before, balance_after, 
-                    session_id=None, game_id=None, description=None, tournament_id=None):
+def log_transaction(player_id, transaction_type, amount, balance_type, balance_before, balance_after,
+                    session_id=None, game_id=None, description=None, tournament_id=None,
+                    *, commit=True, external_ref_id=None, status=None):
     """Log a wallet transaction"""
     transaction = Transaction(
         player_id=player_id,
@@ -940,18 +1812,27 @@ def log_transaction(player_id, transaction_type, amount, balance_type, balance_b
         game_id=game_id,
         description=description,
         tournament_id=tournament_id,
+        external_ref_id=external_ref_id,
+        status=status,
     )
     db.session.add(transaction)
-    db.session.commit()
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
     return transaction
 
 
 def create_tournament_record(creator_id, tournament_type, tournament_name=None, entry_fee=10.0, max_players=None, is_auto_lock=False, locked_player_count=None):
     """Create a basic tournament record and return it."""
     if max_players is None:
-        max_players = {'standard': 4, 'premium': 8, 'deluxe': 16}.get(tournament_type, 4)
+        max_players = {
+            'standard': 4, 'premium': 8, 'deluxe': 16, 'cup': 64,
+        }.get(tournament_type, 4)
 
-    code = f"TMT-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{tournament_type[:3].upper()}"
+    # A UUID-backed code avoids collisions when two tournaments are created in
+    # the same second (common in tests, admin tools and future pilot traffic).
+    code = f"TMT-{uuid.uuid4().hex[:16].upper()}"
     tournament = Tournament(
         tournament_code=code,
         tournament_name=tournament_name or f"{tournament_type.title()} Tournament",
@@ -1009,19 +1890,24 @@ class GameRoom(db.Model):
     # Room state
     status = db.Column(db.String(20), default='waiting')  # waiting, in_progress, paused, completed, abandoned
     current_turn_player = db.Column(db.Integer, nullable=True)  # user_id whose turn it is
-    turn_deadline = db.Column(db.DateTime, nullable=True)  # when current turn expires
+    turn_deadline = db.Column(PRECISE_DATETIME, nullable=True)  # when current turn expires
     turn_duration_seconds = db.Column(db.Integer, default=300)  # time limit per turn (5 minutes)
     
     # Pause/Resume
     pause_requested_by = db.Column(db.Integer, nullable=True)  # user_id who requested pause
     pause_approved_by = db.Column(db.Integer, nullable=True)  # user_id who approved pause
-    paused_at = db.Column(db.DateTime, nullable=True)
+    paused_at = db.Column(PRECISE_DATETIME, nullable=True)
     
     # Reconnection tracking
     player1_connected = db.Column(db.Boolean, default=False)
     player2_connected = db.Column(db.Boolean, default=False)
-    player1_last_seen = db.Column(db.DateTime, nullable=True)
-    player2_last_seen = db.Column(db.DateTime, nullable=True)
+    player1_last_seen = db.Column(PRECISE_DATETIME, nullable=True)
+    player2_last_seen = db.Column(PRECISE_DATETIME, nullable=True)
+
+    # Discovery profiles are shared in a game by default. Either participant
+    # can opt out for that room without changing their global marketer profile.
+    player1_profile_visible = db.Column(db.Boolean, nullable=False, default=True)
+    player2_profile_visible = db.Column(db.Boolean, nullable=False, default=True)
     
     # Results
     winner_id = db.Column(db.Integer, nullable=True)
@@ -1032,9 +1918,9 @@ class GameRoom(db.Model):
     is_tournament_game = db.Column(db.Boolean, default=False)  # schema doc marker (G1)
     
     # Timestamps
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    started_at = db.Column(db.DateTime, nullable=True)
-    completed_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    started_at = db.Column(PRECISE_DATETIME, nullable=True)
+    completed_at = db.Column(PRECISE_DATETIME, nullable=True)
     
     # Relationships
     bet_session = db.relationship('BetSession', backref='game_room', uselist=False)
@@ -1061,6 +1947,8 @@ class GameRoom(db.Model):
             'player2_id': self.player2_id,
             'player1_username': player1_username,
             'player2_username': User.query.get(self.player2_id).username if self.player2_id else None,
+            'player1_profile_visible': bool(self.player1_profile_visible),
+            'player2_profile_visible': bool(self.player2_profile_visible),
             'created_by_username': player1_username,  # player1 is always the creator
             'creator_online': creator_online,
             'status': self.status,
@@ -1133,11 +2021,11 @@ class GameSession(db.Model):
 
     status = db.Column(db.String(20), default='waiting')  # waiting, in_progress, completed, abandoned
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    started_at = db.Column(db.DateTime, nullable=True)
-    ended_at = db.Column(db.DateTime, nullable=True)
-    last_active_at = db.Column(db.DateTime, nullable=True)
-    expires_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
+    started_at = db.Column(PRECISE_DATETIME, nullable=True)
+    ended_at = db.Column(PRECISE_DATETIME, nullable=True)
+    last_active_at = db.Column(PRECISE_DATETIME, nullable=True)
+    expires_at = db.Column(PRECISE_DATETIME, nullable=True)
 
     def __repr__(self):
         return f'<GameSession {self.session_uuid} - {self.status}>'
@@ -1161,7 +2049,7 @@ class Move(db.Model):
 
     idempotency_key = db.Column(db.String(100), index=True)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
     def __repr__(self):
         return f'<Move {self.id} - seq:{self.seq_num} type:{self.action_type}>'
@@ -1175,7 +2063,7 @@ class Snapshot(db.Model):
     game_session_id = db.Column(db.Integer, db.ForeignKey('game_sessions.id'), nullable=False, index=True)
     seq_num = db.Column(db.Integer, nullable=False, index=True)
     snapshot_blob = db.Column(db.Text, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow)
 
     def __repr__(self):
         return f'<Snapshot {self.id} - seq:{self.seq_num}>'

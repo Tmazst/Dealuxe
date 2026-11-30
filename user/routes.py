@@ -10,6 +10,7 @@ from functools import wraps
 from flask import (
     Blueprint,
     abort,
+    current_app,
     flash,
     jsonify,
     redirect,
@@ -22,16 +23,27 @@ from flask import (
 
 from controllers.auth_controller import login_required
 from database import User, db, get_player_by_user_id
-from user.forms import ProfileForm, KYCDocumentForm, IDPhotoForm
+from user.forms import ProfileForm, KYCDocumentForm, IDPhotoForm, ProfileImageForm
 from user.service import (
     get_account_json,
     initiate_topup,
     recent_transactions,
     store_id_photos,
+    store_profile_image,
     store_kyc_document,
     update_profile_fields,
     upload_dir,
 )
+from hybrid.service import (
+    get_profile_payload,
+    hybrid_profile_enabled,
+    list_blocks,
+    list_own_reports,
+    profile_options,
+)
+from pricing.referrals import referral_summary
+from pricing.catalog import serialize_catalog
+from pricing.service import entitlement_payload
 
 user_bp = Blueprint('user', __name__, url_prefix='/account', template_folder='templates')
 
@@ -61,11 +73,14 @@ def account_page():
     profile_form = ProfileForm(
         full_name=user.full_name,
         phone=user.phone,
+        mobile_money_number=user.mobile_money_number,
+        match_chat='on' if user.match_chat_enabled else 'off',
         country=user.country,
         address=user.address,
         date_of_birth=user.date_of_birth,
         id_number=user.id_number,
     )
+    hybrid_available = hybrid_profile_enabled(current_app.config)
     return render_template(
         'account.html',
         user=user,
@@ -74,7 +89,16 @@ def account_page():
         profile_form=profile_form,
         kyc_form=KYCDocumentForm(),
         id_form=IDPhotoForm(),
+        profile_image_form=ProfileImageForm(),
         transactions=recent_transactions(user),
+        hybrid_available=hybrid_available,
+        hybrid_profile=get_profile_payload(user) if hybrid_available else None,
+        hybrid_options=profile_options() if hybrid_available else None,
+        hybrid_blocks=list_blocks(user.id) if hybrid_available else (),
+        hybrid_reports=list_own_reports(user.id) if hybrid_available else (),
+        referral=referral_summary(user.id),
+        pricing_catalog=serialize_catalog(current_app.config),
+        pricing_entitlement=entitlement_payload(user.id),
     )
 
 
@@ -137,6 +161,20 @@ def id_photo_upload():
     return redirect(url_for('user.account_page'))
 
 
+@user_bp.route('/profile-image', methods=['POST'])
+@_page_login_required
+def profile_image_upload():
+    """Upload the public Q-messànger avatar; KYC images remain private."""
+    user = _current_user()
+    form = ProfileImageForm()
+    if not form.validate() or not form.profile_image.data:
+        flash('Please choose a valid profile image (png/jpg)', 'error')
+        return redirect(url_for('user.account_page'))
+    store_profile_image(user, form.profile_image.data)
+    flash('Public profile image updated', 'success')
+    return redirect(url_for('user.account_page'))
+
+
 @user_bp.route('/api', methods=['GET'])
 @login_required
 def account_api():
@@ -148,10 +186,13 @@ def account_api():
 @user_bp.route('/topup', methods=['POST'])
 @login_required
 def wallet_topup():
-    """Initiate a wallet topup (gateway-aware; local credit in mock mode)."""
+    """Initiate a wallet top-up through MojaPOS when cash is enabled."""
     user = _current_user()
     if request.is_json:
-        amount = (request.get_json(silent=True) or {}).get('amount')
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Invalid top-up request'}), 400
+        amount = data.get('amount')
     else:
         amount = request.form.get('amount')
     result = initiate_topup(user, amount)
