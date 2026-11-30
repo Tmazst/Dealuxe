@@ -766,15 +766,11 @@ def claim_free_cash():
 @auth_bp.route('/player/deposit', methods=['POST'])
 @login_required
 def deposit():
-    """Deposit / top up the wallet.
-
-    Gateway-aware: mock/sandbox mode credits locally (development); real mode
-    initiates a MojaPOS payment and the wallet is credited only via the gateway
-    callback. This never credits real balance without payment when the real
-    gateway is enabled.
-    """
-    data = request.json or {}
-    amount = data.get('amount', 0)
+    """Initiate a top-up using the same policy as the account page."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Invalid top-up request'}), 400
+    amount = data.get('amount')
 
     user = User.query.get(session['user_id'])
     if not user:

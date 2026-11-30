@@ -351,8 +351,19 @@ def _is_promotional_tournament(tournament):
     ).first() is not None
 
 
+def _has_paid_entries(tournament_id):
+    return TournamentParticipant.query.filter(
+        TournamentParticipant.tournament_id == tournament_id,
+        TournamentParticipant.payment_method.in_(('wallet', 'mojapos')),
+        TournamentParticipant.payment_status == 'completed',
+        TournamentParticipant.paid_amount > 0,
+    ).first() is not None
+
+
 def _cash_prizes_enabled(tournament):
     """Cup and promotional pilot tournaments never advertise cash prizes."""
+    if not current_app.config.get('REAL_MONEY_ENABLED'):
+        return False
     if tournament.is_promotional and not tournament.promotional_wallet_payouts:
         return False
     if tournament.tournament_type == 'cup':
@@ -362,21 +373,8 @@ def _cash_prizes_enabled(tournament):
     return True
 
 
-def _is_payment_mock_mode():
-    """Return True only when mock mode is EXPLICITLY enabled.
-
-    REAL by default -- a server that cannot read .env must never silently fall
-    back to the local-debit sandbox path.
-    """
-    try:
-        from flask import current_app
-        return bool(current_app.config.get('MOJAPOS_MOCK_MODE', False))
-    except Exception:
-        return False
-
-
 def _local_debit_entry(player, amount, tournament_id):
-    """Sandbox/mock: debit the wallet directly and record the transaction."""
+    """Record a wallet debit as part of the caller's registration transaction."""
     balance_before = player.real_balance
     player.real_balance -= amount
     player.total_wagered += amount
@@ -390,6 +388,8 @@ def _local_debit_entry(player, amount, tournament_id):
         balance_after=player.real_balance,
         description=f'Tournament entry #{tournament_id}',
         tournament_id=tournament_id,
+        commit=False,
+        status='completed',
     )
     return True, None
 
@@ -397,11 +397,8 @@ def _local_debit_entry(player, amount, tournament_id):
 def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=None):
     """Charge a user for tournament entry.
 
-    Enforces the E50/24h daily-spend limit (regulatory requirement) before any
-    debit. In **mock mode** (default) the wallet is debited directly. When the
-    real MojaPOS gateway is enabled, a pending transaction is created and a
-    payment is initiated with MojaPOS; the wallet debit + final join happens
-    only after the gateway confirms via callback.
+    Use promotional credits in pilot mode. Cash entry uses a funded wallet
+    or opens a MojaPOS intent for later reconciliation.
 
     Returns a tuple ``(ok, payload)`` where ``payload`` is either an error
     message (when ``ok`` is False) or a result dict (when ``ok`` is True). The
@@ -409,7 +406,7 @@ def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=Non
     call is made, ``payment_url`` / ``transaction_id`` for the client to
     complete the payment.
     """
-    player = Player.query.filter_by(user_id=user_id).first()
+    player = Player.query.filter_by(user_id=user_id).with_for_update().first()
     if player is None:
         return False, 'Player wallet not found'
 
@@ -426,14 +423,11 @@ def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=Non
             'debited': result['debited'],
         }
 
+    if not current_app.config.get('REAL_MONEY_ENABLED') or current_app.config.get('MOJAPOS_MOCK_MODE'):
+        return False, 'Paid tournament entries are paused'
+
     if not player.can_spend(amount):
         return False, 'Daily spending limit reached (E50/day)'
-
-    if _is_payment_mock_mode():
-        if player.real_balance < amount:
-            return False, 'Insufficient balance'
-        ok, err = _local_debit_entry(player, amount, tournament_id)
-        return ok, {'payment_required': False, 'error': err}
 
     # ---- Real MojaPOS path ----
     # WALLET-FIRST: if the wallet already covers the entry fee, debit it
@@ -880,6 +874,8 @@ def approve_withdrawal_refund(participant):
         if not reverse_tournament_entry(player, amount, tournament_id):
             raise ValueError('The original promotional debit could not be reversed')
     else:
+        if not current_app.config.get('REAL_MONEY_ENABLED'):
+            raise ValueError('Real-wallet refunds are paused')
         balance_before = player.real_balance
         player.real_balance += amount
         if participant.payment_method != 'mojapos':
@@ -895,6 +891,8 @@ def approve_withdrawal_refund(participant):
             description=f'Tournament entry refund #{tournament_id}',
             tournament_id=tournament_id,
             commit=False,
+            status='completed',
+            external_ref_id=f'tournament-refund:{participant.id}',
         )
 
     participant.payment_status = 'refunded'
@@ -1041,6 +1039,8 @@ def _finalize_tournament(tournament):
     tournament.status = 'completed'
     tournament.completed_at = datetime.utcnow()
 
+    cash_prizes_enabled = _cash_prizes_enabled(tournament) and _has_paid_entries(tournament.id)
+    promotional_economy = _is_promotional_tournament(tournament)
     for placement, user_id in placements.items():
         if not user_id:
             continue
@@ -1055,20 +1055,26 @@ def _finalize_tournament(tournament):
         ).first()
         if participant:
             participant.final_placement = placement
-            participant.prize_awarded = amount
             participant.status = 'active'
 
         if row:
             row.user_id = user_id
+            if row.status == 'awarded':
+                continue
+        if not (cash_prizes_enabled or promotional_economy):
+            continue
+        if participant:
+            participant.prize_awarded = amount
+        if row:
             row.status = 'awarded'
             row.award_date = datetime.utcnow()
 
         # Pilot prizes mirror cash values as non-withdrawable credits.
-        player = Player.query.filter_by(user_id=user_id).first()
+        player = Player.query.filter_by(user_id=user_id).with_for_update().first()
         if player is not None and amount > 0 and (
             not tournament.is_promotional or tournament.promotional_wallet_payouts
         ):
-            if _is_promotional_tournament(tournament):
+            if promotional_economy:
                 award_tournament_prize(player, amount, tournament.id, placement)
             else:
                 balance_before = player.real_balance
@@ -1083,6 +1089,9 @@ def _finalize_tournament(tournament):
                     balance_after=player.real_balance,
                     description=f'Tournament #{tournament.id} prize (placement {placement})',
                     tournament_id=tournament.id,
+                    commit=False,
+                    status='completed',
+                    external_ref_id=f'tournament-prize:{tournament.id}:{placement}',
                 )
 
     if (
@@ -1918,10 +1927,11 @@ def record_tournament_match_result(match_id, winner_id, loser_id, win_type='norm
     if not match:
         return None, "Match not found"
 
-    tournament = Tournament.query.get(match.tournament_id)
+    tournament = Tournament.query.filter_by(id=match.tournament_id).populate_existing().with_for_update().first()
     if not tournament:
         return None, "Tournament not found"
 
+    db.session.refresh(match, with_for_update=True)
     if match.status == 'completed':
         return match, "Match already completed"
 
@@ -2153,6 +2163,8 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
     tournament = Tournament.query.get(tournament_id)
     if not tournament:
         return None, {'error': 'Tournament not found'}, 404
+    if not current_app.config.get('REAL_MONEY_ENABLED') and _has_paid_entries(tournament.id):
+        return None, {'error': 'Paid tournament matches are paused'}, 503
 
     match = TournamentMatch.query.filter_by(id=match_id, tournament_id=tournament.id).first()
     if not match:
@@ -2319,6 +2331,8 @@ def complete_match(tournament_id, match_id):
 
     tournament = Tournament.query.get_or_404(tournament_id)
     match = TournamentMatch.query.filter_by(id=match_id, tournament_id=tournament.id).first_or_404()
+    if _has_paid_entries(tournament.id):
+        return jsonify({'error': 'Paid matches require a server-recorded game result'}), 403
     data = request.get_json(silent=True) or {}
     winner_id = data.get('winner_id') or data.get('winner_user_id')
     loser_id = data.get('loser_id') or data.get('loser_user_id')
@@ -2327,7 +2341,7 @@ def complete_match(tournament_id, match_id):
     if not winner_id or not loser_id:
         return jsonify({'error': 'winner_id and loser_id are required'}), 400
 
-    if winner_id not in {match.player1_id, match.player2_id} or loser_id not in {match.player1_id, match.player2_id}:
+    if winner_id == loser_id or winner_id not in {match.player1_id, match.player2_id} or loser_id not in {match.player1_id, match.player2_id}:
         return jsonify({'error': 'Winner and loser must belong to this match'}), 400
 
     match, err = record_tournament_match_result(

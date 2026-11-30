@@ -359,6 +359,11 @@ def init_db(app):
         or environment_database_uri
         or 'sqlite:///dealuxe_game.db'
     )
+    if (
+        app.config.get('REAL_MONEY_ENABLED')
+        and make_url(app.config['SQLALCHEMY_DATABASE_URI']).get_backend_name() != 'mysql'
+    ):
+        raise RuntimeError('Real-money wallet controls require MySQL row locks')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['SQLALCHEMY_ECHO'] = False  # Set to True for SQL debugging
 
@@ -1794,7 +1799,7 @@ def create_bet_session(game_id, player_id, opponent_type, bet_type, bet_amount, 
 
 def log_transaction(player_id, transaction_type, amount, balance_type, balance_before, balance_after,
                     session_id=None, game_id=None, description=None, tournament_id=None,
-                    *, commit=True):
+                    *, commit=True, external_ref_id=None, status=None):
     """Log a wallet transaction"""
     transaction = Transaction(
         player_id=player_id,
@@ -1807,6 +1812,8 @@ def log_transaction(player_id, transaction_type, amount, balance_type, balance_b
         game_id=game_id,
         description=description,
         tournament_id=tournament_id,
+        external_ref_id=external_ref_id,
+        status=status,
     )
     db.session.add(transaction)
     if commit:

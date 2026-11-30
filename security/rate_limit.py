@@ -19,7 +19,7 @@ LOGIN_ENDPOINTS = frozenset({
     'auth.login', 'auth.login_api', 'auth.register', 'auth.register_api',
 })
 PAYMENT_ENDPOINTS = frozenset({
-    'payment_callback', 'auth.deposit', 'user.wallet_topup',
+    'auth.deposit', 'user.wallet_topup',
     'pricing.purchase_plan_api',
 })
 UPLOAD_ENDPOINTS = frozenset({
@@ -293,6 +293,8 @@ def _http_category(app):
         return None
     if endpoint in LOGIN_ENDPOINTS and request.method == 'POST':
         return 'login'
+    if endpoint == 'payment_callback' and request.method == 'POST':
+        return 'payment_callback'
     if endpoint in PAYMENT_ENDPOINTS and request.method not in {'GET', 'HEAD'}:
         return 'payment'
     if endpoint in UPLOAD_ENDPOINTS and request.method not in {'GET', 'HEAD'}:

@@ -2,6 +2,8 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import copy
+import hmac
+import json
 import os
 import threading
 import uuid
@@ -20,7 +22,6 @@ from database import (
     User,
     db,
 )
-from services.payment_service import payment_service
 
 
 def _payload(ref, gateway, amount='25.00', *, event='payment.success',
@@ -46,13 +47,16 @@ def _payload(ref, gateway, amount='25.00', *, event='payment.success',
 
 
 def _post(payload):
-    with app.app_context():
-        signature = payment_service._generate_signature(payload)
+    raw_body = json.dumps(payload, separators=(',', ':')).encode('utf-8')
+    signature = hmac.digest(
+        app.config['MOJAPOS_WEBHOOK_SECRET'].encode(), raw_body, 'sha256'
+    ).hex()
     with app.test_client() as client:
         return client.post(
             '/api/payment/callback',
-            json=payload,
-            headers={'X-Signature': signature},
+            data=raw_body,
+            content_type='application/json',
+            headers={'X-Platform-Signature': 'sha256=' + signature},
         )
 
 
@@ -61,6 +65,7 @@ class TestAtomicPaymentReconciliation:
         self.original_config = {
             key: app.config.get(key)
             for key in (
+                'REAL_MONEY_ENABLED', 'MOJAPOS_MOCK_MODE',
                 'MOJAPOS_VERIFY_WEBHOOK_SIGNATURE', 'MOJAPOS_WEBHOOK_SECRET',
                 'MOJAPOS_EXPECTED_ENVIRONMENT', 'MOJAPOS_EXPECTED_CURRENCY',
                 'MOJAPOS_WEBHOOK_RECONCILIATION_MODE',
@@ -69,6 +74,8 @@ class TestAtomicPaymentReconciliation:
         }
         app.config.update(
             TESTING=True,
+            REAL_MONEY_ENABLED=True,
+            MOJAPOS_MOCK_MODE=False,
             MOJAPOS_VERIFY_WEBHOOK_SIGNATURE=True,
             MOJAPOS_WEBHOOK_SECRET='v3-0119-test-secret',
             MOJAPOS_EXPECTED_ENVIRONMENT='LIVE',

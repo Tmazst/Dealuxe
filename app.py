@@ -117,10 +117,10 @@ except Exception as exc:
 
 # Startup log: show the effective MojaPOS mode so it is never ambiguous which
 # payment path the server is actually using (mock vs real gateway).
-if app.config.get('MOJAPOS_MOCK_MODE'):
-    print("[APP] MojaPOS mode: MOCK (local wallet debit / sandbox) - real gateway is OFF")
+if app.config.get('REAL_MONEY_ENABLED'):
+    print("[APP] Real-money payment paths enabled")
 else:
-    print("[APP] MojaPOS mode: REAL gateway ENABLED (mock disabled)")
+    print("[APP] Real-money payment paths paused")
 
 # -----------------------------
 # SOCKETIO INITIALIZATION
@@ -528,6 +528,14 @@ from database import TX_ENTRY_FEE
 @csrf_exempt_endpoint
 def payment_callback():
     """Verify and atomically reconcile an enveloped MojaPOS callback."""
+    if not app.config.get('REAL_MONEY_ENABLED'):
+        return jsonify({'error': 'Payment settlement is paused'}), 503
+    if (
+        not app.config.get('MOJAPOS_VERIFY_WEBHOOK_SIGNATURE')
+        or app.config.get('MOJAPOS_MOCK_MODE')
+    ):
+        return jsonify({'error': 'Payment authentication is unavailable'}), 503
+
     import json
     from services.payment_reconciliation import (
         CallbackContractError,
@@ -543,20 +551,16 @@ def payment_callback():
         raw_body = request.stream.read(maximum + 1)
         if len(raw_body) > maximum:
             return jsonify({'error': 'Payment callback is too large'}), 413
+        signature = request.headers.get('X-Platform-Signature')
+        if not signature:
+            return jsonify({'error': 'Missing signature'}), 400
+        if not payment_service.verify_callback_signature(raw_body, signature):
+            print("[PAYMENT] Invalid callback signature - rejected")
+            return jsonify({'error': 'Invalid signature'}), 401
         try:
             payload = json.loads(raw_body.decode('utf-8'))
-        except (UnicodeDecodeError, TypeError, ValueError):
+        except (UnicodeDecodeError, ValueError):
             return jsonify({'error': 'Invalid payment callback'}), 400
-
-        if app.config.get('MOJAPOS_VERIFY_WEBHOOK_SIGNATURE', False):
-            signature = request.headers.get('X-Signature')
-            if not signature:
-                return jsonify({'error': 'Missing signature'}), 400
-            if not payment_service.verify_callback_signature(payload, signature):
-                print("[PAYMENT] Invalid callback signature - rejected")
-                return jsonify({'error': 'Invalid signature'}), 401
-        else:
-            print('[PAYMENT] Webhook signature verification disabled in local/test mode')
         try:
             callback = parse_payment_callback(payload)
         except CallbackContractError:
@@ -564,6 +568,8 @@ def payment_callback():
 
         result = reconcile_payment_callback(callback)
         audit_reconciliation(result)
+        if result.outcome == 'retry':
+            return jsonify({'error': 'Payment awaiting reconciliation'}), 503
 
         # Notifications and bracket recovery are intentionally post-commit.
         # A delivery issue cannot roll back or duplicate the financial result.

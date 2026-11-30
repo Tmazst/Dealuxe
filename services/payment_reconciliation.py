@@ -76,10 +76,10 @@ def _money(value):
         raise CallbackContractError('amount_invalid')
     try:
         parsed = Decimal(str(value))
+        if not parsed.is_finite() or parsed <= 0 or parsed != parsed.quantize(_MONEY_QUANTUM):
+            raise InvalidOperation
     except (InvalidOperation, TypeError, ValueError):
         raise CallbackContractError('amount_invalid') from None
-    if not parsed.is_finite() or parsed <= 0 or parsed != parsed.quantize(_MONEY_QUANTUM):
-        raise CallbackContractError('amount_invalid')
     return parsed
 
 
@@ -278,6 +278,8 @@ def reconcile_payment_callback(callback):
     ).first()
     if transaction is None:
         return ReconciliationResult('rejected', 'reference_unknown')
+    if transaction.status == 'initiated' and not transaction.gateway_transaction_id:
+        return ReconciliationResult('retry', 'awaiting_gateway_reference', transaction.transaction_type)
 
     try:
         _validate_server_contract(callback, transaction)

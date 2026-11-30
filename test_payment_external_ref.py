@@ -8,6 +8,8 @@ Verifies:
   - The payment callback maps back to the transaction via external_ref_id.
   - Legacy callbacks carrying only an integer transaction id fail closed.
 """
+import hmac
+import json
 import os
 import unittest
 import uuid
@@ -32,6 +34,10 @@ from user.service import initiate_topup
 
 class TestPaymentExternalRef(unittest.TestCase):
     def setUp(self):
+        from unittest.mock import patch
+        options = patch.dict(app.config, REAL_MONEY_ENABLED=True, PILOT_MODE=False)
+        options.start()
+        self.addCleanup(options.stop)
         app.config['TESTING'] = True
         app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
         app.config['MOJAPOS_MOCK_MODE'] = False  # boolean False (string 'false' is truthy)
@@ -199,11 +205,15 @@ class TestPaymentExternalRef(unittest.TestCase):
     # -------------------------
 
     def _post_callback(self, payload):
-        signature = payment_service._generate_signature(payload)
+        raw_body = json.dumps(payload, indent=2).encode('utf-8') + b'\n'
+        signature = hmac.digest(
+            app.config['MOJAPOS_WEBHOOK_SECRET'].encode(), raw_body, 'sha256'
+        ).hex()
         return self.client.post(
             '/api/payment/callback',
-            json=payload,
-            headers={'X-Signature': signature},
+            data=raw_body,
+            content_type='application/json',
+            headers={'X-Platform-Signature': 'sha256=' + signature},
         )
 
     def _callback_payload(self, ref, gateway, amount, *, event='payment.success',
@@ -315,7 +325,7 @@ class TestPaymentExternalRef(unittest.TestCase):
         r = self.client.post(
             '/api/payment/callback',
             json=payload,
-            headers={'X-Signature': 'wrong-signature'},
+            headers={'X-Platform-Signature': 'sha256=' + '0' * 64},
         )
         self.assertEqual(r.status_code, 401)
 
@@ -342,11 +352,9 @@ class TestPaymentExternalRef(unittest.TestCase):
         result = initiate_topup(self.user, 25.0)
 
         self.assertTrue(result['success'])
-        self.assertEqual(result['external_transaction_id'], 'mojapos_topup_txn')
+        self.assertNotIn('external_transaction_id', result)
         self.assertIsNone(result['payment_url'])  # MTN MoMo USSD push - no hosted page
-        self.assertIn('external_ref_id', result)
-
-        ref = result['external_ref_id']
+        ref = result['reference']
         tx = Transaction.query.filter_by(external_ref_id=ref).first()
         self.assertIsNotNone(tx)
         self.assertEqual(tx.transaction_type, 'wallet_topup')
@@ -362,6 +370,10 @@ class TestPaymentExternalRef(unittest.TestCase):
         db.session.refresh(tx)
         self.assertEqual(tx.description, 'mojapos_topup_txn')
         self.assertEqual(tx.gateway_transaction_id, 'mojapos_topup_txn')
+
+        duplicate_attempt = initiate_topup(self.user, 25.0)
+        self.assertFalse(duplicate_attempt['success'])
+        self.assertIn('awaits confirmation', duplicate_attempt['error'])
 
         # The wallet must NOT be credited until the gateway callback confirms.
         player = get_player_by_user_id(self.user.id)

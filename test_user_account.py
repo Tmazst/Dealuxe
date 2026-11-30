@@ -1,12 +1,13 @@
 """
 Tests for the user account area: dedicated account page, profile editing,
-KYC / ID photo uploads, protected file serving, and mock-mode wallet topup.
+KYC / ID photo uploads, protected file serving, and wallet top-up controls.
 """
 import io
 import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 os.environ['ENV'] = 'development'
 
@@ -16,9 +17,11 @@ from database import db, User, Player, get_player_by_user_id
 
 class TestUserAccount(unittest.TestCase):
     def setUp(self):
+        options = patch.dict(app.config, REAL_MONEY_ENABLED=False, MOJAPOS_MOCK_MODE=True)
+        options.start()
+        self.addCleanup(options.stop)
         app.config['TESTING'] = True
         app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
-        app.config['MOJAPOS_MOCK_MODE'] = 'true'
         app.config['WTF_CSRF_ENABLED'] = False  # form POST tests don't carry CSRF tokens
         self._tmp_uploads = tempfile.mkdtemp()
         app.config['UPLOAD_FOLDER'] = self._tmp_uploads
@@ -56,11 +59,11 @@ class TestUserAccount(unittest.TestCase):
         from unittest.mock import patch
         from database import WalletAdjustment, WalletNotification
 
-        self.user.is_admin = True
+        self.user.is_super_admin = True
         self.other.country = 'Eswatini'
         db.session.commit()
         self._login(self.user)
-        with patch.dict(app.config, OPENWA_WALLET_NOTIFICATIONS_ENABLED=True):
+        with patch.dict(app.config, OPENWA_WALLET_NOTIFICATIONS_ENABLED=True, REAL_MONEY_ENABLED=True):
             response = self.client.post(f'/api/admin/wallets/{self.other.id}/adjust', json={
                 'balance_type': 'real', 'delta': 25.50,
                 'reason': 'Promotional challenge prize', 'notify_real_deposit': True,
@@ -241,19 +244,36 @@ class TestUserAccount(unittest.TestCase):
     # Wallet topup (mock mode)
     # -------------------------
 
-    def test_wallet_topup_mock_credits_balance(self):
+    def test_wallet_topup_cannot_credit_real_balance_in_mock_mode(self):
         self._login(self.user)
         before = get_player_by_user_id(self.user.id).real_balance
-        r = self.client.post('/account/topup', json={'amount': 25})
-        self.assertEqual(r.status_code, 200)
-        data = r.get_json()
-        self.assertTrue(data.get('mock'))
-        self.assertEqual(data['new_balance'], before + 25)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True):
+            for route in ('/account/topup', '/player/deposit'):
+                response = self.client.post(route, json={'amount': 25})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(get_player_by_user_id(self.user.id).real_balance, before)
 
     def test_wallet_topup_rejects_invalid_amount(self):
         self._login(self.user)
-        r = self.client.post('/account/topup', json={'amount': -5})
-        self.assertEqual(r.status_code, 400)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
+                        MOJAPOS_EXPECTED_ENVIRONMENT='LIVE'):
+            for amount in (-5, 'NaN', 'Infinity', '2.001', True):
+                r = self.client.post('/account/topup', json={'amount': amount})
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json()['error'], 'Invalid amount')
+
+    def test_topup_cap_is_enforced_before_gateway_initiation(self):
+        self._login(self.user)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
+                        MOJAPOS_EXPECTED_ENVIRONMENT='LIVE',
+                        WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT=50):
+            response = self.client.post('/account/topup', json={'amount': 50.01})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()['error'], 'Daily wallet top-up limit reached')
+
+    def test_payment_callback_is_unavailable_during_pause(self):
+        response = self.client.post('/api/payment/callback', json={})
+        self.assertEqual(response.status_code, 503)
 
     def test_me_endpoint_exposes_new_fields(self):
         self._login(self.user)

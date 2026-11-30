@@ -1,6 +1,8 @@
 """Paid-plan sales, callbacks, access and fail-closed control tests."""
 
 from datetime import datetime, timedelta
+import hmac
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -42,6 +44,7 @@ class PaidPlanTests(unittest.TestCase):
         'MOJAPOS_EXPECTED_ENVIRONMENT', 'MOJAPOS_EXPECTED_CURRENCY',
         'MOJAPOS_WEBHOOK_RECONCILIATION_MODE',
         'MOJAPOS_WEBHOOK_MAX_BYTES',
+        'REAL_MONEY_ENABLED', 'MOJAPOS_WEBHOOK_SECRET', 'IS_LOCAL_ENVIRONMENT',
     )
 
     def setUp(self):
@@ -64,7 +67,10 @@ class PaidPlanTests(unittest.TestCase):
             HYBRID_MATCHING_ENABLED=True,
             HYBRID_BRACKET_DISCOVERY_ENABLED=True,
             MOJAPOS_MOCK_MODE=False,
-            MOJAPOS_VERIFY_WEBHOOK_SIGNATURE=False,
+            MOJAPOS_VERIFY_WEBHOOK_SIGNATURE=True,
+            MOJAPOS_WEBHOOK_SECRET='plan-fixture-secret',
+            REAL_MONEY_ENABLED=True,
+            IS_LOCAL_ENVIRONMENT=True,
             MOJAPOS_EXPECTED_ENVIRONMENT='LIVE',
             MOJAPOS_EXPECTED_CURRENCY='SZL',
             MOJAPOS_WEBHOOK_RECONCILIATION_MODE='monitor',
@@ -126,7 +132,7 @@ class PaidPlanTests(unittest.TestCase):
     def _callback(self, purchase, *, amount=None, currency='SZL', gateway=None,
                   environment='LIVE'):
         gateway = gateway or purchase.gateway_transaction_id
-        return self.client.post('/api/payment/callback', json={
+        payload = {
             'id': f'callback-{gateway}',
             'event': 'payment.success',
             'environment': environment,
@@ -140,7 +146,15 @@ class PaidPlanTests(unittest.TestCase):
                     'status': 'SUCCESSFUL',
                 },
             },
-        })
+        }
+        raw_body = json.dumps(payload).encode('utf-8')
+        signature = hmac.digest(
+            app.config['MOJAPOS_WEBHOOK_SECRET'].encode(), raw_body, 'sha256'
+        ).hex()
+        return self.client.post(
+            '/api/payment/callback', data=raw_body, content_type='application/json',
+            headers={'X-Platform-Signature': 'sha256=' + signature},
+        )
 
     def test_configuration_is_default_off_editable_and_premium_is_gated(self):
         config = build_pricing_config({})

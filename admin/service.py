@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import math
 import os
@@ -17,10 +17,14 @@ from database import (
     Dispute,
     WalletAdjustment,
     Transaction,
+    TX_ENTRY_FEE,
+    TX_PLAN_PURCHASE,
+    TX_WALLET_TOPUP,
     CupQualification,
     add_tournament_participant,
     create_tournament_record,
     get_player_by_user_id,
+    log_transaction,
 )
 from sqlalchemy import or_
 from services.cup_qualification_service import ACTIVE_QUALIFICATION_STATUSES
@@ -484,8 +488,40 @@ def _serialize_transaction(tx):
         'description': tx.description,
         'status': getattr(tx, 'status', None),
         'external_ref_id': tx.external_ref_id,
+        'gateway_transaction_id': tx.gateway_transaction_id,
+        'currency': tx.currency,
+        'payment_environment': tx.payment_environment,
+        'reconciled_at': tx.reconciled_at.isoformat() if tx.reconciled_at else None,
+        'reconciliation_code': tx.reconciliation_code,
         'tournament_id': tx.tournament_id,
         'created_at': tx.created_at.isoformat() if tx.created_at else None,
+    }
+
+
+def payment_activity(status=None, limit=100, before_id=None):
+    """Read-only activity for gateway payment intents, including stale ones."""
+    query = Transaction.query.filter(
+        Transaction.transaction_type.in_((TX_WALLET_TOPUP, TX_ENTRY_FEE, TX_PLAN_PURCHASE)),
+        Transaction.payment_environment.is_not(None),
+    )
+    stale_before = datetime.utcnow() - timedelta(hours=1)
+    if status == 'stale':
+        query = query.filter(
+            Transaction.status.in_(('initiated', 'pending', 'processing')),
+            Transaction.created_at < stale_before,
+        )
+    elif status:
+        query = query.filter(Transaction.status == status)
+    if before_id is not None:
+        query = query.filter(Transaction.id < before_id)
+    rows = query.order_by(Transaction.id.desc()).limit(limit + 1).all()
+    return {
+        'payments': [
+            {**_serialize_transaction(tx), 'player_id': tx.player_id}
+            for tx in rows[:limit]
+        ],
+        'next_before_id': rows[limit - 1].id if len(rows) > limit else None,
+        'real_money_enabled': current_app.config.get('REAL_MONEY_ENABLED', False),
     }
 
 
@@ -587,6 +623,12 @@ def adjust_wallet(
         balance_type = 'promotional'
     if balance_type not in ('real', 'promotional'):
         raise ValueError('balance_type must be "real" or "promotional"')
+    if balance_type == 'real':
+        if not current_app.config.get('REAL_MONEY_ENABLED'):
+            raise ValueError('Real wallet adjustments are paused')
+        operator = db.session.get(User, admin_user_id)
+        if not operator or not operator.is_super_admin:
+            raise ValueError('Real wallet adjustments require a super-admin')
     delta = float(delta)
     if not math.isfinite(delta):
         raise ValueError('Enter a valid amount')
@@ -598,7 +640,7 @@ def adjust_wallet(
     if not reason:
         raise ValueError('A reason is required for wallet adjustments')
 
-    player = get_player_by_user_id(user_id)
+    player = Player.query.filter_by(user_id=user_id).with_for_update().first()
     if player is None:
         raise ValueError('Player profile not found')
 
@@ -630,6 +672,18 @@ def adjust_wallet(
     )
     db.session.add(adjustment)
     db.session.flush()
+    if balance_type == 'real':
+        log_transaction(
+            player_id=player.id,
+            transaction_type='admin_wallet_adjustment',
+            amount=round(delta, 2),
+            balance_type='real',
+            balance_before=current,
+            balance_after=new_balance,
+            description=f'Wallet adjustment #{adjustment.id}',
+            commit=False,
+            status='completed',
+        )
     notification = None
     if notify_real_deposit:
         from services.wallet_notification_service import queue_admin_real_wallet_deposit
@@ -2230,7 +2284,7 @@ def _get_or_create_test_player(username, email):
         db.session.add(user)
         db.session.flush()
     if Player.query.filter_by(user_id=user.id).first() is None:
-        db.session.add(Player(user_id=user.id, real_balance=1000.0))
+        db.session.add(Player(user_id=user.id))
     return user, created
 
 
@@ -2243,6 +2297,8 @@ def create_test_tournament(admin_user_id=None, manual_username='tournament_teste
     → build bracket → pre-settle the bot-vs-bot semi-final → the manual player
     immediately has a real scheduled match against a bot.
     """
+    if not current_app.config.get('IS_LOCAL_ENVIRONMENT') or current_app.config.get('REAL_MONEY_ENABLED'):
+        raise ValueError('Test tournaments require an isolated local environment')
     from controllers.tournament_controller import (
         _build_bracket,
         _ensure_prize_pool,

@@ -458,6 +458,8 @@ def build_runtime_security_config(environ=None):
         'LOGIN_IP': (20, 300),
         'LOGIN_ACCOUNT': (8, 300),
         'PAYMENT': (30, 60),
+        'PAYMENT_CALLBACK': (120, 60),
+        'PAYMENT_CALLBACK': (120, 60),
         'ADMIN': (240, 60),
         'UPLOAD': (12, 300),
         'CSP_REPORT': (120, 60),
@@ -554,6 +556,7 @@ def build_runtime_security_config(environ=None):
         redis_url = 'redis://127.0.0.1:6379/0'
 
     payment_mock_mode = _env_bool(environ, 'MOJAPOS_MOCK_MODE', default=False)
+    real_money_enabled = _env_bool(environ, 'REAL_MONEY_ENABLED', default=False)
     verify_webhooks = _env_bool(
         environ, 'MOJAPOS_VERIFY_WEBHOOK_SIGNATURE', default=False
     )
@@ -582,7 +585,18 @@ def build_runtime_security_config(environ=None):
     payment_webhook_max_bytes = _env_positive_number(
         environ, 'MOJAPOS_WEBHOOK_MAX_BYTES', 32768, integer=True
     )
-    if not is_local and not payment_mock_mode:
+    if real_money_enabled:
+        if is_local or payment_mock_mode or expected_payment_environment != 'LIVE':
+            raise RuntimeError('Real money requires non-local LIVE MojaPOS with mock mode off')
+        if any(_env_bool(environ, key, default=False) for key in (
+            'PILOT_MODE', 'PILOT_CREDITS_ENABLED', 'TOURNAMENT_TEST_BOTS_ENABLED',
+        )):
+            raise RuntimeError('Real money requires pilot credits and test bots to be disabled')
+        if csrf_security_mode != 'enforce' or rate_limit_mode != 'enforce' or not cookie_secure:
+            raise RuntimeError('Real money requires enforced CSRF, rate limits and secure cookies')
+        if not str(environ.get('MOJAPOS_API_KEY') or '').strip():
+            raise RuntimeError('Real money requires a MojaPOS API key')
+    if real_money_enabled or (not is_local and (not payment_mock_mode)):
         if not verify_webhooks:
             raise RuntimeError(
                 'MOJAPOS_VERIFY_WEBHOOK_SIGNATURE must be enabled for live payments'
@@ -604,6 +618,13 @@ def build_runtime_security_config(environ=None):
         'REDIS_GAME_STATE_TTL_SECONDS': redis_game_state_ttl_seconds,
         'REDIS_GAME_STATE_MAX_BYTES': redis_game_state_max_bytes,
         'MOJAPOS_WEBHOOK_RECONCILIATION_MODE': payment_reconciliation_mode,
+        'REAL_MONEY_ENABLED': real_money_enabled,
+        'WALLET_TOPUP_DAILY_LIMIT': _env_positive_number(
+            environ, 'WALLET_TOPUP_DAILY_LIMIT', 100, integer=True,
+        ),
+        'WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT': _env_positive_number(
+            environ, 'WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT', 50, integer=True,
+        ),
         'MOJAPOS_EXPECTED_ENVIRONMENT': expected_payment_environment,
         'MOJAPOS_EXPECTED_CURRENCY': expected_payment_currency,
         'MOJAPOS_WEBHOOK_MAX_BYTES': payment_webhook_max_bytes,
@@ -783,8 +804,8 @@ class PaymentConfig:
     # Shared secret used to verify inbound MojaPOS callback signatures.
     MOJAPOS_WEBHOOK_SECRET = os.environ.get('MOJAPOS_WEBHOOK_SECRET', '')
 
-    # Verify inbound webhook signatures. OFF until MojaPOS's webhook signing
-    # scheme is confirmed; set true (with MOJAPOS_WEBHOOK_SECRET) when known.
+    # Verify X-Platform-Signature over the raw body using MOJAPOS_WEBHOOK_SECRET.
+    # Required when running live payments.
     MOJAPOS_VERIFY_WEBHOOK_SIGNATURE = os.environ.get(
         'MOJAPOS_VERIFY_WEBHOOK_SIGNATURE', 'false'
     ).lower() in ('1', 'true', 'yes', 'on')

@@ -1,3 +1,4 @@
+import hmac
 import unittest
 from unittest.mock import Mock, patch
 
@@ -7,6 +8,22 @@ from services.payment_service import MojaPOSService
 
 
 class PaymentLoggingTests(unittest.TestCase):
+    def test_webhook_signature_covers_exact_bytes_and_requires_project_secret(self):
+        app = Flask(__name__)
+        app.config.update(MOJAPOS_WEBHOOK_SECRET='fixture-secret', MOJAPOS_SECRET_KEY='unused')
+        service = MojaPOSService()
+        raw_body = b'{ "example": true }\n'
+        digest = hmac.digest(b'fixture-secret', raw_body, 'sha256').hex()
+        signature = 'sha256=' + digest
+
+        with app.app_context():
+            self.assertTrue(service.verify_callback_signature(raw_body, signature))
+            self.assertFalse(service.verify_callback_signature(raw_body.rstrip(), signature))
+            self.assertFalse(service.verify_callback_signature(raw_body, digest))
+            self.assertFalse(service.verify_callback_signature(raw_body, None))
+            app.config['MOJAPOS_WEBHOOK_SECRET'] = ''
+            self.assertFalse(service.verify_callback_signature(raw_body, signature))
+
     def test_gateway_request_log_excludes_credentials_and_customer_payload(self):
         app = Flask(__name__)
         app.config.update({

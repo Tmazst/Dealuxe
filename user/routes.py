@@ -186,10 +186,13 @@ def account_api():
 @user_bp.route('/topup', methods=['POST'])
 @login_required
 def wallet_topup():
-    """Initiate a wallet topup (gateway-aware; local credit in mock mode)."""
+    """Initiate a wallet top-up through MojaPOS when cash is enabled."""
     user = _current_user()
     if request.is_json:
-        amount = (request.get_json(silent=True) or {}).get('amount')
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Invalid top-up request'}), 400
+        amount = data.get('amount')
     else:
         amount = request.form.get('amount')
     result = initiate_topup(user, amount)

@@ -775,7 +775,7 @@ class TestAdminExpansion(unittest.TestCase):
         self._login(self.admin)
         # A wallet adjustment records an audit entry for the user.
         r = self.client.post(f'/api/admin/wallets/{self.regular.id}/adjust', json={
-            'balance_type': 'real',
+            'balance_type': 'promotional',
             'delta': 25.0,
             'reason': 'Goodwill credit',
         })
@@ -804,6 +804,31 @@ class TestAdminExpansion(unittest.TestCase):
         self.assertEqual(data['transactions'][0]['transaction_type'], 'wallet_topup')
         self.assertTrue(any(log['action'] == 'wallet.adjust' for log in data['audit_logs']))
 
+    def test_payment_activity_requires_admin_and_lists_stale_intents(self):
+        from datetime import timedelta
+
+        player = get_player_by_user_id(self.regular.id)
+        transaction = Transaction(
+            player_id=player.id,
+            transaction_type=TX_WALLET_TOPUP,
+            amount=25.0,
+            balance_type='real',
+            status='pending',
+            payment_environment='LIVE',
+            created_at=datetime.utcnow() - timedelta(hours=2),
+        )
+        db.session.add(transaction)
+        db.session.commit()
+        url = '/api/admin/payments?status=stale'
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self._login(self.regular)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self._login(self.admin)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertEqual([row['id'] for row in response.get_json()['payments']], [transaction.id])
+
     def test_user_activity_unknown_user_404(self):
         self._login(self.admin)
         r = self.client.get('/api/admin/users/999999/activity')
@@ -831,12 +856,17 @@ class TestAdminExpansion(unittest.TestCase):
         self.assertTrue(data.get('cleared'))
 
     def test_wallet_adjust_credits_and_audits(self):
+        from unittest.mock import patch
+
+        self.admin.is_super_admin = True
+        db.session.commit()
         self._login(self.admin)
-        r = self.client.post(f'/api/admin/wallets/{self.regular.id}/adjust', json={
-            'balance_type': 'real',
-            'delta': 25.0,
-            'reason': 'Tournament refund adjustment',
-        })
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True):
+            r = self.client.post(f'/api/admin/wallets/{self.regular.id}/adjust', json={
+                'balance_type': 'real',
+                'delta': 25.0,
+                'reason': 'Tournament refund adjustment',
+            })
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.get_json()['wallet']['new_balance'], 75.0)
 
@@ -859,7 +889,7 @@ class TestAdminExpansion(unittest.TestCase):
     def test_wallet_adjust_rejects_negative_balance(self):
         self._login(self.admin)
         r = self.client.post(f'/api/admin/wallets/{self.regular.id}/adjust', json={
-            'balance_type': 'real',
+            'balance_type': 'promotional',
             'delta': -500.0,
             'reason': 'Clawback',
         })
@@ -914,7 +944,9 @@ class TestAdminExpansion(unittest.TestCase):
         self.assertEqual(filtered['disputes'], [])
         self.assertEqual(filtered['pending_reversals'], 1)
         resolve_url = f'/api/admin/disputes/{dispute.id}/resolve'
-        with patch('hybrid.match_chat_push.schedule_refund_push') as push:
+        with patch('hybrid.match_chat_push.schedule_refund_push') as push, patch.dict(
+            app.config, REAL_MONEY_ENABLED=True,
+        ):
             self.assertEqual(self.client.post(resolve_url, json={'status': 'in_review'}).status_code, 200)
             push.assert_not_called()
             response = self.client.post(resolve_url, json={'status': 'resolved', 'resolution': 'Verified'})
@@ -964,7 +996,7 @@ class TestAdminExpansion(unittest.TestCase):
     def test_audit_logs_endpoint(self):
         self._login(self.admin)
         self.client.post(f'/api/admin/wallets/{self.regular.id}/adjust', json={
-            'balance_type': 'real',
+            'balance_type': 'promotional',
             'delta': 5.0,
             'reason': 'Goodwill credit',
         })

@@ -425,13 +425,14 @@
 
                 <div class="upload-block">
                     <h3>💰 Top up wallet</h3>
+                    {% if config.REAL_MONEY_ENABLED %}
                     <div style="display:flex; gap:8px;">
                         <input class="form-control" id="topupAmount" type="number" min="1" step="0.01" placeholder="Amount (SZL)">
                         <button class="btn gold" id="topupBtn">Top up</button>
                     </div>
                     <div class="upload-file" id="topupResult"></div>
-                    {% if account.kyc_status != 'verified' %}
-                        <div class="upload-file">⚠️ Top-ups above the daily limit require verified KYC. Complete the KYC section to unlock.</div>
+                    {% else %}
+                        <div class="upload-file">Real wallet top-ups are currently paused.</div>
                     {% endif %}
                 </div>
             </section>
@@ -711,14 +712,29 @@
             {% if transactions %}
                 <table>
                     <thead>
-                        <tr><th>Date</th><th>Type</th><th>Description</th><th>Amount</th></tr>
+                        <tr><th>Date</th><th>Type</th><th>Description</th><th>Status</th><th>Amount</th></tr>
                     </thead>
                     <tbody>
                         {% for tx in transactions %}
                             <tr>
                                 <td>{{ tx.created_at.strftime('%d %b %Y %H:%M') }}</td>
                                 <td>{{ tx.transaction_type|replace('_', ' ')|title }}</td>
-                                <td>{{ tx.description or '—' }}</td>
+                                <td>
+                                    {% if tx.payment_environment and tx.external_ref_id %}
+                                        Reference: {{ tx.external_ref_id }}
+                                    {% else %}
+                                        {{ tx.description or '—' }}
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if tx.payment_environment and tx.status in ('initiated', 'pending', 'processing') %}
+                                        Awaiting confirmation
+                                    {% elif tx.payment_environment or tx.status == 'completed' %}
+                                        {{ tx.status|default('Unknown', true)|title }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
                                 <td class="{% if tx.amount > 0 %}tx-positive{% else %}tx-negative{% endif %}">
                                     {{ '+' if tx.amount > 0 else '' }}E{{ '%.2f'|format(tx.amount) }}
                                 </td>
@@ -783,13 +799,10 @@
                     var data = await res.json();
                     if (!res.ok) {
                         result.textContent = '⚠️ ' + (data.error || 'Topup failed');
-                    } else if (data.mock) {
-                        result.textContent = '✓ Mock topup complete. New balance: E' + Number(data.new_balance).toFixed(2);
-                        setTimeout(function () { window.location.reload(); }, 1200);
                     } else if (data.payment_url) {
                         window.location.href = data.payment_url;
                     } else {
-                        result.textContent = '✓ Payment initiated — check your phone (MTN MoMo) to approve. Wallet is credited automatically on confirmation.';
+                        result.textContent = '✓ Payment initiated — check your phone (MTN MoMo) to approve. Reference: ' + data.reference;
                     }
                 } catch (e) {
                     result.textContent = '⚠️ Network error. Try again.';

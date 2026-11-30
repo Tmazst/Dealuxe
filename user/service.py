@@ -4,7 +4,8 @@ uploads, account JSON and wallet topup (gateway-aware).
 """
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 
 from flask import current_app
 from werkzeug.utils import secure_filename
@@ -12,9 +13,9 @@ from werkzeug.utils import secure_filename
 from database import (
     db,
     Transaction,
+    Player,
     TX_WALLET_TOPUP,
     get_player_by_user_id,
-    log_transaction,
 )
 from services.cup_qualification_service import qualification_summary
 
@@ -143,38 +144,48 @@ def recent_transactions(user, limit=10):
 
 
 def initiate_topup(user, amount):
-    """Gateway-aware wallet topup.
-
-    Mock/sandbox mode credits the wallet locally (same pattern as tournament
-    entry); real mode initiates a MojaPOS payment and waits for strict atomic
-    callback reconciliation to credit the wallet.
-    """
-    player = get_player_by_user_id(user.id)
+    """Open a LIVE payment intent. Only reconciliation credits the wallet."""
+    if (
+        not current_app.config.get('REAL_MONEY_ENABLED')
+        or current_app.config.get('MOJAPOS_MOCK_MODE')
+        or current_app.config.get('MOJAPOS_EXPECTED_ENVIRONMENT') != 'LIVE'
+    ):
+        return {'success': False, 'error': 'Real wallet top-ups are paused'}
+    phone_number = user.mobile_money_number or user.phone
+    if not phone_number:
+        return {'success': False, 'error': 'Add a mobile money number before topping up'}
+    try:
+        amount = Decimal(str(amount))
+        if (
+            not amount.is_finite()
+            or not Decimal('1.00') <= amount <= Decimal('9999999.99')
+            or amount != amount.quantize(Decimal('0.01'))
+        ):
+            raise InvalidOperation
+    except (InvalidOperation, TypeError, ValueError):
+        return {'success': False, 'error': 'Invalid amount'}
+    player = Player.query.filter_by(user_id=user.id).with_for_update().first()
     if not player:
         return {'success': False, 'error': 'Player profile not found'}
-    try:
-        amount = float(amount)
-    except (TypeError, ValueError):
-        return {'success': False, 'error': 'Invalid amount'}
-    if amount <= 0:
-        return {'success': False, 'error': 'Invalid amount'}
 
-    # REAL by default -- mock topup only when MOJAPOS_MOCK_MODE is explicitly
-    # enabled. A server that cannot read .env must never fall back to mock.
-    if current_app.config.get('MOJAPOS_MOCK_MODE', False):
-        balance_before = player.real_balance
-        player.real_balance += amount
-        db.session.commit()
-        log_transaction(
-            player_id=player.id,
-            transaction_type=TX_WALLET_TOPUP,
-            amount=amount,
-            balance_type='real',
-            balance_before=balance_before,
-            balance_after=player.real_balance,
-            description='Wallet top-up (mock/sandbox)',
-        )
-        return {'success': True, 'mock': True, 'new_balance': player.real_balance}
+    topups = Transaction.query.filter_by(
+        player_id=player.id, transaction_type=TX_WALLET_TOPUP, payment_environment='LIVE',
+    )
+    if topups.filter(Transaction.status.in_(('initiated', 'pending', 'processing'))).first():
+        return {'success': False, 'error': 'A top-up already awaits confirmation. Contact support if it does not update.'}
+
+    since = datetime.utcnow() - timedelta(hours=24)
+    settled_amounts = topups.filter(
+        Transaction.status == 'completed',
+        db.func.coalesce(Transaction.reconciled_at, Transaction.created_at) >= since,
+    ).with_entities(Transaction.amount)
+    used = sum((Decimal(str(row.amount)) for row in settled_amounts), Decimal('0.00'))
+    daily_limit = current_app.config['WALLET_TOPUP_DAILY_LIMIT']
+    if user.kyc_status != KYC_VERIFIED:
+        daily_limit = min(daily_limit, current_app.config['WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT'])
+    if used + amount > daily_limit:
+        return {'success': False, 'error': 'Daily wallet top-up limit reached'}
+    amount = float(amount)
 
     from services.payment_service import payment_service
 
@@ -198,27 +209,28 @@ def initiate_topup(user, amount):
         description='Wallet top-up (pending)',
     )
     db.session.add(pending)
-    db.session.flush()
+    db.session.commit()
 
     result = payment_service.initiate_wallet_topup(
         external_ref_id=external_ref_id,
         user_id=user.id,
         amount=amount,
-        phone_number=user.mobile_money_number or user.phone or '',
-        txn=pending,
+        phone_number=phone_number,
     )
-    if not result.get('success'):
-        pending.status = 'failed'
-        db.session.commit()
-        return {'success': False, 'error': result.get('error', 'Topup initiation failed')}
+    gateway_id = result.get('external_transaction_id')
+    if not result.get('success') or result.get('mock') or not gateway_id:
+        # An uncertain response is reconciled by support before retrying.
+        return {
+            'success': False,
+            'error': f'Payment could not be confirmed. Contact support with reference {external_ref_id}',
+        }
 
-    # Record the gateway's own transaction id for idempotency on callbacks.
-    pending.gateway_transaction_id = result.get('external_transaction_id')
-    pending.description = pending.gateway_transaction_id or pending.description
+    pending.status = 'pending'
+    pending.gateway_transaction_id = gateway_id
+    pending.description = gateway_id
     db.session.commit()
     return {
         'success': True,
         'payment_url': result.get('payment_url'),
-        'external_transaction_id': result.get('external_transaction_id'),
-        'external_ref_id': external_ref_id,
+        'reference': external_ref_id,
     }

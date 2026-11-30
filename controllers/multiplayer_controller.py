@@ -35,6 +35,8 @@ def generate_room_code():
 
 def handle_game_over(room, state, socketio):
     """Handle game completion: finalize session, award DB balances, and notify clients"""
+    if room.bet_type == 'real':
+        return
     winner_index = state.get('winner')
     winner_id = room.player1_id if winner_index == 0 else room.player2_id
     loser_id = room.player2_id if winner_index == 0 else room.player1_id
@@ -310,6 +312,9 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         card_count = data.get('card_count', 6)
         bet_amount = data.get('bet_amount', 0)
         bet_type = data.get('bet_type', 'fake')
+        if bet_type == 'real':
+            emit('error', {'message': 'Real-stake multiplayer is paused'})
+            return
         
         # Get or create player profile
         player = get_player_by_user_id(user_id)
@@ -381,6 +386,9 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             emit('error', {'message': 'Player profile not found'})
             return
         
+        if room.bet_type == 'real':
+            emit('error', {'message': 'Real-stake multiplayer is paused'})
+            return
         if not player.has_sufficient_balance(room.bet_amount, room.bet_type):
             balance_label = 'promotional credit' if room.bet_type == 'fake' else room.bet_type
             emit('error', {'message': f'Insufficient {balance_label} balance. You have {player.promotional_credit_balance if room.bet_type == "fake" else player.real_balance}'})
@@ -440,7 +448,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         # Need application context for database access in background thread
         with app.app_context():
             room = GameRoom.query.filter_by(room_code=room_code).first()
-            if not room or room.status != 'waiting':
+            if not room or room.status != 'waiting' or room.bet_type == 'real':
                 return
             
             # Deduct bets from both players
@@ -590,6 +598,9 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             emit('error', {'message': 'Room not found'})
             return
         
+        if room.bet_type == 'real':
+            emit('error', {'message': 'Real-stake multiplayer is paused'})
+            return
         if room.status == 'paused':
             emit('error', {'message': 'Game is paused'})
             return
@@ -1081,7 +1092,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
 
 def _auto_play_expired_room(socketio, game_manager, room, now):
     """Resolve one expired turn without playing cards for either player."""
-    if (room.status != 'in_progress' or not room.game_id or
+    if (room.bet_type == 'real' or room.status != 'in_progress' or not room.game_id or
             room.turn_deadline is None or room.turn_deadline > now):
         return
 

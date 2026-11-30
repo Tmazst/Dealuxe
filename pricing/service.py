@@ -158,6 +158,12 @@ def _activate_purchase(purchase, transaction, gateway_transaction_id):
 
 
 def initiate_plan_purchase(user, plan_code):
+    local_mock = (
+        current_app.config.get('IS_LOCAL_ENVIRONMENT')
+        and current_app.config.get('MOJAPOS_MOCK_MODE')
+    )
+    if not (current_app.config.get('REAL_MONEY_ENABLED') or local_mock):
+        raise ValueError('Paid plan purchases are paused')
     terms = plan_terms(plan_code)
     if not terms['enabled']:
         raise ValueError('This paid plan is currently unavailable')

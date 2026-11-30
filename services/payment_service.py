@@ -18,8 +18,7 @@ credentials and customer payloads must never appear in source code or logs.
 """
 import hmac
 import hashlib
-import json
-import uuid
+import re
 from datetime import datetime
 
 import requests
@@ -66,27 +65,14 @@ class MojaPOSService:
     # SIGNATURE HELPERS
     # -----------------------------
 
-    def _generate_signature(self, payload_dict):
-        """
-        Generate an HMAC-SHA256 signature for a payload dict.
-
-        The payload is canonicalised by dumping with sorted keys, which both
-        the SDK and the gateway must agree on for verification to work.
-        """
-        secret = self._config('MOJAPOS_WEBHOOK_SECRET') or self._config('MOJAPOS_SECRET_KEY', '')
-        sorted_payload = json.dumps(payload_dict, sort_keys=True, default=str)
-        return hmac.new(
-            secret.encode(),
-            sorted_payload.encode(),
-            hashlib.sha256
-        ).hexdigest()
-
-    def verify_callback_signature(self, payload_dict, provided_signature):
-        """Verify that a callback came from MojaPOS (constant-time compare)."""
-        if not provided_signature:
+    def verify_callback_signature(self, raw_body, provided_signature):
+        """Verify the platform signature over exactly the received body bytes."""
+        secret = self._config('MOJAPOS_WEBHOOK_SECRET') or ''
+        match = re.fullmatch(r'sha256=([0-9a-fA-F]{64})', provided_signature or '')
+        if not secret.strip() or match is None:
             return False
-        expected = self._generate_signature(payload_dict)
-        return hmac.compare_digest(expected, provided_signature)
+        expected = hmac.digest(secret.encode('utf-8'), raw_body, hashlib.sha256)
+        return hmac.compare_digest(expected, bytes.fromhex(match.group(1)))
 
     # -----------------------------
     # LOW-LEVEL HTTP
@@ -103,9 +89,6 @@ class MojaPOSService:
             # 'X-Merchant-ID': merchant_id,
             # 'User-Agent': 'Dealuxe/2.0',
         }
-
-        # if data:
-        #     headers['X-Signature'] = self._generate_signature(data)
 
         print(f"[PAYMENT] MojaPOS request method={method} endpoint={endpoint}")
 
@@ -190,46 +173,8 @@ class MojaPOSService:
 
     def initiate_prize_withdrawal(self, withdrawal_request_id, user_id,
                                   amount, mobile_number, tournament_id):
-        """
-        Initiate a payout of a prize to a mobile-money number.
-
-        Returns a dict with ``success`` plus external transaction ID or error.
-        """
-        external_txn_id = f"payout_{withdrawal_request_id}_{uuid.uuid4().hex[:8]}"
-
-        if self._mock_mode:
-            return {
-                'success': True,
-                'external_transaction_id': f"mock_payout_{withdrawal_request_id}",
-                'error': None,
-                'mock': True,
-            }
-
-        payload = {
-            "provider": "MTN_MOMO", 
-            'amount': float(amount),
-            'currency': 'SZL',
-            "phoneNumber": mobile_number,
-            'metadata': {
-                "externalId": external_txn_id,
-                "payerMessage": f"Tournament Entry Fee Payment for Tournament {tournament_id}",
-                "payeeNote": "Dealuxe Payment" 
-            },
-        }
-
-        response = self._make_request(PAYMENT_INITIATE_ENDPOINT, data=payload)
-        if response and response.get('transactionId'):
-            return {
-                'success': True,
-                'external_transaction_id': response.get('transactionId'),
-                'provider_reference': response.get('providerReference'),
-                'error': None,
-                'status': response.get('status'),
-            }
-        return {
-            'success': False,
-            'error': (response or {}).get('message', 'Payout initiation failed'),
-        }
+        """Hold cash-outs until there is a verified disbursement integration."""
+        return {'success': False, 'error': 'Cash withdrawals are paused'}
 
     # -----------------------------
     # WALLET TOPUP

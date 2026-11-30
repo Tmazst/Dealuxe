@@ -491,6 +491,31 @@
         </table>
     </div>
 
+    <div class="panel" id="paymentsPanel">
+        <h2>MojaPOS Payments</h2>
+        <div class="controls">
+            <label>Show
+                <select id="paymentStatusFilter">
+                    <option value="stale">Awaiting confirmation for over 1 hour</option>
+                    <option value="">All payments</option>
+                    <option value="pending">Pending</option>
+                    <option value="failed">Failed</option>
+                    <option value="completed">Completed</option>
+                </select>
+            </label>
+            <button type="button" id="loadPayments">Load payments</button>
+            <button type="button" id="olderPayments" disabled>Older</button>
+        </div>
+        <p class="status" id="paymentActivityStatus" role="status"></p>
+        <table aria-label="MojaPOS payment activity">
+            <thead><tr>
+                <th>Created</th><th>Player wallet ID</th><th>Type</th><th>Amount</th>
+                <th>Status</th><th>Support reference</th><th>MojaPOS reference</th>
+            </tr></thead>
+            <tbody id="paymentRows"></tbody>
+        </table>
+    </div>
+
     <div class="panel" id="transactionsPanel" style="display:none;">
         <div class="controls">
             <h2 style="margin-right:auto;">Transactions</h2>
@@ -2029,6 +2054,49 @@
         fetchHybridReports();
         fetchHybridMatchAudits();
         fetchHybridPilotMetrics();
+        let olderPaymentCursor = null;
+        async function fetchPayments(cursor) {
+            const status = document.getElementById('paymentActivityStatus');
+            const rows = document.getElementById('paymentRows');
+            const older = document.getElementById('olderPayments');
+            const load = document.getElementById('loadPayments');
+            const filter = document.getElementById('paymentStatusFilter');
+            const query = new URLSearchParams({limit: '25'});
+            if (filter.value) query.set('status', filter.value);
+            if (cursor) query.set('before_id', cursor);
+            older.disabled = load.disabled = filter.disabled = true;
+            status.textContent = 'Loading payments…';
+            rows.replaceChildren();
+            olderPaymentCursor = null;
+            try {
+                const response = await fetch('/api/admin/payments?' + query);
+                if (!response.ok) throw new Error('Could not load payments');
+                const data = await response.json();
+                for (const payment of data.payments) {
+                    const row = rows.insertRow();
+                    for (const value of [
+                        payment.created_at, payment.player_id, payment.transaction_type,
+                        Number(payment.amount).toFixed(2) + ' ' + (payment.currency || ''),
+                        [payment.status, payment.payment_environment, payment.reconciliation_code]
+                            .filter(Boolean).join(' / '),
+                        payment.external_ref_id, payment.gateway_transaction_id,
+                    ]) {
+                        row.insertCell().textContent = value ?? '—';
+                    }
+                }
+                olderPaymentCursor = data.next_before_id;
+                status.textContent = (data.payments.length ? 'Showing ' + data.payments.length + ' payments.' : 'No matching payments.')
+                    + (data.real_money_enabled ? '' : ' Cash is paused.');
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                older.disabled = !olderPaymentCursor;
+                load.disabled = filter.disabled = false;
+            }
+        }
+        document.getElementById('loadPayments').addEventListener('click', () => fetchPayments());
+        document.getElementById('olderPayments').addEventListener('click', () => fetchPayments(olderPaymentCursor));
+        document.getElementById('paymentStatusFilter').addEventListener('change', () => fetchPayments());
         fetchAuditLogs();
         bindLogControls();
         fetchBackendLogs();

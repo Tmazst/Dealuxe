@@ -4,11 +4,18 @@ instance/*.sqlite3
 *.md
 !project_upgrade_document/V3_0907_INCIDENT_RESPONSE_RUNBOOK.md
 !project_upgrade_document/V3_0908_OPERATIONS_RUNBOOK.md
+/REAL_MONEY_GO_LIVE_CHECKLIST.md
 .env
 .venv
-tests/__pycache__/*
+# Local tests and test-runner files
+tests/
 test_*
-!tests/test_pwa.py
+*_test.py
+*.test.*
+*.spec.*
+conftest.py
+pytest.ini
+.pytest_cache/
 *.zip
 *.pyc
 controllers/__pycache__/*cpython-311.cyc
@@ -171,30 +178,9 @@ migrations/011_public_profile_image.sql
 uMshova Dealuxe.rar
 project_upgrade_document/Version 03/uMshova_Dealuxe_ENV_Modes_and_Switches_Guide.pdf
 project_upgrade_document/Version 03/build_env_switches_guide.py
-tests/test_cup_seat_management.py
-
-!test_promotional_tournaments.py
-test_promotional_tournaments.py
 .env.example
-!test_spectator_games.py
-!test_tournament_start_broadcast.py
-!test_persistent_auth.py
-test_tournament_auto_start.py
-test_tournament_auto_start.py
-test_tournament_schedule.py
-test_user_account.py
-test_user_account.py
-test_hybrid_chat.py
-test_user_account.py
-tests/test_pwa.py
-test_hybrid_chat.py
 .env.example
-test_spectator_games.py
-test_admin_expansion.py
-test_admin_expansion.py
-test_admin_expansion.py
 uMshova Cup 002 Poster - Branded.pdf
 uMshova Cup 002 Poster - Branded.png
 uMshova Cup 002 Poster.pdf
 uMshova Cup 002 Poster.png
-test_spectator_games.py

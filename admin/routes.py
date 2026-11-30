@@ -18,6 +18,7 @@ from admin.service import (
     list_audit_logs,
     list_disputes,
     pending_reversal_count,
+    payment_activity,
     list_tournaments,
     list_users,
     lock_tournament,
@@ -86,6 +87,19 @@ def login_required_only(f):
 @admin_required
 def admin_dashboard():
     return jsonify(dashboard_summary())
+
+
+@admin_bp.route('/payments', methods=['GET'])
+@admin_required
+def get_payment_activity():
+    status = request.args.get('status')
+    if status not in (None, 'initiated', 'pending', 'processing', 'completed', 'failed', 'stale'):
+        return jsonify({'error': 'Invalid payment status'}), 400
+    limit = request.args.get('limit', 100, type=int)
+    before_id = request.args.get('before_id', type=int)
+    response = jsonify(payment_activity(status, max(1, min(limit, 200)), before_id))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 @admin_bp.route('/admin', methods=['GET'])
 @admin_required
