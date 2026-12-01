@@ -25,9 +25,9 @@
         .nav-links a { color: var(--muted); text-decoration: none; font-size: .9rem; font-weight: 700; transition: color .2s; display: inline-flex; align-items: center; gap: 6px; }
         .nav-links a:hover { color: white; }
         .nav-play { color: #100d24 !important; background: var(--gold); padding: 10px 15px; border-radius: 9px; }
-        .pwa-dialog { position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: #1a0836; }
-        .pwa-dialog::backdrop { background: rgba(0, 0, 0, .65); }
-        .pwa-dialog-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+        .pwa-dialog, #walletTopupDialog { position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: #1a0836; }
+        .pwa-dialog::backdrop, #walletTopupDialog::backdrop { background: rgba(0, 0, 0, .65); }
+        .pwa-dialog-actions, .wallet-topup-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
         .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(330px, .85fr); gap: 42px; align-items: center; padding: clamp(46px, 8vw, 96px) 0 62px; }
         .eyebrow { color: var(--success); letter-spacing: .13em; text-transform: uppercase; font-weight: 800; font-size: .73rem; display: inline-flex; align-items: center; gap: 8px; }
         .eyebrow i { font-size: .55rem; }
@@ -292,7 +292,7 @@
                 <div class="modal-head">
                     <div>
                         <h3 id="createModalTitle" tabindex="-1"><i class="fa-solid fa-trophy" style="color:var(--gold); margin-right:8px;"></i>Create a tournament</h3>
-                        <p>{% if config.PILOT_MODE %}Choose a bracket size and use E10 promotional credit to reserve your seat.{% else %}Choose a bracket size and entry fee to reserve your seat.{% endif %}</p>
+                        <p>{% if config.PILOT_MODE %}Choose a bracket size and use E10 promotional credit to reserve your seat.{% else %}Choose a bracket size and entry fee. Cash entries are paid from your real wallet.{% endif %}</p>
                     </div>
                     <button class="modal-close" type="button" id="createModalClose" aria-label="Close">&times;</button>
                 </div>
@@ -387,6 +387,14 @@
                 </div>
             </div>
         </div>
+        <dialog id="walletTopupDialog" aria-labelledby="walletTopupTitle" aria-describedby="walletTopupMessage">
+            <h2 id="walletTopupTitle">Top up your uMshova wallet</h2>
+            <p id="walletTopupMessage"></p>
+            <form method="dialog" class="wallet-topup-actions">
+                <button class="button button-secondary" type="submit" autofocus>Cancel</button>
+                <a class="button button-primary" href="/account#wallet-topup">Top up wallet</a>
+            </form>
+        </dialog>
         <button class="referral-share-button" id="referralShareButton" type="button" aria-label="Invite players" title="Invite players">
             <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
         </button>
@@ -637,6 +645,16 @@
             }).join('');
         }
 
+        function showTournamentEntryError(result, fallback) {
+            const message = result.error || fallback;
+            if (result.code === 'insufficient_real_wallet') {
+                document.getElementById('walletTopupMessage').textContent = message;
+                document.getElementById('walletTopupDialog').showModal();
+                return;
+            }
+            alert(message);
+        }
+
         async function joinTournament(tournamentId) {
             const tournament = tournamentsData.find(item => Number(item.id) === tournamentId);
             const response = await fetch(`/api/tournaments/${tournamentId}/join`, {
@@ -645,12 +663,7 @@
             });
             const result = await response.json();
             if (response.status === 401) { window.location.href = '/login?next=' + encodeURIComponent('/tournaments'); return; }
-            if (!response.ok) { alert(result.error || 'Unable to join tournament'); return; }
-            if (result.payment && result.payment.payment_url) { window.location.href = result.payment.payment_url; return; }
-            if (response.status === 202) {
-                alert('Cash payment requested. Approve the MTN MoMo prompt on your phone. Your seat is confirmed after payment clears.');
-                return;
-            }
+            if (!response.ok) { showTournamentEntryError(result, 'Unable to join tournament'); return; }
             window.location.href = `/tournaments/${tournamentId}`;
         }
         function viewTournament(tournamentId) { window.location.href = `/tournaments/${tournamentId}`; }
@@ -808,13 +821,7 @@
                 });
                 const result = await res.json();
                 if (res.status === 401) { window.location.href = '/login?next=' + encodeURIComponent('/tournaments'); return; }
-                if (!res.ok) { alert(result.error || 'Unable to create tournament'); return; }
-                if (result.payment && result.payment.payment_url) { window.location.href = result.payment.payment_url; return; }
-                {% if not config.PILOT_MODE %}
-                if (result.payment && result.payment.payment_required) {
-                    alert('Payment initiated \u2014 check your phone (MTN MoMo) to approve. You will be joined automatically once the payment is confirmed.');
-                }
-                {% endif %}
+                if (!res.ok) { showTournamentEntryError(result, 'Unable to create tournament'); return; }
                 const tournamentId = result.tournament && result.tournament.id;
                 window.location.href = tournamentId ? `/tournaments/${tournamentId}` : '/tournaments';
             } catch (err) {

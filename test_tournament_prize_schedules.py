@@ -15,11 +15,12 @@ from database import (
     Player, Tournament, TournamentBracket, TournamentMatch, TournamentParticipant,
     TournamentBroadcast, TournamentPrizePool, Transaction, TX_ENTRY_FEE, TX_PRIZE_AWARD,
     TX_PROMOTIONAL_CREDIT, TX_PROMOTIONAL_ENTRY, TX_PROMOTIONAL_ENTRY_REVERSAL, TX_REFUND,
-    User, db,
+    TX_WALLET_TOPUP, User, db,
 )
 from services.payment_reconciliation import PaymentConfirmation, reconcile_payment_callback
 from services.payment_service import payment_service
 from services.tournament_prize_service import build_prize_schedules, calculate_prizes
+from user.service import initiate_topup
 
 
 @pytest.mark.parametrize('fee,seats,expected', [
@@ -54,6 +55,7 @@ def paid_app(monkeypatch):
         SECRET_KEY='test-only', TESTING=True, SQLALCHEMY_DATABASE_URI='sqlite://',
         REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
         MOJAPOS_EXPECTED_ENVIRONMENT='LIVE', MOJAPOS_EXPECTED_CURRENCY='SZL',
+        WALLET_TOPUP_DAILY_LIMIT=50, WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT=25,
         OPENWA_TOURNAMENT_BROADCASTS_ENABLED=True, OPENWA_BROADCAST_GROUP_ID='test-group',
         PUBLIC_APP_URL='https://example.test', SOCKET_TRANSPORTS=['polling'],
     )
@@ -214,7 +216,7 @@ def test_credit_tournament_uses_pilot_ledger_with_live_cash_enabled(paid_app, mo
     def unexpected_gateway(*args, **kwargs):
         pytest.fail('A credit-only entry reached the payment gateway')
 
-    monkeypatch.setattr(payment_service, 'initiate_tournament_entry_payment', unexpected_gateway)
+    monkeypatch.setattr(payment_service, '_make_request', unexpected_gateway)
     for player in Player.query.all():
         player.real_balance = 0 if player.user_id == 2 else 50
         player.grant_promotional_credits(30, commit=False)
@@ -266,44 +268,61 @@ def test_credit_tournament_uses_pilot_ledger_with_live_cash_enabled(paid_app, mo
     assert '20 credits' in message and 'E20' not in message
 
 
-def test_credit_balance_cannot_join_cash_bracket_until_momo_clears(paid_app, monkeypatch):
+def test_cash_create_and_join_require_a_funded_real_wallet(paid_app, monkeypatch):
     client = paid_app.test_client()
+    host = Player.query.filter_by(user_id=1).one()
+    host.real_balance = 0
+    host.grant_promotional_credits(31)
+    gateway_calls = []
+
+    def request_momo(endpoint, **kwargs):
+        gateway_calls.append((endpoint, kwargs['data']))
+        return {'status': 'PENDING', 'transactionId': 'wallet-topup-only'}
+
+    monkeypatch.setattr(payment_service, '_make_request', request_momo)
+    blocked = create(client, 5)
+    assert blocked.status_code == 402 and blocked.json['code'] == 'insufficient_real_wallet'
+    assert Tournament.query.count() == TournamentParticipant.query.count() == Transaction.query.count() == 0
+    assert not gateway_calls
+    assert (host.real_balance, host.promotional_credit_balance) == (0, 31)
+
+    host.real_balance = 5
+    db.session.commit()
     tournament_id = create(client, 5).json['tournament']['id']
+    assert (host.real_balance, host.promotional_credit_balance) == (0, 31)
     player = Player.query.filter_by(user_id=2).one()
     player.real_balance = 0
-    player.grant_promotional_credits(30)
-    calls = []
-
-    def request_momo(**kwargs):
-        calls.append(kwargs)
-        kwargs['txn'].status = 'pending'
-        return {'success': True, 'external_transaction_id': 'momo-only-join'}
-
-    monkeypatch.setattr(payment_service, 'initiate_tournament_entry_payment', request_momo)
+    player.grant_promotional_credits(31)
     login(client, 2)
     url = f'/api/tournaments/{tournament_id}/join'
     assert client.post(url, json={'entry_balance_type': 'promotional'}).status_code == 409
-    assert not calls
     response = client.post(url, json={'entry_balance_type': 'real'})
-    assert response.status_code == 202
-    assert response.json['entry_status'] == 'awaiting_cash_payment'
-    assert len(calls) == 1
-    assert client.post(url).status_code == 409
-    assert player.promotional_credit_balance == 30
-    participant = TournamentParticipant.query.filter_by(tournament_id=tournament_id, user_id=2).one()
+    assert response.status_code == 402 and response.json['code'] == 'insufficient_real_wallet'
+    assert not gateway_calls
+    assert (player.real_balance, player.promotional_credit_balance) == (0, 31)
     tournament = db.session.get(Tournament, tournament_id)
-    assert participant.status == 'pending' and tournament.current_player_count == 1
-    entry = Transaction.query.filter_by(player_id=player.id, tournament_id=tournament_id).one()
-    assert entry.balance_type == 'real'
+    assert tournament.current_player_count == 1 and tournament.prize_pool_amount == 5
+    assert TournamentParticipant.query.filter_by(tournament_id=tournament_id, user_id=2).first() is None
+    assert Transaction.query.filter_by(player_id=player.id, tournament_id=tournament_id).count() == 0
+
+    topup = initiate_topup(db.session.get(User, 2), 5)
+    assert topup['success'] and len(gateway_calls) == 1
+    assert gateway_calls[0][1]['metadata']['externalId'] == topup['reference']
+    assert Transaction.query.filter_by(external_ref_id=topup['reference']).one().transaction_type == TX_WALLET_TOPUP
+    assert client.post(url, json={'entry_balance_type': 'real'}).status_code == 402
 
     result = reconcile_payment_callback(PaymentConfirmation(
-        gateway_transaction_id='momo-only-join', external_ref_id=entry.external_ref_id,
+        gateway_transaction_id='wallet-topup-only', external_ref_id=topup['reference'],
         status='completed', amount=Decimal('5'), currency='SZL', environment='LIVE',
     ))
     assert result.outcome == 'accepted'
-    assert participant.status == 'registered' and participant.payment_method == 'mojapos'
+    assert tournament.current_player_count == 1 and player.real_balance == 5
+    assert client.post(url, json={'entry_balance_type': 'real'}).status_code == 200
+    assert len(gateway_calls) == 1
+    participant = TournamentParticipant.query.filter_by(tournament_id=tournament_id, user_id=2).one()
+    assert participant.status == 'registered' and participant.payment_method == 'wallet'
     assert tournament.current_player_count == 2
-    assert player.real_balance == 0 and player.promotional_credit_balance == 30
+    assert player.real_balance == 0 and player.promotional_credit_balance == 31
 
 
 @pytest.mark.parametrize('stored_type,method,ledger', [
@@ -347,28 +366,41 @@ def test_conflicting_cash_bracket_is_held_for_review(paid_app, stored_type, meth
     assert Transaction.query.filter_by(transaction_type=TX_PRIZE_AWARD).count() == 0
 
 
-def test_momo_creation_announced_after_payment_only_once(paid_app, monkeypatch):
-    player = Player.query.filter_by(user_id=1).one()
-    player.real_balance = 0
-    db.session.commit()
-    monkeypatch.setattr(payment_service, 'initiate_tournament_entry_payment', lambda **_kwargs: {
-        'success': True, 'external_transaction_id': 'momo-host-entry',
-    })
+def test_legacy_momo_entry_returns_to_wallet_before_a_separate_join(paid_app):
     client = paid_app.test_client()
-    response = create(client, 5)
-    assert response.status_code == 202, response.json
-    tournament_id = response.json['tournament']['id']
-    assert TournamentBroadcast.query.filter_by(tournament_id=tournament_id).count() == 0
-    entry = Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_ENTRY_FEE).one()
+    tournament_id = create(client, 5).json['tournament']['id']
+    player = Player.query.filter_by(user_id=2).one()
+    player.real_balance = 0
+    participant = TournamentParticipant(tournament_id=tournament_id, user_id=2, status='pending',
+                                        payment_status='pending', payment_method='wallet')
+    entry = Transaction(player_id=player.id, tournament_id=tournament_id, amount=5, balance_type='real',
+                        transaction_type=TX_ENTRY_FEE, status='pending', currency='SZL',
+                        payment_environment='LIVE', external_ref_id='legacy-momo-entry',
+                        gateway_transaction_id='legacy-momo-gateway')
+    db.session.add_all([participant, entry])
+    db.session.commit()
+    login(client, 2)
+    url = f'/api/tournaments/{tournament_id}/join'
+    assert client.post(url).status_code == 409
     confirmation = PaymentConfirmation(
-        gateway_transaction_id='momo-host-entry', external_ref_id=entry.external_ref_id,
+        gateway_transaction_id='legacy-momo-gateway', external_ref_id=entry.external_ref_id,
         status='completed', amount=Decimal('5'), currency='SZL', environment='LIVE',
     )
-    assert reconcile_payment_callback(confirmation).outcome == 'accepted'
+    assert reconcile_payment_callback(confirmation).reason == 'settled_refunded_to_wallet'
     assert reconcile_payment_callback(confirmation).outcome == 'duplicate'
-    announcement = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='created').one().message_body
-    assert 'Entry: E5.00 per player' in announcement
-    assert '4th place: E0.60' in announcement
+    tournament = db.session.get(Tournament, tournament_id)
+    assert tournament.current_player_count == 1 and tournament.prize_pool_amount == 5
+    assert participant.status == 'withdrawn' and participant.payment_status == 'refunded'
+    assert player.real_balance == 5
+    assert Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_REFUND).count() == 1
+    assert client.post(url).status_code == 200
+    assert participant.status == 'registered' and participant.payment_method == 'wallet'
+    assert player.real_balance == 0 and tournament.current_player_count == 2
+    assert controller._withdraw_participant(tournament, participant)[0]
+    controller.approve_withdrawal_refund(participant)
+    db.session.commit()
+    assert player.real_balance == 5
+    assert Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_REFUND).count() == 2
 
 
 def test_credit_tournament_refund_and_cash_callback_guard(paid_app):

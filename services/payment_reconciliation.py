@@ -14,15 +14,13 @@ from database import (
     Tournament,
     TournamentParticipant,
     Transaction,
-    User,
     TX_ENTRY_FEE,
     TX_PLAN_PURCHASE,
     TX_WALLET_TOPUP,
     db,
 )
 from security import audit_security_event
-from services.promotional_credit_service import tournament_entry_balance_type, tournament_has_funding_conflict
-from services.tournament_broadcast_service import queue_tournament_created
+from services.promotional_credit_service import tournament_entry_balance_type
 
 
 _MONEY_QUANTUM = Decimal('0.01')
@@ -246,6 +244,7 @@ def _validate_server_contract(callback, transaction):
 
 
 def _apply_entry_fee(transaction, callback):
+    """Resolve an older MoMo entry into the wallet without registering a seat."""
     player = db.session.get(Player, transaction.player_id)
     tournament = Tournament.query.filter_by(id=transaction.tournament_id).populate_existing().with_for_update().first()
     if player is None or tournament is None:
@@ -255,71 +254,30 @@ def _apply_entry_fee(transaction, callback):
     if _decimal_amount(tournament.entry_fee) != callback.amount:
         _reject('entry_fee_mismatch', transaction)
 
-    if callback.status == 'failed':
-        changed = TournamentParticipant.query.filter_by(
-            tournament_id=tournament.id,
-            user_id=player.user_id,
-            payment_status='pending',
-        ).update({'payment_status': 'failed'}, synchronize_session=False)
-        if changed != 1:
-            _reject('participant_state_mismatch', transaction)
-        return tournament.id, player.user_id
-
-    now = datetime.utcnow()
-    if tournament_has_funding_conflict(tournament) or (tournament.prize_schedule and (
-        tournament.status != 'open' or tournament.current_player_count >= tournament.max_players
-        or (tournament.schedule and tournament.schedule.scheduled_start_at
-            and tournament.schedule.scheduled_start_at <= now)
-    )):
-        participant = TournamentParticipant.query.filter_by(
-            tournament_id=tournament.id, user_id=player.user_id, status='pending', payment_status='pending',
-        ).first()
-        if participant is None:
-            _reject('participant_state_mismatch', transaction)
-        from controllers.tournament_controller import approve_withdrawal_refund
-
-        participant.payment_completed_at = now
-        participant.transaction_id = callback.gateway_transaction_id
-        participant.external_payment_id = callback.external_ref_id
-        participant.paid_amount = float(callback.amount)
-        participant.payment_method = 'mojapos'
-        participant.status = 'withdrawn'
-        participant.withdrew_at = now
-        approve_withdrawal_refund(participant)
-        transaction.reconciliation_code = 'settled_refunded_to_wallet'
-        return tournament.id, player.user_id
-    changed = TournamentParticipant.query.filter_by(
+    participant = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id,
         user_id=player.user_id,
-        status='pending',
         payment_status='pending',
-    ).update({
-        'status': 'registered',
-        'payment_status': 'completed',
-        'payment_completed_at': now,
-        'transaction_id': callback.gateway_transaction_id,
-        'external_payment_id': callback.external_ref_id,
-        'paid_amount': float(callback.amount),
-        'payment_method': 'mojapos',
-    }, synchronize_session=False)
-    if changed != 1:
+    ).filter(TournamentParticipant.status.in_(('pending', 'eliminated'))).populate_existing().with_for_update().first()
+    if participant is None:
         _reject('participant_state_mismatch', transaction)
 
-    changed = Tournament.query.filter(
-        Tournament.id == tournament.id,
-        Tournament.status == 'open',
-        Tournament.current_player_count < Tournament.max_players,
-    ).update({
-        Tournament.current_player_count: Tournament.current_player_count + 1,
-        Tournament.prize_pool_amount: (
-            Tournament.prize_pool_amount + float(callback.amount)
-        ),
-    }, synchronize_session=False)
-    if changed != 1:
-        _reject('tournament_not_payable', transaction)
-    if player.user_id == tournament.creator_id and not tournament.is_promotional:
-        creator = db.session.get(User, tournament.creator_id)
-        queue_tournament_created(tournament, creator.username if creator else 'uMshova')
+    now = datetime.utcnow()
+    participant.transaction_id = callback.gateway_transaction_id
+    participant.external_payment_id = callback.external_ref_id
+    participant.payment_method = 'mojapos'
+    participant.status = 'withdrawn'
+    participant.withdrew_at = now
+    if callback.status == 'failed':
+        participant.payment_status = 'failed'
+        return tournament.id, player.user_id
+
+    from controllers.tournament_controller import approve_withdrawal_refund
+
+    participant.payment_completed_at = now
+    participant.paid_amount = float(callback.amount)
+    approve_withdrawal_refund(participant, refund_reference=f'legacy-momo-entry-refund:{transaction.id}')
+    transaction.reconciliation_code = 'settled_refunded_to_wallet'
     return tournament.id, player.user_id
 
 

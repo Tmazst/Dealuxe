@@ -185,3 +185,7 @@ uMshova Cup 002 Poster - Branded.pdf
 uMshova Cup 002 Poster - Branded.png
 uMshova Cup 002 Poster.pdf
 uMshova Cup 002 Poster.png
+test_payment_external_ref.py
+test_payment_external_ref.py
+test_user_account.py
+tests/security/test_payment_reconciliation.py

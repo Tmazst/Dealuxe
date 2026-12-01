@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import random
-import uuid
 
 from flask import Blueprint, abort, request, jsonify, session, current_app, send_from_directory
 from flask_socketio import emit, join_room, leave_room
@@ -17,7 +16,6 @@ from database import (
     TournamentSchedule,
     CupQualification,
     MatchRoll,
-    Transaction,
     AdminAuditLog,
     Dispute,
     User,
@@ -40,7 +38,6 @@ from services.promotional_credit_service import (
 )
 from services.cup_qualification_service import award_cup_qualification
 from services.cup_event_service import serialize_cup_event_details
-from services.contact_validator import ContactValidationError, ContactValidator
 from services.tournament_broadcast_service import (
     queue_tournament_created, queue_tournament_started, queue_tournament_results,
 )
@@ -403,7 +400,7 @@ def _cash_prizes_enabled(tournament):
 def _local_debit_entry(player, amount, tournament_id):
     """Record a wallet debit as part of the caller's registration transaction."""
     balance_before = player.real_balance
-    player.real_balance -= amount
+    player.real_balance = round(balance_before - amount, 2)
     player.total_wagered += amount
     player.deduct_spending(amount)
     log_transaction(
@@ -418,24 +415,13 @@ def _local_debit_entry(player, amount, tournament_id):
         commit=False,
         status='completed',
     )
-    return True, None
 
 
 def _charge_tournament_entry(user_id, tournament, entry_balance_type):
-    """Charge a user for tournament entry.
-
-    Promotional tournaments use credits. Cash entry uses a funded wallet
-    or opens a MojaPOS intent for later reconciliation.
-
-    Returns a tuple ``(ok, payload)`` where ``payload`` is either an error
-    message (when ``ok`` is False) or a result dict (when ``ok`` is True). The
-    result dict includes ``payment_required`` (bool) and, when a real gateway
-    call is made, ``payment_url`` / ``transaction_id`` for the client to
-    complete the payment.
-    """
-    player = Player.query.filter_by(user_id=user_id).with_for_update().first()
+    """Debit the tournament's own wallet type in the registration transaction."""
+    player = Player.query.filter_by(user_id=user_id).populate_existing().with_for_update().first()
     if player is None:
-        return False, 'Player wallet not found'
+        return False, {'error': 'Player wallet not found'}
 
     amount = tournament.entry_fee
     tournament_id = tournament.id
@@ -443,9 +429,8 @@ def _charge_tournament_entry(user_id, tournament, entry_balance_type):
         try:
             result = debit_tournament_entry(player, amount, tournament_id)
         except ValueError as exc:
-            return False, str(exc)
+            return False, {'error': str(exc)}
         return True, {
-            'payment_required': False,
             'payment_method': 'promotional_credit',
             'promotional_credit_balance': result['balance'],
             'debited': result['debited'],
@@ -453,90 +438,19 @@ def _charge_tournament_entry(user_id, tournament, entry_balance_type):
 
     if (entry_balance_type != 'real' or not current_app.config.get('REAL_MONEY_ENABLED')
             or current_app.config.get('MOJAPOS_MOCK_MODE') or _is_pilot_economy_enabled()):
-        return False, 'Paid tournament entries are paused'
+        return False, {'error': 'Paid tournament entries are paused'}
 
+    balance = player.real_balance or 0.0
+    if balance < amount:
+        return False, {
+            'code': 'insufficient_real_wallet',
+            'error': f'This entry costs E{amount:.2f} and your real wallet has E{balance:.2f}. Top up your real wallet before entering.',
+        }
     if not player.can_spend(amount):
-        return False, 'Daily spending limit reached (E50/day)'
+        return False, {'error': 'Daily spending limit reached (E50/day)'}
 
-    # ---- Real MojaPOS path ----
-    # WALLET-FIRST: if the wallet already covers the entry fee, debit it
-    # directly and never touch the gateway. The gateway is only approached as a
-    # fallback when the wallet cannot cover the fee.
-    if player.real_balance >= amount:
-        print(f"[PAYMENT] Entry fee: user {user_id} wallet E{player.real_balance:.2f} covers E{amount:.2f} "
-              f"- debiting wallet, NO gateway call")
-        ok, err = _local_debit_entry(player, amount, tournament_id)
-        return ok, {'payment_required': False, 'error': err}
-
-    # Wallet insufficient -> approach the gateway to pay the entry fee. The
-    # wallet is only debited (and the participant registered) after the gateway
-    # confirms via callback.
-    from services.payment_service import payment_service
-    try:
-        phone_number = ContactValidator.normalize_eswatini_mtn_momo_phone(_get_user_phone(user_id))
-    except ContactValidationError as exc:
-        return False, str(exc)
-
-    # Reserve the funds (hold) as a pending transaction; full debit happens on
-    # callback confirmation.
-    transaction = Transaction(
-        player_id=player.id,
-        transaction_type=TX_ENTRY_FEE,
-        amount=amount,
-        balance_type='real',
-        balance_before=player.real_balance,
-        balance_after=player.real_balance,
-        tournament_id=tournament_id,
-        external_ref_id=uuid.uuid4().hex,
-        currency=str(
-            current_app.config.get('MOJAPOS_EXPECTED_CURRENCY') or 'SZL'
-        ).upper(),
-        payment_environment=str(
-            current_app.config.get('MOJAPOS_EXPECTED_ENVIRONMENT') or 'SANDBOX'
-        ).upper(),
-        description=f'Tournament entry #{tournament_id} (pending)',
-    )
-    db.session.add(transaction)
-    db.session.flush()
-
-    # Pass the strong external reference (Transaction.external_ref_id) -- NOT
-    # the small internal integer id -- as the gateway reference. The callback
-    # maps back to this row via metadata.external_ref_id, which is exactly the
-    # reference the gateway echoes.
-    result = payment_service.initiate_tournament_entry_payment(
-        external_ref_id=transaction.external_ref_id,
-        user_id=user_id,
-        amount=amount,
-        phone_number=phone_number,
-        tournament_code=tournament.tournament_code,
-        txn=transaction
-    )
-
-    if not result.get('success'):
-        transaction.status = 'failed'
-        db.session.commit()
-        return False, result.get('error', 'Payment initiation failed')
-
-    transaction.gateway_transaction_id = result.get('external_transaction_id')
-    transaction.description = transaction.gateway_transaction_id or transaction.description
-    db.session.commit()
-
-    return True, {
-        'payment_required': True,
-        'payment_url': result.get('payment_url'),
-        'transaction_id': transaction.id,
-        'external_transaction_id': result.get('external_transaction_id'),
-        'amount': amount,
-    }
-
-
-def _get_user_phone(user_id):
-    """Return a user's phone/mobile-money number if set, else an empty string."""
-    user = User.query.get(user_id)
-    if user and (user.mobile_money_number or user.phone):
-        return user.mobile_money_number or user.phone
-    player = Player.query.filter_by(user_id=user_id).first()
-    return getattr(player, 'phone', '') or ''
+    _local_debit_entry(player, amount, tournament_id)
+    return True, {'payment_method': 'wallet'}
 
 
 def _ensure_prize_pool(tournament):
@@ -895,7 +809,7 @@ def _withdraw_participant(tournament, participant, *, notify_player=False):
     return True, None
 
 
-def approve_withdrawal_refund(participant):
+def approve_withdrawal_refund(participant, *, refund_reference=None):
     """Return the approved entry fee to the player's Dealuxe wallet."""
     amount = participant.paid_amount
     if amount is None or amount <= 0:
@@ -926,7 +840,7 @@ def approve_withdrawal_refund(participant):
             tournament_id=tournament_id,
             commit=False,
             status='completed',
-            external_ref_id=f'tournament-refund:{participant.id}',
+            external_ref_id=refund_reference or f'tournament-refund:{participant.id}',
         )
 
     participant.payment_status = 'refunded'
@@ -1805,20 +1719,7 @@ def create_tournament():
     paid, charge_result = _charge_tournament_entry(user_id, tournament, entry_balance_type)
     if not paid:
         db.session.rollback()
-        error_msg = charge_result if isinstance(charge_result, str) else (charge_result or {}).get('error')
-        return jsonify({'error': error_msg}), 402
-
-    if charge_result.get('payment_required'):
-        if not prize_schedule:
-            participant.transaction_id = str(charge_result.get('transaction_id') or '')
-            tournament.current_player_count = 0
-            tournament.prize_pool_amount = 0.0
-        db.session.commit()
-        return jsonify({
-            'tournament': _serialize_tournament(tournament),
-            'payment': charge_result,
-            'message': 'Complete payment to create the tournament',
-        }), 202
+        return jsonify(charge_result), 402
 
     try:
         participant.payment_status = 'completed'
@@ -1866,9 +1767,16 @@ def join_tournament(tournament_id):
 
     already_registered = TournamentParticipant.query.filter_by(tournament_id=tournament.id, user_id=user_id).first()
     if already_registered:
-        if already_registered.status == 'pending' and already_registered.payment_status == 'pending':
-            return jsonify({'error': 'Your payment is awaiting confirmation. Your seat is not confirmed yet.'}), 409
-        return jsonify({'error': 'Already registered'}), 400
+        if already_registered.payment_status == 'pending':
+            return jsonify({'error': 'An earlier entry payment is still pending. Once it resolves, you can retry from your wallet.'}), 409
+        retryable = (
+            already_registered.status == 'pending' and already_registered.payment_status == 'failed'
+        ) or (
+            already_registered.status == 'withdrawn' and already_registered.payment_method == 'mojapos'
+            and already_registered.payment_status in ('failed', 'refunded')
+        )
+        if not retryable:
+            return jsonify({'error': 'Already registered'}), 400
 
     if tournament.current_player_count >= tournament.max_players:
         return jsonify({'error': 'Tournament is full'}), 400
@@ -1879,34 +1787,26 @@ def join_tournament(tournament_id):
     data = request.get_json(silent=True)
     if isinstance(data, dict) and 'entry_balance_type' in data and data['entry_balance_type'] != entry_balance_type:
         return jsonify({'error': 'The entry type does not match this tournament. Refresh the tournament list and try again.'}), 409
-    participant = add_tournament_participant(
-        tournament.id,
-        user_id,
-        payment_status='pending',
+    participant = already_registered or add_tournament_participant(
+        tournament.id, user_id, payment_status='pending',
         payment_method='promotional_credit' if entry_balance_type == 'promotional' else 'wallet',
     )
-    participant.status = 'pending'
     paid, charge_result = _charge_tournament_entry(user_id, tournament, entry_balance_type)
     if not paid:
         db.session.rollback()
-        return jsonify({'error': charge_result}), 402
-    if charge_result.get('payment_required'):
-        if not tournament.prize_schedule:
-            participant.transaction_id = str(charge_result.get('transaction_id') or '')
-        db.session.commit()
-        return jsonify({
-            'message': 'Complete payment to join the tournament',
-            'entry_status': 'awaiting_cash_payment',
-            'participant': {'id': participant.id, 'user_id': user_id},
-            'payment': charge_result,
-        }), 202
+        return jsonify(charge_result), 402
 
     try:
         participant.payment_status = 'completed'
         participant.status = 'registered'
         participant.payment_completed_at = datetime.utcnow()
         participant.paid_amount = tournament.entry_fee
-        participant.payment_method = charge_result.get('payment_method', participant.payment_method)
+        participant.payment_method = charge_result['payment_method']
+        if already_registered:
+            participant.transaction_id = None
+            participant.external_payment_id = None
+            participant.withdrew_at = None
+            participant.registered_at = participant.payment_completed_at
         tournament.current_player_count += 1
         tournament.prize_pool_amount += tournament.entry_fee
         _ensure_prize_pool(tournament)

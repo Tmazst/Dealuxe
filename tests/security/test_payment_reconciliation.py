@@ -262,7 +262,7 @@ class TestAtomicPaymentReconciliation:
         assert _post(success).status_code == 200
         assert db.session.get(Player, self.player_id).real_balance == 100.0
 
-    def test_entry_success_and_replay_add_exactly_one_seat_and_fee(self):
+    def test_legacy_entry_success_and_replay_credit_wallet_once_without_a_seat(self):
         tournament = Tournament(
             tournament_code='ATOMIC-ENTRY',
             tournament_name='Atomic Entry',
@@ -300,11 +300,13 @@ class TestAtomicPaymentReconciliation:
         assert _post(body).status_code == 200
         db.session.refresh(tournament)
         db.session.refresh(participant)
-        assert tournament.current_player_count == 1
-        assert tournament.prize_pool_amount == 10.0
-        assert participant.status == 'registered'
-        assert participant.payment_status == 'completed'
+        assert tournament.current_player_count == 0
+        assert tournament.prize_pool_amount == 0.0
+        assert participant.status == 'withdrawn'
+        assert participant.payment_status == 'refunded'
+        assert db.session.get(Player, self.player_id).real_balance == 110.0
         assert transaction.status == 'completed'
+        assert transaction.reconciliation_code == 'settled_refunded_to_wallet'
 
     def test_failed_entry_does_not_refund_money_that_was_never_debited(self):
         tournament = Tournament(

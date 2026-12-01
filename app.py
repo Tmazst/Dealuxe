@@ -521,7 +521,6 @@ def spectator_tournament_bracket_page(tournament_id):
 # -----------------------------
 
 from services.payment_service import payment_service
-from database import TX_ENTRY_FEE
 
 
 @app.route('/api/payment/callback', methods=['POST'])
@@ -578,25 +577,6 @@ def payment_callback():
         if result.outcome == 'retry':
             return jsonify({'error': 'Payment awaiting reconciliation'}), 503
 
-        # Notifications and bracket recovery are intentionally post-commit.
-        # A delivery issue cannot roll back or duplicate the financial result.
-        if (
-            result.outcome == 'accepted'
-            and result.reason == 'settled'
-            and result.transaction_type == TX_ENTRY_FEE
-            and result.tournament_id
-        ):
-            try:
-                from controllers.tournament_controller import (
-                    _emit_tournament_updated,
-                    _recover_full_waiting_tournament,
-                )
-                tournament = db.session.get(Tournament, result.tournament_id)
-                if tournament is not None and not _recover_full_waiting_tournament(tournament):
-                    _emit_tournament_updated(tournament)
-            except Exception as exc:
-                db.session.rollback()
-                print(f'[PAYMENT] Post-reconciliation notification error: {type(exc).__name__}')
         return jsonify({'status': 'received'}), 200
 
     except Exception as exc:

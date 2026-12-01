@@ -3,9 +3,8 @@ MojaPOS Payment Gateway Service
 
 Integrates the uMshova Deluxe platform with the MojaPOS payment gateway
 (mojapos.com). Provides:
-  - Tournament entry fee initiation
-  - Prize payout initiation
   - Wallet topup initiation
+  - Plan purchases
   - HMAC-SHA256 signature generation/verification
   - Callback verification (idempotent)
 
@@ -110,67 +109,6 @@ class MojaPOSService:
         except requests.exceptions.RequestException as exc:
             print(f"[PAYMENT] MojaPOS API error: {type(exc).__name__}")
             return None
-
-    # -----------------------------
-    # ENTRY FEE PAYMENT
-    # -----------------------------
-
-    def initiate_tournament_entry_payment(self, external_ref_id, user_id,
-                                          amount, phone_number, tournament_code, txn=None):
-        """
-        Initiate a payment for a tournament entry fee.
-
-        ``external_ref_id`` is the strong per-transaction reference generated
-        by the caller (``Transaction.external_ref_id``). It is sent as
-        ``metadata.externalId`` and echoed back in the callback so the server can
-        map the result back to the correct transaction. ``txn`` is the optional
-        pending Transaction row whose status is advanced when the gateway accepts
-        the payment.
-
-        Returns a dict with ``success`` plus the gateway transaction id
-        (``transactionId``) or an error message on failure.
-        """
-        if self._mock_mode:
-            return {
-                'success': True,
-                'external_transaction_id': f"mock_entry_{external_ref_id}",
-                'external_payment_id': external_ref_id,
-                'payment_url': None,
-                'amount': float(amount),
-                'mock': True,
-            }
-
-        payload = {
-            "provider": "MTN_MOMO", 
-            'amount': float(amount),
-            'currency': 'SZL',
-            "phoneNumber": phone_number,
-            'metadata': {
-                "externalId": external_ref_id,
-                "payerMessage": f"Tournament Entry Fee Payment for Tournament {tournament_code}",
-                "payeeNote": "Dealuxe Payment" 
-            },
-        }
-
-        response = self._make_request(PAYMENT_INITIATE_ENDPOINT, data=payload)
-        # A successful initiate returns HTTP 2xx with a `transactionId` and
-        # status "PENDING" (MTN MoMo USSD push -- there is NO hosted payment_url).
-        if response and response.get('transactionId'):
-            if txn is not None and txn.status != 'completed':
-                txn.status = 'pending'
-            return {
-                'success': True,
-                'external_transaction_id': response.get('transactionId'),
-                'provider_reference': response.get('providerReference'),
-                'external_payment_id': external_ref_id,
-                'payment_url': None,
-                'amount': float(amount),
-                'status': response.get('status'),
-            }
-        return {
-            'success': False,
-            'error': (response or {}).get('message', 'API call failed'),
-        }
 
     # -----------------------------
     # PRIZE WITHDRAWAL

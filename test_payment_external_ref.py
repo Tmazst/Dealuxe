@@ -2,7 +2,7 @@
 Tests for the strong external payment reference (Transaction.external_ref_id).
 
 Verifies:
-  - Tournament entry initiation generates + persists a strong UUID reference
+  - Wallet top-up initiation generates + persists a strong UUID reference
     and sends it to the gateway as `reference` / metadata.external_ref_id
     (never the small internal integer id).
   - The payment callback maps back to the transaction via external_ref_id.
@@ -13,6 +13,7 @@ import json
 import os
 import unittest
 import uuid
+from unittest.mock import patch
 
 os.environ['ENV'] = 'development'
 
@@ -34,7 +35,6 @@ from user.service import initiate_topup
 
 class TestPaymentExternalRef(unittest.TestCase):
     def setUp(self):
-        from unittest.mock import patch
         options = patch.dict(app.config, REAL_MONEY_ENABLED=True, PILOT_MODE=False)
         options.start()
         self.addCleanup(options.stop)
@@ -82,123 +82,37 @@ class TestPaymentExternalRef(unittest.TestCase):
     # Initiation
     # -------------------------
 
-    def test_charge_creates_strong_external_ref_and_sends_it_to_gateway(self):
-        captured = {}
-
-        def fake_make_request(endpoint, method='POST', data=None):
-            captured['endpoint'] = endpoint
-            captured['data'] = data
-            return {
-                'status': 'PENDING',
-                'transactionId': '52346890-e826-4093-b371-8503b0b50a19',
-                'providerReference': 'b0b88df5-1bdb-40c9-9e9d-89db811ba00a',
-            }
-
-        payment_service._make_request = fake_make_request
-
-        # Wallet-FIRST rule: the gateway is only reached when the wallet is short.
-        player = get_player_by_user_id(self.user.id)
-        player.real_balance = 5.0
-        db.session.commit()
-
-        tournament = self._make_tournament()
-        paid, charge_result = _charge_tournament_entry(
-            self.user.id, tournament.entry_fee, tournament.id, tournament.tournament_code
-        )
-
-        self.assertTrue(paid)
-        self.assertTrue(charge_result['payment_required'])
-        self.assertEqual(charge_result['external_transaction_id'], '52346890-e826-4093-b371-8503b0b50a19')
-        self.assertIsNone(charge_result['payment_url'])  # MTN MoMo USSD push - no hosted page
-
-        tx = Transaction.query.filter_by(
-            tournament_id=tournament.id, transaction_type=TX_ENTRY_FEE
-        ).first()
-        self.assertIsNotNone(tx)
-        self.assertIsNotNone(tx.external_ref_id)
-        self.assertGreater(len(tx.external_ref_id), 8)
-        # A strong reference must NOT be a guessable short integer.
-        self.assertFalse(tx.external_ref_id.isdigit())
-
-        payload = captured['data']
-        self.assertEqual(captured['endpoint'], '/payments/pay')
-        self.assertEqual(payload['metadata']['externalId'], tx.external_ref_id)
-        self.assertNotIn('reference', payload)
-        self.assertNotIn('transaction_id', payload['metadata'])
-
-        # The gateway's own txn id is stored for idempotency.
-        db.session.refresh(tx)
-        self.assertEqual(tx.description, '52346890-e826-4093-b371-8503b0b50a19')
-        self.assertEqual(
-            tx.gateway_transaction_id,
-            '52346890-e826-4093-b371-8503b0b50a19',
-        )
-        self.assertEqual(tx.payment_environment, 'LIVE')
-
     def test_charge_wallet_covers_fee_debits_locally_no_gateway(self):
-        """Wallet-first: enough balance means local debit, no gateway call."""
         player = get_player_by_user_id(self.user.id)
         player.real_balance = 50.0
         db.session.commit()
 
-        called = []
-
-        def fake_make_request(endpoint, method='POST', data=None):
-            called.append(endpoint)
-            return {'transactionId': 'x', 'status': 'PENDING'}
-
-        payment_service._make_request = fake_make_request
-
-        tournament = self._make_tournament()
-        paid, charge_result = _charge_tournament_entry(
-            self.user.id, tournament.entry_fee, tournament.id, tournament.tournament_code
-        )
+        with patch.object(payment_service, '_make_request') as gateway:
+            tournament = self._make_tournament()
+            paid, charge_result = _charge_tournament_entry(self.user.id, tournament, 'real')
 
         self.assertTrue(paid)
-        self.assertFalse(charge_result['payment_required'])
-        self.assertEqual(called, [], "gateway must NOT be called when the wallet covers the fee")
+        self.assertEqual(charge_result['payment_method'], 'wallet')
+        gateway.assert_not_called()
+        self.assertEqual(player.real_balance, 40.0)
+        tx = Transaction.query.filter_by(tournament_id=tournament.id, transaction_type=TX_ENTRY_FEE).one()
+        self.assertEqual((tx.balance_type, tx.status, tx.amount), ('real', 'completed', 10.0))
+        self.assertIsNone(tx.gateway_transaction_id)
 
-        db.session.refresh(player)
-        self.assertEqual(player.real_balance, 40.0)  # E10 debited locally
-
-    def test_charge_insufficient_balance_calls_gateway(self):
-        """Wallet-first: short balance -> approach the gateway, hold the fee."""
+    def test_charge_insufficient_balance_leaves_wallet_and_gateway_untouched(self):
         player = get_player_by_user_id(self.user.id)
         player.real_balance = 5.0
-        db.session.commit()
+        player.grant_promotional_credits(31)
 
-        called = []
+        with patch.object(payment_service, '_make_request') as gateway:
+            tournament = self._make_tournament()
+            paid, charge_result = _charge_tournament_entry(self.user.id, tournament, 'real')
 
-        def fake_make_request(endpoint, method='POST', data=None):
-            called.append(endpoint)
-            return {
-                'status': 'PENDING',
-                'transactionId': '52346890-e826-4093-b371-8503b0b50a19',
-                'providerReference': 'b0b88df5-1bdb-40c9-9e9d-89db811ba00a',
-            }
-
-        payment_service._make_request = fake_make_request
-
-        tournament = self._make_tournament()
-        paid, charge_result = _charge_tournament_entry(
-            self.user.id, tournament.entry_fee, tournament.id, tournament.tournament_code
-        )
-
-        self.assertTrue(paid)
-        self.assertTrue(charge_result['payment_required'])
-        self.assertEqual(called, ['/payments/pay'], "gateway must be called when the wallet is short")
-
-        # The wallet is NOT debited until the gateway callback confirms.
-        db.session.refresh(player)
-        self.assertEqual(player.real_balance, 5.0)
-
-        # A pending transaction was recorded with a strong external ref.
-        tx = Transaction.query.filter_by(
-            tournament_id=tournament.id, transaction_type=TX_ENTRY_FEE
-        ).first()
-        self.assertIsNotNone(tx)
-        self.assertIsNotNone(tx.external_ref_id)
-        self.assertEqual(tx.status, 'pending')
+        self.assertFalse(paid)
+        self.assertEqual(charge_result['code'], 'insufficient_real_wallet')
+        gateway.assert_not_called()
+        self.assertEqual((player.real_balance, player.promotional_credit_balance), (5.0, 31.0))
+        self.assertEqual(Transaction.query.filter_by(tournament_id=tournament.id, transaction_type=TX_ENTRY_FEE).count(), 0)
 
     # -------------------------
     # Callback mapping
@@ -237,7 +151,7 @@ class TestPaymentExternalRef(unittest.TestCase):
             },
         }
 
-    def test_entry_callback_maps_by_external_ref_id(self):
+    def test_legacy_entry_callback_maps_by_external_ref_id_and_refunds_to_wallet(self):
         tournament = self._make_tournament()
         participant = add_tournament_participant(
             tournament.id, self.user.id, payment_status='pending', payment_method='wallet'
@@ -269,14 +183,15 @@ class TestPaymentExternalRef(unittest.TestCase):
         self.assertEqual(r.get_json()['status'], 'received')
 
         db.session.refresh(participant)
-        self.assertEqual(participant.status, 'registered')
-        self.assertEqual(participant.payment_status, 'completed')
+        self.assertEqual(participant.status, 'withdrawn')
+        self.assertEqual(participant.payment_status, 'refunded')
         self.assertEqual(participant.external_payment_id, ref)
+        self.assertEqual(get_player_by_user_id(self.user.id).real_balance, 110.0)
 
         db.session.refresh(tx)
         self.assertEqual(tx.gateway_transaction_id, 'mojapos_txn_abc')
         self.assertEqual(tx.status, 'completed')
-        self.assertEqual(tx.reconciliation_code, 'settled')
+        self.assertEqual(tx.reconciliation_code, 'settled_refunded_to_wallet')
 
     def test_entry_callback_legacy_integer_id_fails_closed(self):
         """Unsigned legacy routing fields can no longer authorize a payment."""
