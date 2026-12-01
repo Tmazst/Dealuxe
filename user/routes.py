@@ -33,6 +33,7 @@ from user.service import (
     store_kyc_document,
     update_profile_fields,
     upload_dir,
+    wallet_topup_status as get_wallet_topup_status,
 )
 from hybrid.service import (
     get_profile_payload,
@@ -91,6 +92,7 @@ def account_page():
         id_form=IDPhotoForm(),
         profile_image_form=ProfileImageForm(),
         transactions=recent_transactions(user),
+        pending_topup=get_wallet_topup_status(user.id),
         hybrid_available=hybrid_available,
         hybrid_profile=get_profile_payload(user) if hybrid_available else None,
         hybrid_options=profile_options() if hybrid_available else None,
@@ -196,9 +198,22 @@ def wallet_topup():
     else:
         amount = request.form.get('amount')
     result = initiate_topup(user, amount)
-    if not result.get('success'):
-        return jsonify({'error': result.get('error', 'Topup failed')}), 400
-    return jsonify(result)
+    return jsonify(result), 200 if result.get('success') else 400
+
+
+@user_bp.get('/topup/status')
+@login_required
+def wallet_topup_status():
+    """Read an account's own top-up without contacting the payment gateway."""
+    reference = request.args.get('reference')
+    if reference is not None and not 1 <= len(reference) <= 64:
+        return jsonify({'error': 'Invalid top-up reference'}), 400
+    payment = get_wallet_topup_status(_current_user().id, reference)
+    response = jsonify({'payment': payment})
+    response.headers['Cache-Control'] = 'no-store'
+    if reference is not None and payment is None:
+        response.status_code = 404
+    return response
 
 
 @user_bp.route('/uploads/<path:filename>')

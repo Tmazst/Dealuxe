@@ -2,6 +2,8 @@ import unittest
 
 from flask import Flask, jsonify, session
 
+from config import build_runtime_security_config
+from Forms import LoginForm
 from security import (
     csrf_exempt_endpoint,
     establish_authenticated_session,
@@ -15,6 +17,30 @@ class _User:
 
 
 class SessionAndCsrfSecurityTests(unittest.TestCase):
+    def test_enforced_runtime_csrf_allows_flask_form_with_issued_token(self):
+        app = Flask(__name__)
+        app.config.update(build_runtime_security_config({
+            'APP_ENV': 'test',
+            'CSRF_SECURITY_MODE': 'enforce',
+            'SECURITY_AUDIT_MODE': 'off',
+        }))
+        init_security_scaffold(app)
+
+        @app.post('/login-form')
+        def login_form():
+            accepted = LoginForm().validate_on_submit()
+            return ('accepted', 200) if accepted else ('rejected', 400)
+
+        client = app.test_client()
+        token = client.get('/api/security/csrf-token').get_json()['csrf_token']
+        response = client.post('/login-form', data={
+            'username': 'test-user',
+            'password': 'test-only-password',
+            'csrf_token': token,
+        })
+
+        self.assertEqual(response.status_code, 200)
+
     def _app(self, csrf_mode='off', rotation_mode='off', cookie_mode='off'):
         app = Flask(__name__, static_folder=None)
         app.config.update({

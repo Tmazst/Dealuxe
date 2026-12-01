@@ -12,7 +12,8 @@ from unittest.mock import patch
 os.environ['ENV'] = 'development'
 
 from app import app
-from database import db, User, Player, get_player_by_user_id
+from database import db, User, Player, Transaction, TX_WALLET_TOPUP, get_player_by_user_id
+from services.contact_validator import ContactValidationError, ContactValidator
 
 
 class TestUserAccount(unittest.TestCase):
@@ -243,6 +244,69 @@ class TestUserAccount(unittest.TestCase):
     # -------------------------
     # Wallet topup (mock mode)
     # -------------------------
+
+    def test_wallet_topup_status_tracks_settlement_for_owner_only(self):
+        player = get_player_by_user_id(self.user.id)
+        ref = 'topup-status-test-reference'
+        payment = Transaction(
+            player_id=player.id, transaction_type=TX_WALLET_TOPUP,
+            external_ref_id=ref, status='processing', amount=1.0,
+            balance_type='real', payment_environment='LIVE',
+        )
+        db.session.add(payment)
+        db.session.commit()
+        url = f'/account/topup/status?reference={ref}'
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self._login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertIsNone(self.client.get('/account/topup/status').json['payment'])
+
+        self._login(self.user)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True):
+            self.assertIn(f'data-pending-reference="{ref}"', self.client.get('/account').text)
+        pending = self.client.get('/account/topup/status')
+        self.assertEqual(pending.headers['Cache-Control'], 'no-store')
+        self.assertEqual(pending.json['payment']['status'], 'pending')
+        self.assertEqual(pending.json['payment']['balance'], '50.00')
+
+        payment.status = 'completed'
+        player.real_balance = 51.0
+        db.session.commit()
+        completed = self.client.get(url).json['payment']
+        self.assertEqual((completed['status'], completed['balance']), ('completed', '51.00'))
+        self.assertIsNone(self.client.get('/account/topup/status').json['payment'])
+
+    def test_mtn_momo_number_normalizes_common_eswatini_formats(self):
+        normalize = ContactValidator.normalize_eswatini_mtn_momo_phone
+        for value in ('76123456', '076123456', '26876123456', '00268 76-123-456', '+268 (76) 123 456'):
+            with self.subTest(value=value):
+                self.assertEqual(normalize(value), '+26876123456')
+        self.assertEqual(normalize('78 123 456'), '+26878123456')
+        for value in ('+27761234567', '+2687612345', '761234567', '7612abc6', '79123456'):
+            with self.subTest(value=value), self.assertRaises(ContactValidationError):
+                normalize(value)
+
+    def test_wallet_topup_rejects_bad_saved_number_then_sends_normalized_number(self):
+        self.user.mobile_money_number = '+27761234567'
+        db.session.commit()
+        self._login(self.user)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
+                        MOJAPOS_EXPECTED_ENVIRONMENT='LIVE'), patch(
+                            'services.payment_service.payment_service._make_request',
+                            return_value={'transactionId': 'gateway-topup-test', 'status': 'PENDING'},
+                        ) as gateway:
+            response = self.client.post('/account/topup', json={'amount': 1})
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('Eswatini MTN MoMo number', response.json['error'])
+            gateway.assert_not_called()
+            self.assertEqual(Transaction.query.filter_by(transaction_type=TX_WALLET_TOPUP).count(), 0)
+
+            self.user.mobile_money_number = '00268 (78) 123-456'
+            db.session.commit()
+            response = self.client.post('/account/topup', json={'amount': 1})
+            self.assertEqual(response.status_code, 200, response.json)
+            gateway.assert_called_once()
+            self.assertEqual(gateway.call_args.kwargs['data']['phoneNumber'], '+26878123456')
 
     def test_wallet_topup_cannot_credit_real_balance_in_mock_mode(self):
         self._login(self.user)

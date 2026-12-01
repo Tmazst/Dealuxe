@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
     {% include '_security_head.html' %}
+    {% if config.REAL_MONEY_ENABLED %}
+        <script defer src="{{ url_for('static', filename='js/wallet-topup.js') }}"></script>
+    {% endif %}
     <script defer src="{{ url_for('static', filename='pwa/chat-push.js', v=4) }}"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -124,6 +127,9 @@
         .upload-file { font-size: .82rem; color: var(--muted); margin-top: 6px; }
         .upload-file a { color: #93c5fd; text-decoration: none; }
         .upload-file a:hover { text-decoration: underline; }
+        #topupResult[data-state="success"] { color: var(--success); }
+        #topupResult[data-state="error"] { color: #fca5a5; }
+        #topupRetry[hidden] { display: none; }
         table { width: 100%; border-collapse: collapse; font-size: .88rem; }
         th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--card-border); }
         th { color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .5px; }
@@ -410,7 +416,7 @@
                 <div class="balance-grid">
                     <div class="balance-tile">
                         <div class="label">Real balance</div>
-                        <div class="amount real">E{{ '%.2f'|format(player.real_balance or 0) }}</div>
+                        <div class="amount real" id="walletRealBalance">E{{ '%.2f'|format(player.real_balance or 0) }}</div>
                     </div>
                     <div class="balance-tile">
                         <div class="label">Credits</div>
@@ -426,11 +432,18 @@
                 <div class="upload-block">
                     <h3>💰 Top up wallet</h3>
                     {% if config.REAL_MONEY_ENABLED %}
-                    <div style="display:flex; gap:8px;">
-                        <input class="form-control" id="topupAmount" type="number" min="1" step="0.01" placeholder="Amount (SZL)">
-                        <button class="btn gold" id="topupBtn">Top up</button>
-                    </div>
-                    <div class="upload-file" id="topupResult"></div>
+                    <form id="walletTopupForm" method="post" action="{{ url_for('user.wallet_topup') }}"
+                          data-status-url="{{ url_for('user.wallet_topup_status') }}"
+                          data-pending-reference="{{ pending_topup.reference if pending_topup else '' }}"
+                          style="display:flex; gap:8px;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input class="form-control" id="topupAmount" name="amount" type="number"
+                               min="1" max="9999999.99" step="0.01" required
+                               aria-label="Top-up amount in SZL" placeholder="Amount (SZL)">
+                        <button class="btn gold" id="topupBtn" type="submit" disabled>Top up</button>
+                    </form>
+                    <div class="upload-file" id="topupResult" role="status" aria-live="polite" aria-atomic="true"></div>
+                    <button class="btn" id="topupRetry" type="button" hidden>Check payment status</button>
                     {% else %}
                         <div class="upload-file">Real wallet top-ups are currently paused.</div>
                     {% endif %}
@@ -709,14 +722,13 @@
         <!-- Recent transactions -->
         <section class="card" style="margin-top:18px;">
             <h2>🧾 Recent Transactions</h2>
-            {% if transactions %}
-                <table>
+                <table id="walletTransactions"{% if not transactions %} hidden{% endif %}>
                     <thead>
                         <tr><th>Date</th><th>Type</th><th>Description</th><th>Status</th><th>Amount</th></tr>
                     </thead>
                     <tbody>
                         {% for tx in transactions %}
-                            <tr>
+                            <tr{% if tx.external_ref_id %} data-reference="{{ tx.external_ref_id }}"{% endif %}>
                                 <td>{{ tx.created_at.strftime('%d %b %Y %H:%M') }}</td>
                                 <td>{{ tx.transaction_type|replace('_', ' ')|title }}</td>
                                 <td>
@@ -742,9 +754,7 @@
                         {% endfor %}
                     </tbody>
                 </table>
-            {% else %}
-                <div class="empty">No transactions yet.</div>
-            {% endif %}
+                <div class="empty" id="walletTransactionsEmpty"{% if transactions %} hidden{% endif %}>No transactions yet.</div>
         </section>
     </main>
 
@@ -779,38 +789,6 @@
                 }
             });
         });
-
-        (function () {
-            var btn = document.getElementById('topupBtn');
-            var amountInput = document.getElementById('topupAmount');
-            var result = document.getElementById('topupResult');
-            if (!btn || !amountInput) return;
-            btn.addEventListener('click', async function () {
-                var amount = parseFloat(amountInput.value);
-                if (!amount || amount <= 0) { result.textContent = 'Enter a valid amount.'; return; }
-                btn.disabled = true;
-                result.textContent = 'Requesting...';
-                try {
-                    var res = await fetch('/account/topup', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ amount: amount })
-                    });
-                    var data = await res.json();
-                    if (!res.ok) {
-                        result.textContent = '⚠️ ' + (data.error || 'Topup failed');
-                    } else if (data.payment_url) {
-                        window.location.href = data.payment_url;
-                    } else {
-                        result.textContent = '✓ Payment initiated — check your phone (MTN MoMo) to approve. Reference: ' + data.reference;
-                    }
-                } catch (e) {
-                    result.textContent = '⚠️ Network error. Try again.';
-                } finally {
-                    btn.disabled = false;
-                }
-            });
-        })();
 
         (function () {
             var intent = document.getElementById('hybridIntent');

@@ -64,6 +64,7 @@ from config import (
     build_runtime_security_config,
 )
 from security import (
+    audit_security_event,
     csrf_exempt_endpoint,
     init_security_scaffold,
     machine_client_endpoint,
@@ -544,27 +545,33 @@ def payment_callback():
         reconcile_payment_callback,
     )
 
+    def reject(reason, message, status=400):
+        audit_security_event(
+            'payment_callback_rejected', category='payments', outcome='rejected',
+            status=status, details={'reason': reason},
+        )
+        return jsonify({'error': message}), status
+
     try:
         maximum = int(app.config.get('MOJAPOS_WEBHOOK_MAX_BYTES', 32768))
         if request.content_length is not None and request.content_length > maximum:
-            return jsonify({'error': 'Payment callback is too large'}), 413
+            return reject('body_too_large', 'Payment callback is too large', 413)
         raw_body = request.stream.read(maximum + 1)
         if len(raw_body) > maximum:
-            return jsonify({'error': 'Payment callback is too large'}), 413
+            return reject('body_too_large', 'Payment callback is too large', 413)
         signature = request.headers.get('X-Platform-Signature')
         if not signature:
-            return jsonify({'error': 'Missing signature'}), 400
+            return reject('signature_missing', 'Missing signature')
         if not payment_service.verify_callback_signature(raw_body, signature):
-            print("[PAYMENT] Invalid callback signature - rejected")
-            return jsonify({'error': 'Invalid signature'}), 401
+            return reject('signature_invalid', 'Invalid signature', 401)
         try:
             payload = json.loads(raw_body.decode('utf-8'))
         except (UnicodeDecodeError, ValueError):
-            return jsonify({'error': 'Invalid payment callback'}), 400
+            return reject('body_not_json', 'Invalid payment callback')
         try:
             callback = parse_payment_callback(payload)
-        except CallbackContractError:
-            return jsonify({'error': 'Invalid payment callback'}), 400
+        except CallbackContractError as exc:
+            return reject(str(exc), 'Invalid payment callback')
 
         result = reconcile_payment_callback(callback)
         audit_reconciliation(result)

@@ -72,6 +72,18 @@ class ContactValidator:
         return '+' + digits
 
     @classmethod
+    def normalize_eswatini_mtn_momo_phone(cls, phone):
+        """Normalize a number in the Eswatini MTN mobile ranges for MoMo."""
+        message = 'Enter a valid Eswatini MTN MoMo number in your account settings (for example, +268 76 123 456).'
+        try:
+            normalized = cls.normalize_phone(phone, 'Eswatini')
+        except ContactValidationError:
+            raise ContactValidationError(message) from None
+        if not re.fullmatch(r'\+268(?:76|78)[0-9]{6}', normalized):
+            raise ContactValidationError(message)
+        return normalized
+
+    @classmethod
     def to_openwa_chat_id(cls, phone, country=None):
         """Convert a validated international number to OpenWA's chat ID form."""
         normalized = cls.normalize_phone(phone, country)

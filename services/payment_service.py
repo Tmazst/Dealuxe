@@ -19,7 +19,6 @@ credentials and customer payloads must never appear in source code or logs.
 import hmac
 import hashlib
 import re
-from datetime import datetime
 
 import requests
 
@@ -96,12 +95,18 @@ class MojaPOSService:
             if method == 'POST':
                 response = requests.post(url, json=data, headers=headers, timeout=10)
             elif method == 'GET':
-                response = requests.get(url, headers=headers, timeout=10)
+                response = requests.get(url, headers=headers, timeout=10, allow_redirects=False)
+                if 300 <= response.status_code < 400:
+                    return None
             else:
                 return None
 
             response.raise_for_status()
             return response.json()
+        except requests.exceptions.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else 'unknown'
+            print(f"[PAYMENT] MojaPOS API error: HTTP {status}")
+            return None
         except requests.exceptions.RequestException as exc:
             print(f"[PAYMENT] MojaPOS API error: {type(exc).__name__}")
             return None
@@ -276,21 +281,17 @@ class MojaPOSService:
     # -----------------------------
 
     def get_transaction_status(self, external_transaction_id):
-        """Query MojaPOS for the current status of a transaction."""
-        if self._mock_mode:
-            return {'status': 'completed', 'amount': 0, 'timestamp': datetime.utcnow().isoformat()}
-
-        response = self._make_request(
-            f'/transactions/{external_transaction_id}',
+        """Return the provider's status record without discarding matching fields."""
+        if self._mock_mode or not self._config('MOJAPOS_API_KEY'):
+            return None
+        if not (self._config('MOJAPOS_API_URL') or '').startswith('https://'):
+            return None
+        if not re.fullmatch(r'[A-Za-z0-9_-]{8,255}', external_transaction_id):
+            return None
+        return self._make_request(
+            f'/payments/status/{external_transaction_id}',
             method='GET',
         )
-        if response:
-            return {
-                'status': response.get('status'),
-                'amount': response.get('amount'),
-                'timestamp': response.get('timestamp'),
-            }
-        return None
 
 
 # Singleton instance (initialised lazily against the app config).

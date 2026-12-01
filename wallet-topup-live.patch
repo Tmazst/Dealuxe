@@ -1,0 +1,395 @@
+diff --git a/user/routes.py b/user/routes.py
+index c1a1074..4c057d6 100644
+--- a/user/routes.py
++++ b/user/routes.py
+@@ -33,6 +33,7 @@ from user.service import (
+     store_kyc_document,
+     update_profile_fields,
+     upload_dir,
++    wallet_topup_status as get_wallet_topup_status,
+ )
+ from hybrid.service import (
+     get_profile_payload,
+@@ -91,6 +92,7 @@ def account_page():
+         id_form=IDPhotoForm(),
+         profile_image_form=ProfileImageForm(),
+         transactions=recent_transactions(user),
++        pending_topup=get_wallet_topup_status(user.id),
+         hybrid_available=hybrid_available,
+         hybrid_profile=get_profile_payload(user) if hybrid_available else None,
+         hybrid_options=profile_options() if hybrid_available else None,
+@@ -196,9 +198,22 @@ def wallet_topup():
+     else:
+         amount = request.form.get('amount')
+     result = initiate_topup(user, amount)
+-    if not result.get('success'):
+-        return jsonify({'error': result.get('error', 'Topup failed')}), 400
+-    return jsonify(result)
++    return jsonify(result), 200 if result.get('success') else 400
++
++
++@user_bp.get('/topup/status')
++@login_required
++def wallet_topup_status():
++    """Read an account's own top-up without contacting the payment gateway."""
++    reference = request.args.get('reference')
++    if reference is not None and not 1 <= len(reference) <= 64:
++        return jsonify({'error': 'Invalid top-up reference'}), 400
++    payment = get_wallet_topup_status(_current_user().id, reference)
++    response = jsonify({'payment': payment})
++    response.headers['Cache-Control'] = 'no-store'
++    if reference is not None and payment is None:
++        response.status_code = 404
++    return response
+ 
+ 
+ @user_bp.route('/uploads/<path:filename>')
+diff --git a/user/service.py b/user/service.py
+index 4c8e8a8..90340ec 100644
+--- a/user/service.py
++++ b/user/service.py
+@@ -24,6 +24,7 @@ KYC_NOT_SUBMITTED = 'not_submitted'
+ KYC_PENDING = 'pending_review'
+ KYC_VERIFIED = 'verified'
+ KYC_REJECTED = 'rejected'
++PENDING_TOPUP_STATUSES = ('initiated', 'pending', 'processing')
+ 
+ 
+ def upload_dir(user_id):
+@@ -143,6 +144,36 @@ def recent_transactions(user, limit=10):
+         .order_by(Transaction.id.desc()).limit(limit).all()
+ 
+ 
++def wallet_topup_status(user_id, reference=None):
++    """Return a wallet top-up and balance from the same database snapshot."""
++    query = db.session.query(Transaction, Player.real_balance).join(
++        Player, Transaction.player_id == Player.id,
++    ).filter(
++        Player.user_id == user_id,
++        Transaction.transaction_type == TX_WALLET_TOPUP,
++        Transaction.balance_type == 'real',
++        Transaction.payment_environment == 'LIVE',
++    )
++    if reference is None:
++        query = query.filter(
++            Transaction.status.in_(PENDING_TOPUP_STATUSES),
++            Transaction.external_ref_id.isnot(None),
++        ).order_by(Transaction.id.desc())
++    else:
++        query = query.filter(Transaction.external_ref_id == reference)
++    row = query.populate_existing().first()
++    if row is None:
++        return None
++    tx, balance = row
++    return {
++        'reference': tx.external_ref_id,
++        'status': 'pending' if tx.status in PENDING_TOPUP_STATUSES else tx.status,
++        'amount': f'{tx.amount:.2f}',
++        'balance': f'{(balance or 0):.2f}',
++        'created_at': tx.created_at.strftime('%d %b %Y %H:%M'),
++    }
++
++
+ def initiate_topup(user, amount):
+     """Open a LIVE payment intent. Only reconciliation credits the wallet."""
+     if (
+@@ -171,8 +202,13 @@ def initiate_topup(user, amount):
+     topups = Transaction.query.filter_by(
+         player_id=player.id, transaction_type=TX_WALLET_TOPUP, payment_environment='LIVE',
+     )
+-    if topups.filter(Transaction.status.in_(('initiated', 'pending', 'processing'))).first():
+-        return {'success': False, 'error': 'A top-up already awaits confirmation. Contact support if it does not update.'}
++    active_topup = topups.filter(Transaction.status.in_(PENDING_TOPUP_STATUSES)).first()
++    if active_topup:
++        return {
++            'success': False,
++            'error': 'A top-up already awaits confirmation.',
++            'reference': active_topup.external_ref_id,
++        }
+ 
+     since = datetime.utcnow() - timedelta(hours=24)
+     settled_amounts = topups.filter(
+@@ -223,6 +259,7 @@ def initiate_topup(user, amount):
+         return {
+             'success': False,
+             'error': f'Payment could not be confirmed. Contact support with reference {external_ref_id}',
++            'reference': external_ref_id,
+         }
+ 
+     pending.status = 'pending'
+diff --git a/user/templates/account.html b/user/templates/account.html
+index f9e6039..2e63c72 100644
+--- a/user/templates/account.html
++++ b/user/templates/account.html
+@@ -2,6 +2,9 @@
+ <html lang="en">
+ <head>
+     {% include '_security_head.html' %}
++    {% if config.REAL_MONEY_ENABLED %}
++        <script defer src="{{ url_for('static', filename='js/wallet-topup.js') }}"></script>
++    {% endif %}
+     <script defer src="{{ url_for('static', filename='pwa/chat-push.js', v=4) }}"></script>
+     <meta charset="UTF-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+@@ -124,6 +127,9 @@
+         .upload-file { font-size: .82rem; color: var(--muted); margin-top: 6px; }
+         .upload-file a { color: #93c5fd; text-decoration: none; }
+         .upload-file a:hover { text-decoration: underline; }
++        #topupResult[data-state="success"] { color: var(--success); }
++        #topupResult[data-state="error"] { color: #fca5a5; }
++        #topupRetry[hidden] { display: none; }
+         table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+         th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--card-border); }
+         th { color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .5px; }
+@@ -410,7 +416,7 @@
+                 <div class="balance-grid">
+                     <div class="balance-tile">
+                         <div class="label">Real balance</div>
+-                        <div class="amount real">E{{ '%.2f'|format(player.real_balance or 0) }}</div>
++                        <div class="amount real" id="walletRealBalance">E{{ '%.2f'|format(player.real_balance or 0) }}</div>
+                     </div>
+                     <div class="balance-tile">
+                         <div class="label">Credits</div>
+@@ -426,11 +432,18 @@
+                 <div class="upload-block">
+                     <h3>💰 Top up wallet</h3>
+                     {% if config.REAL_MONEY_ENABLED %}
+-                    <div style="display:flex; gap:8px;">
+-                        <input class="form-control" id="topupAmount" type="number" min="1" step="0.01" placeholder="Amount (SZL)">
+-                        <button class="btn gold" id="topupBtn">Top up</button>
+-                    </div>
+-                    <div class="upload-file" id="topupResult"></div>
++                    <form id="walletTopupForm" method="post" action="{{ url_for('user.wallet_topup') }}"
++                          data-status-url="{{ url_for('user.wallet_topup_status') }}"
++                          data-pending-reference="{{ pending_topup.reference if pending_topup else '' }}"
++                          style="display:flex; gap:8px;">
++                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
++                        <input class="form-control" id="topupAmount" name="amount" type="number"
++                               min="1" max="9999999.99" step="0.01" required
++                               aria-label="Top-up amount in SZL" placeholder="Amount (SZL)">
++                        <button class="btn gold" id="topupBtn" type="submit" disabled>Top up</button>
++                    </form>
++                    <div class="upload-file" id="topupResult" role="status" aria-live="polite" aria-atomic="true"></div>
++                    <button class="btn" id="topupRetry" type="button" hidden>Check payment status</button>
+                     {% else %}
+                         <div class="upload-file">Real wallet top-ups are currently paused.</div>
+                     {% endif %}
+@@ -709,14 +722,13 @@
+         <!-- Recent transactions -->
+         <section class="card" style="margin-top:18px;">
+             <h2>🧾 Recent Transactions</h2>
+-            {% if transactions %}
+-                <table>
++                <table id="walletTransactions"{% if not transactions %} hidden{% endif %}>
+                     <thead>
+                         <tr><th>Date</th><th>Type</th><th>Description</th><th>Status</th><th>Amount</th></tr>
+                     </thead>
+                     <tbody>
+                         {% for tx in transactions %}
+-                            <tr>
++                            <tr{% if tx.external_ref_id %} data-reference="{{ tx.external_ref_id }}"{% endif %}>
+                                 <td>{{ tx.created_at.strftime('%d %b %Y %H:%M') }}</td>
+                                 <td>{{ tx.transaction_type|replace('_', ' ')|title }}</td>
+                                 <td>
+@@ -742,9 +754,7 @@
+                         {% endfor %}
+                     </tbody>
+                 </table>
+-            {% else %}
+-                <div class="empty">No transactions yet.</div>
+-            {% endif %}
++                <div class="empty" id="walletTransactionsEmpty"{% if transactions %} hidden{% endif %}>No transactions yet.</div>
+         </section>
+     </main>
+ 
+@@ -780,38 +790,6 @@
+             });
+         });
+ 
+-        (function () {
+-            var btn = document.getElementById('topupBtn');
+-            var amountInput = document.getElementById('topupAmount');
+-            var result = document.getElementById('topupResult');
+-            if (!btn || !amountInput) return;
+-            btn.addEventListener('click', async function () {
+-                var amount = parseFloat(amountInput.value);
+-                if (!amount || amount <= 0) { result.textContent = 'Enter a valid amount.'; return; }
+-                btn.disabled = true;
+-                result.textContent = 'Requesting...';
+-                try {
+-                    var res = await fetch('/account/topup', {
+-                        method: 'POST',
+-                        headers: { 'Content-Type': 'application/json' },
+-                        body: JSON.stringify({ amount: amount })
+-                    });
+-                    var data = await res.json();
+-                    if (!res.ok) {
+-                        result.textContent = '⚠️ ' + (data.error || 'Topup failed');
+-                    } else if (data.payment_url) {
+-                        window.location.href = data.payment_url;
+-                    } else {
+-                        result.textContent = '✓ Payment initiated — check your phone (MTN MoMo) to approve. Reference: ' + data.reference;
+-                    }
+-                } catch (e) {
+-                    result.textContent = '⚠️ Network error. Try again.';
+-                } finally {
+-                    btn.disabled = false;
+-                }
+-            });
+-        })();
+-
+         (function () {
+             var intent = document.getElementById('hybridIntent');
+             var category = document.getElementById('hybridCategory');
+warning: in the working copy of 'static/js/wallet-topup.js', LF will be replaced by CRLF the next time Git touches it
+diff --git a/static/js/wallet-topup.js b/static/js/wallet-topup.js
+new file mode 100644
+index 0000000..e2aa918
+--- /dev/null
++++ b/static/js/wallet-topup.js
+@@ -0,0 +1,145 @@
++(() => {
++    const form = document.getElementById('walletTopupForm');
++    if (!form) return;
++
++    const amount = document.getElementById('topupAmount');
++    const submit = document.getElementById('topupBtn');
++    const result = document.getElementById('topupResult');
++    const retry = document.getElementById('topupRetry');
++    const balance = document.getElementById('walletRealBalance');
++    const history = document.getElementById('walletTransactions');
++    const emptyHistory = document.getElementById('walletTransactionsEmpty');
++    const rows = history.tBodies[0];
++    let reference = form.dataset.pendingReference || null;
++
++    function show(message, state = 'pending') {
++        result.dataset.state = state;
++        if (result.textContent !== message) result.textContent = message;
++    }
++
++    function updateWallet(payment) {
++        balance.textContent = `E${payment.balance}`;
++        let row = Array.from(rows.rows).find(item => item.dataset.reference === payment.reference);
++        if (!row) {
++            row = rows.insertRow(0);
++            row.dataset.reference = payment.reference;
++            row.insertCell().textContent = payment.created_at;
++            row.insertCell().textContent = 'Wallet Topup';
++            row.insertCell().textContent = `Reference: ${payment.reference}`;
++            row.insertCell();
++            const amountCell = row.insertCell();
++            amountCell.className = 'tx-positive';
++            amountCell.textContent = `+E${payment.amount}`;
++            if (rows.rows.length > 10) rows.deleteRow(-1);
++            history.hidden = false;
++            emptyHistory.hidden = true;
++        }
++        row.cells[3].textContent = {
++            completed: 'Completed', failed: 'Failed', pending: 'Awaiting confirmation'
++        }[payment.status] || 'Unknown';
++    }
++
++    async function readPayment() {
++        const url = new URL(form.dataset.statusUrl, window.location.origin);
++        if (reference) url.searchParams.set('reference', reference);
++        const controller = new AbortController();
++        const timeout = setTimeout(() => controller.abort(), 8000);
++        try {
++            const response = await fetch(url, {cache: 'no-store', signal: controller.signal});
++            if (response.status === 401) return {expired: true};
++            if (!response.ok) return {};
++            return await response.json();
++        } finally {
++            clearTimeout(timeout);
++        }
++    }
++
++    async function watchPayment() {
++        submit.disabled = true;
++        retry.hidden = true;
++        const deadline = Date.now() + 120000;
++        do {
++            let data;
++            try {
++                data = await readPayment();
++            } catch (_) {
++                data = {};
++            }
++            if (data.expired) {
++                show('Sign in again to check your top-up.', 'error');
++                return;
++            }
++            if (data.payment) {
++                const payment = data.payment;
++                reference = payment.reference;
++                updateWallet(payment);
++                if (payment.status === 'completed' || payment.status === 'failed') {
++                    const completed = payment.status === 'completed';
++                    if (completed) amount.value = '';
++                    show(completed ? `Top-up successful. E${payment.amount} was added to your wallet.` :
++                        'Top-up failed. Your uMshova wallet was not credited.', completed ? 'success' : 'error');
++                    reference = null;
++                    submit.disabled = false;
++                    return;
++                }
++                show('Waiting for payment confirmation. If prompted, approve the request on your phone.');
++            }
++            await new Promise(resolve => setTimeout(resolve, 3000));
++        } while (Date.now() < deadline);
++
++        show('Payment is still unconfirmed. Check its status before starting another top-up.');
++        retry.hidden = false;
++        if (!reference) submit.disabled = false;
++    }
++
++    retry.addEventListener('click', () => {
++        show('Checking payment status…');
++        watchPayment();
++    });
++
++    form.addEventListener('submit', async event => {
++        event.preventDefault();
++        // The fetch wrapper refreshes CSRF tokens for this JavaScript submit.
++        event.stopPropagation();
++        if (submit.disabled || !form.reportValidity()) return;
++        const value = Number(amount.value).toFixed(2);
++        if (!window.confirm(`Top up your wallet by E${value}? We’ll send an MTN MoMo approval request to your phone.`)) return;
++
++        submit.disabled = true;
++        retry.hidden = true;
++        show('Sending the MTN MoMo request…');
++        try {
++            const response = await fetch(form.action, {
++                method: 'POST',
++                headers: {'Content-Type': 'application/json'},
++                body: JSON.stringify({amount: value})
++            });
++            if (response.status === 401) {
++                show('Sign in again to start a top-up.', 'error');
++                return;
++            }
++            const data = await response.json();
++            if (!response.ok && !data.reference) {
++                show(data.error || 'The payment could not be started.', 'error');
++                submit.disabled = false;
++                return;
++            }
++            reference = data.reference || null;
++            if (response.ok && data.payment_url) {
++                window.location.assign(data.payment_url);
++                return;
++            }
++            show(response.ok ? 'Approve the MTN MoMo request on your phone.' : 'Checking the existing top-up…');
++        } catch (_) {
++            show('The request was interrupted. Checking whether a top-up was created…');
++        }
++        watchPayment();
++    });
++
++    if (reference) {
++        show('Checking your pending top-up…');
++        watchPayment();
++    } else {
++        submit.disabled = false;
++    }
++})();

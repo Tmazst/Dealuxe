@@ -22,6 +22,25 @@ from database import (
     User,
     db,
 )
+from services.payment_reconciliation import reconcile_wallet_topup_by_status
+from services.payment_service import payment_service
+
+
+def test_status_lookup_uses_payment_status_route(monkeypatch):
+    gateway_id = '00000000-0000-4000-8000-000000000000'
+    record = {'transactionId': gateway_id, 'status': 'COMPLETED'}
+
+    def request(endpoint, *, method):
+        assert endpoint == f'/payments/status/{gateway_id}'
+        assert method == 'GET'
+        return record
+
+    monkeypatch.setitem(app.config, 'MOJAPOS_MOCK_MODE', False)
+    monkeypatch.setitem(app.config, 'MOJAPOS_API_KEY', 'test-only-key')
+    monkeypatch.setitem(app.config, 'MOJAPOS_API_URL', 'https://mojapos.example.test/api')
+    monkeypatch.setattr(payment_service, '_make_request', request)
+    with app.app_context():
+        assert payment_service.get_transaction_status(gateway_id) == record
 
 
 def _payload(ref, gateway, amount='25.00', *, event='payment.success',
@@ -152,6 +171,51 @@ class TestAtomicPaymentReconciliation:
         assert transaction.status == 'completed'
         assert transaction.reconciliation_code == 'settled'
         assert transaction.reconciled_at is not None
+
+    def test_status_lookup_credits_once_even_if_webhook_arrives_later(self, monkeypatch):
+        transaction = self._transaction(amount=1.0)
+        ref, gateway_id = transaction.external_ref_id, transaction.gateway_transaction_id
+        payload = _payload(ref, gateway_id, amount='1')
+        lookup_record = dict(payload['data'], environment='LIVE', reference=ref)
+
+        def lookup(requested_id):
+            assert requested_id == gateway_id
+            return lookup_record
+
+        monkeypatch.setattr(payment_service, 'get_transaction_status', lookup)
+
+        assert reconcile_wallet_topup_by_status(gateway_id).outcome == 'verified'
+        assert transaction.status == 'pending'
+        assert db.session.get(Player, self.player_id).real_balance == 100.0
+        assert reconcile_wallet_topup_by_status(gateway_id, apply=True).outcome == 'accepted'
+        assert reconcile_wallet_topup_by_status(gateway_id, apply=True).outcome == 'duplicate'
+        assert _post(payload).status_code == 200
+        db.session.refresh(transaction)
+        assert transaction.status == 'completed'
+        assert transaction.reconciliation_code == 'settled_status_lookup'
+        assert db.session.get(Player, self.player_id).real_balance == 101.0
+
+    def test_status_lookup_requires_matching_confirmed_payment(self, monkeypatch):
+        transaction = self._transaction(amount=1.0)
+        ref, gateway_id = transaction.external_ref_id, transaction.gateway_transaction_id
+        lookup_record = {
+            'transactionId': gateway_id, 'reference': ref, 'amount': '1.00',
+            'status': 'COMPLETED', 'environment': 'LIVE', 'currency': 'SZL',
+        }
+        for field, value, reason in (
+            ('status', 'PENDING', 'gateway_not_completed'),
+            ('reference', 'different-reference', 'external_ref_mismatch'),
+            ('transactionId', 'different-gateway', 'gateway_transaction_mismatch'),
+            ('amount', '2.00', 'amount_mismatch'),
+            ('environment', 'SANDBOX', 'environment_mismatch'),
+            ('environment', None, 'environment_invalid'),
+            ('currency', 'USD', 'currency_mismatch'),
+        ):
+            response = dict(lookup_record, **{field: value})
+            monkeypatch.setattr(payment_service, 'get_transaction_status', lambda _: response)
+            assert reconcile_wallet_topup_by_status(gateway_id, apply=True).reason == reason
+            assert transaction.status == 'pending'
+        assert db.session.get(Player, self.player_id).real_balance == 100.0
 
     def test_contract_mismatches_do_not_poison_pending_payment(self):
         mutations = (

@@ -43,8 +43,7 @@ class ReconciliationRejected(RuntimeError):
 
 
 @dataclass(frozen=True)
-class PaymentCallback:
-    callback_id: str
+class PaymentConfirmation:
     gateway_transaction_id: str
     external_ref_id: str
     status: str
@@ -87,7 +86,7 @@ def parse_payment_callback(payload):
     """Parse only the captured, enveloped MojaPOS callback contract."""
     if not isinstance(payload, dict):
         raise CallbackContractError('payload_invalid')
-    callback_id = _bounded_reference(payload.get('id'), 'callback_id')
+    _bounded_reference(payload.get('id'), 'callback_id')
     event = payload.get('event')
     if event not in {'payment.success', 'payment.failed'}:
         raise CallbackContractError('event_invalid')
@@ -131,8 +130,7 @@ def parse_payment_callback(payload):
         if provider_currency != currency:
             raise CallbackContractError('provider_currency_mismatch')
 
-    return PaymentCallback(
-        callback_id=callback_id,
+    return PaymentConfirmation(
         gateway_transaction_id=gateway_id,
         external_ref_id=external_ref,
         status=desired_status,
@@ -140,6 +138,69 @@ def parse_payment_callback(payload):
         currency=currency,
         environment=environment,
     )
+
+
+def reconcile_wallet_topup_by_status(gateway_id, *, apply=False):
+    """Verify one stored top-up through the authenticated MojaPOS status API."""
+    from services.payment_service import payment_service
+
+    if not current_app.config.get('REAL_MONEY_ENABLED'):
+        return ReconciliationResult('rejected', 'settlement_paused')
+    if current_app.config.get('MOJAPOS_MOCK_MODE'):
+        return ReconciliationResult('rejected', 'mock_mode')
+
+    transaction = Transaction.query.filter_by(
+        gateway_transaction_id=gateway_id, transaction_type=TX_WALLET_TOPUP,
+        balance_type='real',
+    ).one_or_none()
+    if transaction is None:
+        return ReconciliationResult('rejected', 'wallet_topup_unknown')
+    if transaction.status == 'completed':
+        return ReconciliationResult('duplicate', 'already_reconciled', TX_WALLET_TOPUP)
+    if transaction.status not in {'initiated', 'pending'}:
+        return ReconciliationResult('rejected', 'wallet_topup_not_pending', TX_WALLET_TOPUP)
+
+    external_ref = transaction.external_ref_id
+    # Release the DB transaction while the gateway request is in flight.
+    db.session.rollback()
+    record = payment_service.get_transaction_status(gateway_id)
+    if not isinstance(record, dict):
+        return ReconciliationResult('retry', 'gateway_status_unavailable', TX_WALLET_TOPUP)
+    status = record.get('status')
+    if not isinstance(status, str) or not status.strip():
+        return ReconciliationResult('rejected', 'gateway_status_missing', TX_WALLET_TOPUP)
+    if status.strip().upper() != 'COMPLETED':
+        return ReconciliationResult('retry', 'gateway_not_completed', TX_WALLET_TOPUP)
+
+    try:
+        provider = record.get('providerResponse') or {}
+        if not isinstance(provider, dict):
+            raise CallbackContractError('provider_response_invalid')
+        references = [value for value in (
+            record.get('reference'), provider.get('externalId'),
+        ) if value is not None and value != '']
+        if not references or any(value != external_ref for value in references):
+            raise CallbackContractError('external_ref_mismatch')
+        confirmation = PaymentConfirmation(
+            gateway_transaction_id=_bounded_reference(record.get('transactionId'), 'gateway_transaction_id'),
+            external_ref_id=_bounded_reference(external_ref, 'external_ref_id', maximum=64),
+            status='completed',
+            amount=_money(record.get('amount')),
+            currency=str(record.get('currency') or '').strip().upper(),
+            environment=str(record.get('environment') or '').strip().upper(),
+        )
+        if confirmation.gateway_transaction_id != gateway_id:
+            raise CallbackContractError('gateway_transaction_mismatch')
+        if confirmation.environment not in {'LIVE', 'SANDBOX'}:
+            raise CallbackContractError('environment_invalid')
+        if apply:
+            return reconcile_payment_callback(confirmation, via_status_lookup=True)
+        _validate_server_contract(confirmation, transaction)
+        return ReconciliationResult('verified', 'ready_to_settle', TX_WALLET_TOPUP)
+    except CallbackContractError as exc:
+        return ReconciliationResult('rejected', str(exc), TX_WALLET_TOPUP)
+    except ReconciliationRejected as exc:
+        return ReconciliationResult('rejected', exc.reason, TX_WALLET_TOPUP)
 
 
 def _decimal_amount(value):
@@ -271,7 +332,7 @@ def _apply_plan_purchase(transaction, callback):
     return None, purchase.user_id
 
 
-def reconcile_payment_callback(callback):
+def reconcile_payment_callback(callback, *, via_status_lookup=False):
     """Atomically reconcile one parsed callback against its server transaction."""
     transaction = Transaction.query.filter_by(
         external_ref_id=callback.external_ref_id
@@ -282,6 +343,10 @@ def reconcile_payment_callback(callback):
         return ReconciliationResult('retry', 'awaiting_gateway_reference', transaction.transaction_type)
 
     try:
+        if via_status_lookup and (
+            transaction.transaction_type != TX_WALLET_TOPUP or transaction.balance_type != 'real'
+        ):
+            _reject('transaction_type_unsupported', transaction)
         _validate_server_contract(callback, transaction)
         if transaction.status in {'completed', 'failed'}:
             if transaction.status == callback.status:
@@ -318,9 +383,12 @@ def reconcile_payment_callback(callback):
         transaction.status = callback.status
         transaction.gateway_transaction_id = callback.gateway_transaction_id
         transaction.reconciled_at = datetime.utcnow()
-        transaction.reconciliation_code = (
-            'settled' if callback.status == 'completed' else 'gateway_failed'
-        )
+        if via_status_lookup:
+            transaction.reconciliation_code = 'settled_status_lookup'
+        else:
+            transaction.reconciliation_code = (
+                'settled' if callback.status == 'completed' else 'gateway_failed'
+            )
         db.session.commit()
         return ReconciliationResult(
             'accepted', transaction.reconciliation_code,

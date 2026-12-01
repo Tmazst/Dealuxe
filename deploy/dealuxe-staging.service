@@ -1,0 +1,21 @@
+[Unit]
+Description=Dealuxe private staging web service
+After=network.target dealuxe-staging-redis.service
+Requires=dealuxe-staging-redis.service
+
+[Service]
+Type=simple
+User=dealuxe-staging
+Group=dealuxe-staging
+WorkingDirectory=/var/www/dealuxe-staging/Dealuxe
+Environment=APP_ENV=staging
+Environment=HOME=/run/dealuxe-staging
+RuntimeDirectory=dealuxe-staging
+RuntimeDirectoryMode=0700
+ExecStart=/var/www/dealuxe-staging/Dealuxe/venv-v3/bin/gunicorn --bind 127.0.0.1:8011 --workers 1 --worker-class geventwebsocket.gunicorn.workers.GeventWebSocketWorker app:app
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

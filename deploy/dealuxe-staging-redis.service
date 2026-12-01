@@ -1,0 +1,13 @@
+[Unit]
+Description=Dedicated Redis for Dealuxe staging
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+ExecStart=/usr/bin/redis-server --bind 127.0.0.1 --port 6381 --protected-mode yes --save "" --appendonly no
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

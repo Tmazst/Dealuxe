@@ -658,7 +658,7 @@ def build_runtime_security_config(environ=None):
         # monitor mode. The security package performs the mode-aware check.
         'WTF_CSRF_ENABLED': csrf_security_mode == 'enforce',
         'WTF_CSRF_CHECK_DEFAULT': False,
-        'WTF_CSRF_TIME_LIMIT': timedelta(seconds=csrf_time_limit_seconds),
+        'WTF_CSRF_TIME_LIMIT': csrf_time_limit_seconds,
         'SESSION_ROTATION_MODE': session_rotation_mode,
         'RATE_LIMIT_MODE': rate_limit_mode,
         'RATE_LIMIT_STORAGE': rate_limit_storage,

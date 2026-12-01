@@ -18,12 +18,14 @@ from database import (
     get_player_by_user_id,
 )
 from services.cup_qualification_service import qualification_summary
+from services.contact_validator import ContactValidationError, ContactValidator
 
 
 KYC_NOT_SUBMITTED = 'not_submitted'
 KYC_PENDING = 'pending_review'
 KYC_VERIFIED = 'verified'
 KYC_REJECTED = 'rejected'
+PENDING_TOPUP_STATUSES = ('initiated', 'pending', 'processing')
 
 
 def upload_dir(user_id):
@@ -143,6 +145,36 @@ def recent_transactions(user, limit=10):
         .order_by(Transaction.id.desc()).limit(limit).all()
 
 
+def wallet_topup_status(user_id, reference=None):
+    """Return a wallet top-up and balance from the same database snapshot."""
+    query = db.session.query(Transaction, Player.real_balance).join(
+        Player, Transaction.player_id == Player.id,
+    ).filter(
+        Player.user_id == user_id,
+        Transaction.transaction_type == TX_WALLET_TOPUP,
+        Transaction.balance_type == 'real',
+        Transaction.payment_environment == 'LIVE',
+    )
+    if reference is None:
+        query = query.filter(
+            Transaction.status.in_(PENDING_TOPUP_STATUSES),
+            Transaction.external_ref_id.isnot(None),
+        ).order_by(Transaction.id.desc())
+    else:
+        query = query.filter(Transaction.external_ref_id == reference)
+    row = query.populate_existing().first()
+    if row is None:
+        return None
+    tx, balance = row
+    return {
+        'reference': tx.external_ref_id,
+        'status': 'pending' if tx.status in PENDING_TOPUP_STATUSES else tx.status,
+        'amount': f'{tx.amount:.2f}',
+        'balance': f'{(balance or 0):.2f}',
+        'created_at': tx.created_at.strftime('%d %b %Y %H:%M'),
+    }
+
+
 def initiate_topup(user, amount):
     """Open a LIVE payment intent. Only reconciliation credits the wallet."""
     if (
@@ -151,9 +183,13 @@ def initiate_topup(user, amount):
         or current_app.config.get('MOJAPOS_EXPECTED_ENVIRONMENT') != 'LIVE'
     ):
         return {'success': False, 'error': 'Real wallet top-ups are paused'}
-    phone_number = user.mobile_money_number or user.phone
-    if not phone_number:
+    saved_phone = (user.mobile_money_number or '').strip() or (user.phone or '').strip()
+    if not saved_phone:
         return {'success': False, 'error': 'Add a mobile money number before topping up'}
+    try:
+        phone_number = ContactValidator.normalize_eswatini_mtn_momo_phone(saved_phone)
+    except ContactValidationError as exc:
+        return {'success': False, 'error': str(exc)}
     try:
         amount = Decimal(str(amount))
         if (
@@ -171,8 +207,13 @@ def initiate_topup(user, amount):
     topups = Transaction.query.filter_by(
         player_id=player.id, transaction_type=TX_WALLET_TOPUP, payment_environment='LIVE',
     )
-    if topups.filter(Transaction.status.in_(('initiated', 'pending', 'processing'))).first():
-        return {'success': False, 'error': 'A top-up already awaits confirmation. Contact support if it does not update.'}
+    active_topup = topups.filter(Transaction.status.in_(PENDING_TOPUP_STATUSES)).first()
+    if active_topup:
+        return {
+            'success': False,
+            'error': 'A top-up already awaits confirmation.',
+            'reference': active_topup.external_ref_id,
+        }
 
     since = datetime.utcnow() - timedelta(hours=24)
     settled_amounts = topups.filter(
@@ -223,6 +264,7 @@ def initiate_topup(user, amount):
         return {
             'success': False,
             'error': f'Payment could not be confirmed. Contact support with reference {external_ref_id}',
+            'reference': external_ref_id,
         }
 
     pending.status = 'pending'
