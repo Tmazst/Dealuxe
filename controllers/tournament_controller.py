@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 import random
 import uuid
 
@@ -36,9 +37,11 @@ from services.promotional_credit_service import (
 )
 from services.cup_qualification_service import award_cup_qualification
 from services.cup_event_service import serialize_cup_event_details
+from services.contact_validator import ContactValidationError, ContactValidator
 from services.tournament_broadcast_service import (
     queue_tournament_created, queue_tournament_started, queue_tournament_results,
 )
+from services.tournament_prize_service import ENTRY_FEES, LEGACY_PLACE_PCTS, calculate_prizes, prize_preview
 
 
 tournament_bp = Blueprint('tournament', __name__, url_prefix='/api/tournaments')
@@ -47,10 +50,6 @@ tournament_bp = Blueprint('tournament', __name__, url_prefix='/api/tournaments')
 # Socket.IO instance here lets the REST and callback-driven flows notify the
 # same clients as the WebSocket handlers.
 _socketio = None
-
-# Official prize split: 1st = 50%, 2nd = 12.5%, 3rd = 6%  (scope + schema doc)
-PRIZE_PERCENTAGES = {1: 0.50, 2: 0.125, 3: 0.06}
-
 
 def _get_current_user_id():
     return session.get('user_id')
@@ -98,6 +97,8 @@ def _lock_consensus_info(tournament):
     participants = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id, status='registered'
     ).all()
+    if tournament.prize_schedule and len(participants) < tournament.max_players:
+        return {'mode': 'waiting_for_full', 'votes_needed': 0, 'votes_received': 0, 'consensus_reached': False}
     voters_needed = [p for p in participants if p.user_id != tournament.creator_id]
     votes_received = sum(1 for p in voters_needed if p.lock_voted)
     return {
@@ -118,6 +119,13 @@ def _perform_tournament_lock(tournament):
     tournament = Tournament.query.filter_by(id=tournament.id).populate_existing().with_for_update().one()
     if tournament.status != 'open':
         return False, 'Tournament already locked or completed'
+    if tournament.prize_schedule and not current_app.config.get('REAL_MONEY_ENABLED'):
+        return False, 'Paid tournament starts are paused'
+    if tournament.prize_schedule:
+        entries = _cleared_prize_entries(tournament)
+        if len(entries) != tournament.max_players:
+            return False, 'All paid seats must be filled before starting this tournament'
+        tournament.prize_pool_amount = float(sum(Decimal(str(entry.paid_amount)) for entry in entries))
     participant_count = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id, status='registered'
     ).count()
@@ -195,9 +203,12 @@ def _serialize_schedule(schedule):
             'custom_time_str': None,
             'fallback_option': 'seats_filled',
         }
+    scheduled_at = schedule.scheduled_start_at.isoformat() if schedule.scheduled_start_at else None
+    if scheduled_at and schedule.fallback_option == 'cancel_refund':
+        scheduled_at += 'Z'  # The database stores UTC without an offset.
     return {
         'start_option': schedule.start_option,
-        'scheduled_start_at': schedule.scheduled_start_at.isoformat() if schedule.scheduled_start_at else None,
+        'scheduled_start_at': scheduled_at,
         'custom_time_str': schedule.custom_time_str,
         'fallback_option': schedule.fallback_option,
     }
@@ -206,6 +217,11 @@ def _serialize_schedule(schedule):
 def _schedule_message(tournament):
     """Human-readable scheduling message shown when players join a tournament."""
     schedule = tournament.schedule
+    if tournament.prize_schedule and schedule and schedule.scheduled_start_at:
+        if tournament.status == 'cancelled':
+            return 'Tournament cancelled. Paid entries are returned to your uMshova wallet.'
+        deadline = (schedule.scheduled_start_at + timedelta(hours=2)).strftime('%d %b at %H:%M SAST')
+        return f'All seats must be paid by {deadline}. If the bracket does not fill, entries are refunded to your uMshova wallet.'
     if schedule is None or schedule.start_option == 'seats_filled':
         return 'This tournament will start as soon as all seats are filled.'
     if schedule.scheduled_start_at:
@@ -238,6 +254,7 @@ def _serialize_tournament(tournament):
         'current_players': current_players,
         'entry_fee': tournament.entry_fee,
         'prize_pool': tournament.prize_pool_amount,
+        'prize_preview': prize_preview(tournament),
         'entry_balance_type': (
             'qualification' if tournament.tournament_type == 'cup'
             else 'promotional' if promotional_entry else 'real'
@@ -278,6 +295,10 @@ def _serialize_tournament_detail(tournament):
         source_tournament_id=tournament.id
     ).first()
     detail.update({
+        'prize_preview': prize_preview(tournament),
+        'lock': _lock_consensus_info(tournament),
+        'schedule': _serialize_schedule(tournament.schedule),
+        'schedule_message': _schedule_message(tournament),
         'entry_balance_type': (
             'qualification' if tournament.tournament_type == 'cup'
             else 'promotional' if promotional_entry else 'real'
@@ -358,6 +379,16 @@ def _has_paid_entries(tournament_id):
         TournamentParticipant.payment_status == 'completed',
         TournamentParticipant.paid_amount > 0,
     ).first() is not None
+
+
+def _cleared_prize_entries(tournament):
+    return TournamentParticipant.query.filter(
+        TournamentParticipant.tournament_id == tournament.id,
+        TournamentParticipant.status == 'registered',
+        TournamentParticipant.payment_method.in_(('wallet', 'mojapos')),
+        TournamentParticipant.payment_status == 'completed',
+        TournamentParticipant.paid_amount == tournament.entry_fee,
+    ).order_by(TournamentParticipant.user_id).with_for_update().all()
 
 
 def _cash_prizes_enabled(tournament):
@@ -443,6 +474,10 @@ def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=Non
     # wallet is only debited (and the participant registered) after the gateway
     # confirms via callback.
     from services.payment_service import payment_service
+    try:
+        phone_number = ContactValidator.normalize_eswatini_mtn_momo_phone(_get_user_phone(user_id))
+    except ContactValidationError as exc:
+        return False, str(exc)
 
     # Reserve the funds (hold) as a pending transaction; full debit happens on
     # callback confirmation.
@@ -465,8 +500,6 @@ def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=Non
     )
     db.session.add(transaction)
     db.session.flush()
-
-    phone_number = _get_user_phone(user_id)
 
     # Pass the strong external reference (Transaction.external_ref_id) -- NOT
     # the small internal integer id -- as the gateway reference. The callback
@@ -509,19 +542,19 @@ def _get_user_phone(user_id):
 
 
 def _ensure_prize_pool(tournament):
-    """Recompute the three per-placement prize rows (50% / 12.5% / 6%).
-
-    Should be (re)computed at lock/start so the amounts reflect the final
-    prize pool rather than freezing early as players join.
-    """
+    """Refresh placement amounts using the tournament's saved percentages."""
+    amounts, platform = calculate_prizes(tournament.prize_pool_amount, tournament.prize_schedule)
+    percentages = tournament.prize_schedule['placements'] if tournament.prize_schedule else LEGACY_PLACE_PCTS
+    if tournament.prize_schedule and tournament.status == 'locked':
+        tournament.prize_platform_amount = platform
     TournamentPrizePool.query.filter_by(tournament_id=tournament.id).delete()
     rows = []
-    for placement, pct in PRIZE_PERCENTAGES.items():
+    for placement, (pct, amount) in enumerate(zip(percentages, amounts), 1):
         row = TournamentPrizePool(
             tournament_id=tournament.id,
             placement=placement,
-            prize_percentage=round(pct * 100.0, 2),
-            prize_amount=round(tournament.prize_pool_amount * pct, 2),
+            prize_percentage=float(pct),
+            prize_amount=float(amount),
             status='pending',
         )
         db.session.add(row)
@@ -634,9 +667,10 @@ def _build_bracket(tournament):
     if existing_brackets:
         return existing_brackets
 
-    participants = TournamentParticipant.query.filter_by(
-        tournament_id=tournament.id, status='registered'
-    ).order_by(TournamentParticipant.registered_at.asc()).all()
+    participants = (_cleared_prize_entries(tournament) if tournament.prize_schedule else
+                    TournamentParticipant.query.filter_by(
+                        tournament_id=tournament.id, status='registered'
+                    ).order_by(TournamentParticipant.registered_at.asc()).all())
 
     if len(participants) < 2:
         return []
@@ -723,7 +757,8 @@ def _build_bracket(tournament):
     # A third-place game requires two real semi-final losers.  A tournament
     # locked with only three players has a bye, so creating this row would
     # leave it permanently unplayable and prevent finalization.
-    if total_rounds >= 2 and len(players) >= 4:
+    needs_third_place = not tournament.prize_schedule or len(tournament.prize_schedule['placements']) >= 3
+    if needs_third_place and total_rounds >= 2 and len(players) >= 4:
         third_bracket = TournamentBracket(
             tournament_id=tournament.id,
             round_number=total_rounds + 1,
@@ -780,6 +815,9 @@ def _serialize_podium(tournament):
     qualification = CupQualification.query.filter_by(
         source_tournament_id=tournament.id
     ).first()
+    placements = [(1, tournament.winner_id), (2, tournament.runner_up_id), (3, tournament.third_place_id)]
+    if tournament.prize_schedule and 4 in rows:
+        placements.append((4, rows[4].user_id))
     return [
         {
             'placement': placement,
@@ -797,11 +835,7 @@ def _serialize_podium(tournament):
                 else None
             ),
         }
-        for placement, user_id in (
-            (1, tournament.winner_id),
-            (2, tournament.runner_up_id),
-            (3, tournament.third_place_id),
-        )
+        for placement, user_id in placements if user_id or not tournament.prize_schedule
     ]
 
 
@@ -896,6 +930,34 @@ def approve_withdrawal_refund(participant):
         )
 
     participant.payment_status = 'refunded'
+
+
+def cancel_open_paid_tournament(tournament, *, when_underfilled=False):
+    """Cancel and return cleared entries atomically. Caller owns the commit."""
+    tournament = Tournament.query.filter_by(id=tournament.id).populate_existing().with_for_update().one()
+    if tournament.status == 'cancelled':
+        return False
+    if tournament.status != 'open':
+        raise ValueError('This paid tournament has started and cannot be cancelled automatically')
+    if when_underfilled and len(_cleared_prize_entries(tournament)) == tournament.max_players:
+        return False
+    entries = TournamentParticipant.query.filter(
+        TournamentParticipant.tournament_id == tournament.id,
+        TournamentParticipant.payment_method.in_(('wallet', 'mojapos')),
+        TournamentParticipant.payment_status == 'completed',
+    ).order_by(TournamentParticipant.user_id).all()
+    for participant in entries:
+        approve_withdrawal_refund(participant)
+        participant.status = 'withdrawn'
+        participant.withdrew_at = datetime.utcnow()
+    # Pending collections remain pending so a late signed success can be refunded.
+    tournament.status = 'cancelled'
+    tournament.completed_at = datetime.utcnow()
+    tournament.current_player_count = 0
+    tournament.prize_pool_amount = 0.0
+    tournament.prize_platform_amount = Decimal('0.00')
+    _ensure_prize_pool(tournament)
+    return True
 
 
 def _serialize_bracket(bracket):
@@ -1024,7 +1086,11 @@ def _finalize_tournament(tournament):
         2: tournament.runner_up_id,
         3: tournament.third_place_id,
     }
-    if tournament.tournament_type == 'cup':
+    if tournament.status == 'completed':
+        return
+    if tournament.tournament_type == 'cup' or (
+        tournament.prize_schedule and len(tournament.prize_schedule['placements']) == 4
+    ):
         third_place_match = db.session.query(TournamentMatch).join(
             TournamentBracket,
             TournamentMatch.bracket_id == TournamentBracket.id,
@@ -1123,6 +1189,8 @@ def _finalize_tournament(tournament):
 
 def _maybe_finalize(tournament):
     """Finalize once all podium positions are known."""
+    if tournament.prize_schedule and not current_app.config.get('REAL_MONEY_ENABLED'):
+        return
     has_third_place = TournamentBracket.query.filter_by(
         tournament_id=tournament.id, round_name='Third-Place'
     ).first() is not None
@@ -1616,6 +1684,22 @@ def create_tournament():
         if _is_pilot_economy_enabled()
         else ENTRY_FEE
     )
+    prize_schedule = None
+    if (current_app.config.get('TOURNAMENT_PRIZE_SCHEDULES_ENABLED')
+            and not _is_pilot_economy_enabled() and not promotional):
+        if not (current_app.config.get('PAID_TOURNAMENT_ENTRY_ENABLED')
+                and current_app.config.get('CASH_PRIZES_ENABLED')):
+            return jsonify({'error': 'Paid tournaments are paused'}), 403
+        try:
+            selected_fee = Decimal(str(data.get('entry_fee', ENTRY_FEE)))
+            if not selected_fee.is_finite() or selected_fee not in ENTRY_FEES:
+                raise ValueError
+        except (InvalidOperation, ValueError):
+            return jsonify({'error': 'Choose an E2, E5 or E10 entry fee'}), 400
+        prize_schedule = current_app.config['TOURNAMENT_PRIZE_SCHEDULES'][int(selected_fee)]
+        entry_fee = float(selected_fee)
+        if scheduled_start_at is None:
+            scheduled_start_at = datetime.utcnow() + timedelta(hours=current_app.config['TOURNAMENT_FILL_HOURS'])
     max_players = MAX_PLAYERS_BY_TYPE.get(tournament_type, 4)
 
     tournament = create_tournament_record(
@@ -1628,6 +1712,10 @@ def create_tournament():
         locked_player_count=data.get('locked_player_count'),
     )
     tournament.card_count = card_count
+    tournament.prize_schedule = prize_schedule
+    if prize_schedule:
+        tournament.current_player_count = 0
+        tournament.prize_pool_amount = 0.0
     tournament.turn_duration_seconds = turn_duration_seconds
     if _is_pilot_economy_enabled():
         tournament.prize_pool_amount = 0.0
@@ -1636,7 +1724,7 @@ def create_tournament():
         start_option=normalized_option,
         scheduled_start_at=scheduled_start_at,
         custom_time_str=normalized_custom_time,
-        fallback_option='seats_filled',
+        fallback_option='cancel_refund' if prize_schedule else 'seats_filled',
     )
     db.session.add(schedule)
     if promotional:
@@ -1669,9 +1757,10 @@ def create_tournament():
         return jsonify({'error': error_msg}), 402
 
     if charge_result.get('payment_required'):
-        participant.transaction_id = str(charge_result.get('transaction_id') or '')
-        tournament.current_player_count = 0
-        tournament.prize_pool_amount = 0.0
+        if not prize_schedule:
+            participant.transaction_id = str(charge_result.get('transaction_id') or '')
+            tournament.current_player_count = 0
+            tournament.prize_pool_amount = 0.0
         db.session.commit()
         return jsonify({
             'tournament': _serialize_tournament(tournament),
@@ -1716,6 +1805,9 @@ def join_tournament(tournament_id):
     tournament = Tournament.query.filter_by(id=tournament_id).with_for_update().first_or_404()
     if tournament.status != 'open':
         return jsonify({'error': 'Tournament is not open'}), 400
+    if (tournament.prize_schedule and tournament.schedule and tournament.schedule.scheduled_start_at
+            and tournament.schedule.scheduled_start_at <= datetime.utcnow()):
+        return jsonify({'error': 'The paid tournament entry deadline has passed'}), 400
 
     if tournament.is_promotional and tournament.creator_id == user_id:
         return jsonify({'error': 'The promotional tournament host cannot join as a player'}), 403
@@ -1741,7 +1833,8 @@ def join_tournament(tournament_id):
         db.session.rollback()
         return jsonify({'error': charge_result}), 402
     if charge_result.get('payment_required'):
-        participant.transaction_id = str(charge_result.get('transaction_id') or '')
+        if not tournament.prize_schedule:
+            participant.transaction_id = str(charge_result.get('transaction_id') or '')
         db.session.commit()
         return jsonify({
             'message': 'Complete payment to join the tournament',
@@ -1848,6 +1941,8 @@ def vote_tournament_lock_rest(tournament_id):
 @tournament_bp.route('/<int:tournament_id>/generate-bracket', methods=['POST'])
 def generate_bracket(tournament_id):
     tournament = Tournament.query.get_or_404(tournament_id)
+    if tournament.prize_schedule:
+        return lock_tournament(tournament_id)
     if tournament.status not in {'locked', 'open'}:
         return jsonify({'error': 'Tournament must be open or locked'}), 400
 
@@ -2126,6 +2221,21 @@ def process_scheduled_events():
         tournament = Tournament.query.get(schedule.tournament_id)
         if tournament is None or tournament.status != 'open':
             continue
+        if tournament.prize_schedule:
+            if not current_app.config.get('REAL_MONEY_ENABLED'):
+                continue
+            try:
+                if cancel_open_paid_tournament(tournament, when_underfilled=True):
+                    db.session.commit()
+                    _emit_tournament_updated(tournament)
+                else:
+                    locked, _error = _perform_tournament_lock(tournament)
+                    if not locked:
+                        db.session.rollback()
+            except Exception:
+                db.session.rollback()
+                current_app.logger.exception('Paid tournament deadline processing failed')
+            continue
         registered = TournamentParticipant.query.filter_by(
             tournament_id=tournament.id, status='registered'
         ).count()
@@ -2141,6 +2251,20 @@ def process_scheduled_events():
                     'message': 'Scheduled start time passed — this tournament will start as soon as all seats are filled.',
                 }, room=_tournament_room(tournament.id))
             _emit_tournament_updated(tournament)
+
+    # Resume results that finished while real-money settlement was paused.
+    if current_app.config.get('REAL_MONEY_ENABLED'):
+        ready_ids = db.session.query(Tournament.id).filter(
+            Tournament.status == 'in_progress', Tournament.prize_schedule.isnot(None),
+            Tournament.winner_id.isnot(None), Tournament.runner_up_id.isnot(None),
+        ).all()
+        for (tournament_id,) in ready_ids:
+            tournament = Tournament.query.filter_by(id=tournament_id).populate_existing().with_for_update().one()
+            if tournament.status == 'in_progress':
+                _maybe_finalize(tournament)
+            db.session.commit()
+            if tournament.status == 'completed':
+                _emit_tournament_updated(tournament)
 
     # 2) Expired no-show roll deadlines
     rolls = MatchRoll.query.filter(

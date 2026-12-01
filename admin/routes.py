@@ -278,13 +278,21 @@ def force_start_route(tournament_id):
 @admin_bp.route('/tournaments/<int:tournament_id>/complete', methods=['POST'])
 @admin_required
 def complete_tournament_route(tournament_id):
-    return jsonify(complete_tournament(tournament_id, session['user_id']))
+    try:
+        return jsonify(complete_tournament(tournament_id, session['user_id']))
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
 
 
 @admin_bp.route('/tournaments/<int:tournament_id>/cancel', methods=['POST'])
 @admin_required
 def cancel_tournament_route(tournament_id):
-    return jsonify(cancel_tournament(tournament_id, session['user_id']))
+    try:
+        return jsonify(cancel_tournament(tournament_id, session['user_id']))
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
 
 
 @admin_bp.route('/logs', methods=['GET'])

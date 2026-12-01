@@ -32,6 +32,7 @@ from services.cup_event_service import (
     apply_cup_event_details,
     serialize_cup_event_details,
 )
+from services.tournament_prize_service import prize_preview
 
 
 def log_admin_action(admin_user_id, action, entity_type=None, entity_id=None, summary=None, details=None):
@@ -176,6 +177,9 @@ def list_tournaments():
             'status': tournament.status,
             'entry_fee': tournament.entry_fee,
             'prize_pool_amount': tournament.prize_pool_amount,
+            'prize_preview': prize_preview(tournament) if tournament.prize_schedule else None,
+            'prize_platform_amount': (float(tournament.prize_platform_amount)
+                                      if tournament.prize_platform_amount is not None else None),
             'current_player_count': tournament.current_player_count,
             'max_players': tournament.max_players,
             'creator_id': tournament.creator_id,
@@ -193,6 +197,14 @@ def list_tournaments():
 
 def cancel_tournament(tournament_id, admin_user_id=None):
     tournament = Tournament.query.get_or_404(tournament_id)
+    if tournament.prize_schedule:
+        from controllers.tournament_controller import cancel_open_paid_tournament
+
+        if cancel_open_paid_tournament(tournament) and admin_user_id:
+            log_admin_action(admin_user_id, 'tournament.cancel', entity_type='tournament',
+                             entity_id=tournament.id, summary='Cancelled paid tournament and credited entry refunds')
+        db.session.commit()
+        return {'tournament_id': tournament.id, 'status': tournament.status}
     tournament.status = 'cancelled'
     tournament.completed_at = tournament.completed_at or datetime.utcnow()
 
@@ -366,6 +378,8 @@ def reopen_empty_tournament(tournament_id, admin_user_id):
 def complete_tournament(tournament_id, admin_user_id=None):
     """Admin force-completes a tournament (no prize auto-award)."""
     tournament = Tournament.query.get_or_404(tournament_id)
+    if tournament.prize_schedule:
+        raise ValueError('This paid tournament must complete through its match results')
     tournament.status = 'completed'
     tournament.completed_at = tournament.completed_at or datetime.utcnow()
 
@@ -430,6 +444,9 @@ def get_tournament_detail(tournament_id):
         'status': tournament.status,
         'entry_fee': tournament.entry_fee,
         'prize_pool_amount': tournament.prize_pool_amount,
+        'prize_preview': prize_preview(tournament),
+        'prize_platform_amount': (float(tournament.prize_platform_amount)
+                                  if tournament.prize_platform_amount is not None else None),
         'current_player_count': tournament.current_player_count,
         'max_players': tournament.max_players,
         'creator_id': tournament.creator_id,

@@ -792,11 +792,13 @@
                     <td>${tournament.status}</td>
                     <td>${tournament.current_player_count}/${tournament.max_players}</td>
                     <td>${tournament.entry_fee}</td>
-                    <td>${tournament.prize_pool_amount}</td>
+                    <td>${tournament.prize_pool_amount}${tournament.prize_preview ? `
+                        <br><small>${tournament.prize_preview.estimated ? 'Estimated prizes' : 'Player prizes'} E${Number(tournament.prize_preview.total).toFixed(2)}</small>
+                        ${tournament.prize_platform_amount === null ? '' : `<br><small>Platform share E${Number(tournament.prize_platform_amount).toFixed(2)}</small>`}` : ''}</td>
                     <td>
                         <button data-action="lockTournament" data-id="${tournament.id}">Lock</button>
                         <button data-action="startTournament" data-id="${tournament.id}">Start</button>
-                        ${tournament.tournament_type !== 'cup' && ['open', 'locked', 'in_progress'].includes(tournament.status) ? `<button data-action="cancelTournament" data-id="${tournament.id}">Cancel tournament</button>` : ''}
+                        ${tournament.tournament_type !== 'cup' && (tournament.prize_preview ? tournament.status === 'open' : ['open', 'locked', 'in_progress'].includes(tournament.status)) ? `<button data-action="cancelTournament" data-id="${tournament.id}">Cancel tournament</button>` : ''}
                         ${tournament.tournament_type === 'cup' && tournament.status !== 'cancelled' && tournament.status !== 'completed' ? `<button data-action="revokeCup" data-id="${tournament.id}">Revoke Cup</button>` : ''}
                     </td>
                 `;

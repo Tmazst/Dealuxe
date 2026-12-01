@@ -137,6 +137,13 @@ def ensure_tournament_schema():
     if db.engine.name != 'sqlite':
         return
 
+    for name, sql_type in (
+        ('prize_schedule', 'JSON'), ('prize_platform_amount', 'NUMERIC(12, 2)'),
+    ):
+        if not _table_has_column('tournaments', name):
+            db.session.execute(text(f'ALTER TABLE tournaments ADD COLUMN {name} {sql_type}'))
+    db.session.commit()
+
     # with db.session.begin():
     #     for table_name, column_definition in [
     #         ('users', 'is_super_admin BOOLEAN DEFAULT 0'),
@@ -1081,6 +1088,8 @@ class Tournament(db.Model):
     turn_duration_seconds = db.Column(db.Integer, nullable=False, default=300, server_default='300')
     entry_fee = db.Column(db.Float, nullable=False, default=10.0)
     prize_pool_amount = db.Column(db.Float, nullable=False, default=0.0)
+    prize_schedule = db.Column(db.JSON(none_as_null=True), nullable=True)
+    prize_platform_amount = db.Column(db.Numeric(12, 2), nullable=True)
     max_players = db.Column(db.Integer, nullable=False)
     current_player_count = db.Column(db.Integer, nullable=False, default=1)
     status = db.Column(db.String(20), nullable=False, default='open')

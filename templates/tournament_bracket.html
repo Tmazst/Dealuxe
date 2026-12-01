@@ -629,11 +629,16 @@
                     <div class="medal-player" id="runner-up-name">---</div>
                     <div class="medal-prize" id="runner-up-prize">{% if config.PILOT_MODE %}Placement recorded{% else %}E0{% endif %}</div>
                 </div>
-                <div class="medal-card">
+                <div class="medal-card" id="third-place-medal">
                     <div class="medal-icon">🥉</div>
                     <div class="medal-placement">3rd Place</div>
                     <div class="medal-player" id="third-place-name">---</div>
                     <div class="medal-prize" id="third-place-prize">{% if config.PILOT_MODE %}Placement recorded{% else %}E0{% endif %}</div>
+                </div>
+                <div class="medal-card" id="fourth-place-medal" style="display:none">
+                    <div class="medal-placement">4th Place</div>
+                    <div class="medal-player" id="fourth-place-name"></div>
+                    <div class="medal-prize" id="fourth-place-prize"></div>
                 </div>
             </div>
         </div>
@@ -1086,6 +1091,9 @@
             fill('winner-name', 'winner-prize', 1);
             fill('runner-up-name', 'runner-up-prize', 2);
             fill('third-place-name', 'third-place-prize', 3);
+            fill('fourth-place-name', 'fourth-place-prize', 4);
+            document.getElementById('third-place-medal').style.display = byPlacement[3]?.user_id ? '' : 'none';
+            document.getElementById('fourth-place-medal').style.display = byPlacement[4]?.user_id ? '' : 'none';
             section.style.display = 'block';
         }
 

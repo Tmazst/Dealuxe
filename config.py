@@ -24,6 +24,7 @@ def build_pilot_economy_config(environ=None):
     """Build the Version 3 pilot flags and reject unsafe combinations."""
     environ = os.environ if environ is None else environ
     pilot_mode = _env_bool(environ, 'PILOT_MODE', default=False)
+    from services.tournament_prize_service import build_prize_schedules
     paid_entry = _env_bool(environ, 'PAID_TOURNAMENT_ENTRY_ENABLED', default=False)
     cash_prizes = _env_bool(environ, 'CASH_PRIZES_ENABLED', default=False)
     pilot_credits = _env_bool(environ, 'PILOT_CREDITS_ENABLED', default=pilot_mode)
@@ -73,6 +74,9 @@ def build_pilot_economy_config(environ=None):
         raise RuntimeError('CUP_CASH_PAYOUTS_ENABLED is not available in Version 3')
 
     return {
+        'TOURNAMENT_PRIZE_SCHEDULES_ENABLED': _env_bool(environ, 'TOURNAMENT_PRIZE_SCHEDULES_ENABLED'),
+        'TOURNAMENT_PRIZE_SCHEDULES': build_prize_schedules(environ),
+        'TOURNAMENT_FILL_HOURS': _env_positive_number(environ, 'TOURNAMENT_FILL_HOURS', 24, integer=True),
         'PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED': _env_bool(environ, 'PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED', default=False),
         'PILOT_MODE': pilot_mode,
         'PAID_TOURNAMENT_ENTRY_ENABLED': paid_entry,

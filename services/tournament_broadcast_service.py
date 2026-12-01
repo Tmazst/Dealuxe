@@ -110,14 +110,16 @@ def queue_tournament_results(tournament):
         return None
     pilot = bool(current_app.config.get('PILOT_MODE'))
     prize_rows = {
-        row.placement: row.prize_amount
+        row.placement: row
         for row in TournamentPrizePool.query.filter_by(tournament_id=tournament.id).all()
     }
     qualification = CupQualification.query.filter_by(
         source_tournament_id=tournament.id
     ).first()
-    placements = ((1, tournament.winner_id), (2, tournament.runner_up_id), (3, tournament.third_place_id))
-    labels = {1: '1st', 2: '2nd', 3: '3rd'}
+    placements = [(1, tournament.winner_id), (2, tournament.runner_up_id), (3, tournament.third_place_id)]
+    if tournament.prize_schedule and 4 in prize_rows:
+        placements.append((4, prize_rows[4].user_id))
+    labels = {1: '1st', 2: '2nd', 3: '3rd', 4: '4th'}
     label = 'PROMOTIONAL TOURNAMENT — ' if tournament.is_promotional else ''
     lines = [f'🏆 {label}{tournament.tournament_name} Results', '']
     if tournament.is_promotional and not tournament.promotional_wallet_payouts:
@@ -132,7 +134,8 @@ def queue_tournament_results(tournament):
             placement == 1 and qualification is not None
             and qualification.status in {'qualified', 'checked_in'}
         ) else ''
-        lines.append(f'{labels[placement]}: {user.username} — {_amount(prize_rows.get(placement), pilot)}{suffix}')
+        row = prize_rows.get(placement)
+        lines.append(f'{labels[placement]}: {user.username} — {_amount(row.prize_amount if row else None, pilot)}{suffix}')
     lines.extend(['', 'Congratulations to all players!'])
     return _queue(tournament, 'results', '\n'.join(lines))
 

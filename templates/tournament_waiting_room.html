@@ -619,7 +619,7 @@
                     </div>
                     <div class="info-box">
                         <div class="info-box-label">{% if config.PILOT_MODE %}Pilot Goal{% else %}Total Prize Pool{% endif %}</div>
-                        <div class="info-box-value" id="prize-pool">{% if config.PILOT_MODE %}QUALIFY{% else %}E40{% endif %}</div>
+                        <div class="info-box-value" id="prize-pool">{% if config.PILOT_MODE %}QUALIFY{% else %}—{% endif %}</div>
                     </div>
                 </div>
 
@@ -628,15 +628,18 @@
                     <h4>{% if config.PILOT_MODE %}🏆 Placement &amp; Qualification{% else %}💰 Prize Distribution{% endif %}</h4>
                     <div class="prize-item">
                         <span><span class="prize-medal">🥇</span> 1st Place</span>
-                        <span class="prize-amount" id="prize-1st">{% if config.PILOT_MODE %}Cup qualifier{% else %}E20{% endif %}</span>
+                        <span class="prize-amount" id="prize-1st">{% if config.PILOT_MODE %}Cup qualifier{% else %}—{% endif %}</span>
                     </div>
                     <div class="prize-item">
                         <span><span class="prize-medal">🥈</span> 2nd Place</span>
-                        <span class="prize-amount" id="prize-2nd">{% if config.PILOT_MODE %}Placement recorded{% else %}E5{% endif %}</span>
+                        <span class="prize-amount" id="prize-2nd">{% if config.PILOT_MODE %}Placement recorded{% else %}—{% endif %}</span>
                     </div>
                     <div class="prize-item">
                         <span><span class="prize-medal">🥉</span> 3rd Place</span>
-                        <span class="prize-amount" id="prize-3rd">{% if config.PILOT_MODE %}Placement recorded{% else %}E2.40{% endif %}</span>
+                        <span class="prize-amount" id="prize-3rd">{% if config.PILOT_MODE %}Placement recorded{% else %}—{% endif %}</span>
+                    </div>
+                    <div class="prize-item" id="fourth-prize-row" style="display:none">
+                        <span>4th Place</span><span class="prize-amount" id="prize-4th"></span>
                     </div>
                 </div>
             </div>
@@ -795,9 +798,16 @@
             tournamentStatus = data.status || tournamentStatus;
             document.getElementById('tournament-name').textContent = (data.is_promotional ? 'PROMOTIONAL — ' : '') + (data.tournament_name || 'Tournament');
             document.getElementById('tournament-type').textContent = (data.tournament_type || 'STANDARD').toUpperCase();
-            document.getElementById('current-players').textContent = data.current_players ?? 0;
+            document.getElementById('current-players').textContent = data.current_players ?? data.current_player_count ?? 0;
             document.getElementById('max-players-count').textContent = data.max_players || 4;
-            if (data.is_promotional && !data.wallet_payouts_enabled) {
+            const prizeIds = ['prize-1st', 'prize-2nd', 'prize-3rd', 'prize-4th'];
+            prizeIds.forEach((id, index) => {
+                document.getElementById(id).closest('.prize-item').style.display = index === 3 ? 'none' : '';
+            });
+            if (data.status === 'cancelled') {
+                document.getElementById('prize-pool').textContent = 'Cancelled';
+                prizeIds.forEach(id => document.getElementById(id).closest('.prize-item').style.display = 'none');
+            } else if (data.is_promotional && !data.wallet_payouts_enabled) {
                 document.getElementById('prize-pool').textContent = 'No prize deposits';
                 ['prize-1st', 'prize-2nd', 'prize-3rd'].forEach(id => document.getElementById(id).textContent = 'Placement recorded');
             } else if (pilotMode || data.cash_prizes_enabled === false) {
@@ -806,13 +816,14 @@
                 document.getElementById('prize-2nd').textContent = 'Placement recorded';
                 document.getElementById('prize-3rd').textContent = 'Placement recorded';
             } else {
-                // Version 2 full-bracket prize presentation.
-                const FULL_POT_BY_TYPE = { standard: 40, premium: 80, deluxe: 160 };
-                const fullPot = FULL_POT_BY_TYPE[data.tournament_type] ?? (data.prize_pool || 40);
-                document.getElementById('prize-pool').textContent = 'E' + fullPot.toFixed(2);
-                document.getElementById('prize-1st').textContent = 'E' + (fullPot * 0.5).toFixed(2);
-                document.getElementById('prize-2nd').textContent = 'E' + (fullPot * 0.125).toFixed(2);
-                document.getElementById('prize-3rd').textContent = 'E' + (fullPot * 0.06).toFixed(2);
+                const preview = data.prize_preview || {total: 0, placements: []};
+                document.getElementById('prize-pool').textContent = 'E' + Number(preview.total).toFixed(2);
+                prizeIds.forEach((id, index) => {
+                    const element = document.getElementById(id);
+                    const prize = preview.placements.find(row => row.placement === index + 1);
+                    element.closest('.prize-item').style.display = prize ? '' : 'none';
+                    if (prize) element.textContent = 'E' + Number(prize.amount).toFixed(2);
+                });
             }
 
             // Update lock controls based on lock mode + consensus votes (D3)
@@ -863,7 +874,8 @@
                         const remaining = Math.max(0, Math.floor((target - Date.now()) / 1000));
                         const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
                         const ss = String(remaining % 60).padStart(2, '0');
-                        scheduleMsgText.textContent = `${data.schedule_message} Starts in ${mm}:${ss}.`;
+                        const countdownLabel = data.schedule.fallback_option === 'cancel_refund' ? 'Entry deadline in' : 'Starts in';
+                        scheduleMsgText.textContent = `${data.schedule_message} ${countdownLabel} ${mm}:${ss}.`;
                         if (remaining <= 0) clearInterval(window.__scheduleTick);
                     }, 1000);
                 }

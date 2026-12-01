@@ -10,6 +10,7 @@ instance/*.sqlite3
 # Local tests and test-runner files
 tests/
 test_*
+!test_tournament_prize_schedules.py
 *_test.py
 *.test.*
 *.spec.*

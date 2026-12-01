@@ -208,7 +208,7 @@
                 {% if config.PILOT_MODE %}
                 <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> Entry uses 10 non-withdrawable promotional credit.</p>
                 {% else %}
-                <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> E10.00 entry fee. Live knockout tournament brackets. Winners prizes are paid instantly.</p>
+                <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}E2, E5 or E10 entry. See the prize breakdown for each bracket.{% else %}E10.00 entry fee. Live knockout tournament brackets.{% endif %}</p>
                 {% endif %}
             </div>
             <aside class="prize-board" aria-label="{% if config.PILOT_MODE %}Pilot qualification path{% else %}Tournament prize breakdown{% endif %}">
@@ -224,6 +224,9 @@
                 {% else %}
                 <div class="board-top"><span class="board-title">Prize pool breakdown</span><span class="live-pill"><i class="fa-solid fa-circle"></i> LIVE GAMES</span></div>
                 <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 70px; height:auto; ">
+                {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}
+                <div class="prize-total"><span>Paid placements</span><strong>Top 2 / Top 4</strong><small>Top two for E2, top four for E5 and E10</small></div>
+                {% else %}
                 <div class="prize-total"><span>Win up to</span><strong>E80.00</strong><small>per tournament</small></div>
                 <div class="prize-ladder">
                     <div class="ladder-row"><img class="tournament_badge" src="/static/images/deluxe.png" alt="badge"><span>Deluxe - 16 players</span><strong>E80</strong></div>
@@ -231,11 +234,12 @@
                     <div class="ladder-row"><img class="tournament_badge" src="/static/images/standard.png" alt="badge"><span>Standard - 4 Players</span><strong>E20</strong></div>
                 </div>
                 {% endif %}
+                {% endif %}
             </aside>
         </section>
 
         <section class="prize-strip" aria-label="Tournament highlights">
-            <article><i class="fa-solid fa-ticket"></i><div><span>Entry</span><strong>{% if config.PILOT_MODE %}E10 promotional credit{% else %}E10 per player{% endif %}</strong></div></article>
+            <article><i class="fa-solid fa-ticket"></i><div><span>Entry</span><strong>{% if config.PILOT_MODE %}E10 promotional credit{% elif config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}E2, E5 or E10 per player{% else %}E10 per player{% endif %}</strong></div></article>
             <article><i class="fa-solid fa-users"></i><div><span>Formats</span><strong>4, 8 &amp; 16-player brackets</strong></div></article>
             <article><i class="fa-solid fa-ranking-star"></i><div><span>Reward</span><strong>{% if config.PILOT_MODE %}Placement progress and Cup qualification{% else %}Live results and prize placements{% endif %}</strong></div></article>
         </section>
@@ -281,24 +285,31 @@
                 <div class="modal-head">
                     <div>
                         <h3 id="createModalTitle"><i class="fa-solid fa-trophy" style="color:var(--gold); margin-right:8px;"></i>Create a tournament</h3>
-                        <p>{% if config.PILOT_MODE %}Choose a bracket size and use E10 promotional credit to reserve your seat.{% else %}Choose a bracket size and pay the E10.00 entry fee to reserve your seat.{% endif %}</p>
+                        <p>{% if config.PILOT_MODE %}Choose a bracket size and use E10 promotional credit to reserve your seat.{% else %}Choose a bracket size and entry fee to reserve your seat.{% endif %}</p>
                     </div>
                     <button class="modal-close" type="button" id="createModalClose" aria-label="Close">&times;</button>
                 </div>
                 <div class="type-grid" id="typeGrid">
                     <button class="type-option selected" type="button" data-type="standard" data-max="4">
                         <img src="/static/images/standard.png" alt="Standard">
-                        <strong>Standard</strong><small>4 players &middot; {% if config.PILOT_MODE %}Position 1 qualifies{% else %}E20 top prize{% endif %}</small>
+                        <strong>Standard</strong><small>4 players{% if config.PILOT_MODE %} &middot; Position 1 qualifies{% endif %}</small>
                     </button>
                     <button class="type-option" type="button" data-type="premium" data-max="8">
                         <img src="/static/images/premium.png" alt="Premium">
-                        <strong>Premium</strong><small>8 players &middot; {% if config.PILOT_MODE %}Position 1 qualifies{% else %}E40 top prize{% endif %}</small>
+                        <strong>Premium</strong><small>8 players{% if config.PILOT_MODE %} &middot; Position 1 qualifies{% endif %}</small>
                     </button>
                     <button class="type-option" type="button" data-type="deluxe" data-max="16">
                         <img src="/static/images/deluxe.png" alt="Deluxe">
-                        <strong>Deluxe</strong><small>16 players &middot; {% if config.PILOT_MODE %}Position 1 qualifies{% else %}E80 top prize{% endif %}</small>
+                        <strong>Deluxe</strong><small>16 players{% if config.PILOT_MODE %} &middot; Position 1 qualifies{% endif %}</small>
                     </button>
                 </div>
+                {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED and not config.PILOT_MODE %}
+                <div class="form-field" id="paidEntryFeeField">
+                    <label for="paidEntryFee">Entry fee per player</label>
+                    <select id="paidEntryFee"><option value="2">E2</option><option value="5">E5</option><option value="10" selected>E10</option></select>
+                    <small>Paid brackets start only when every seat is filled. If the deadline passes, entries are refunded to your uMshova wallet.</small>
+                </div>
+                {% endif %}
                 <div class="form-field">
                     <label for="tournamentName">Tournament name <span style="text-transform:none; font-weight:400;">(optional)</span></label>
                     <input type="text" id="tournamentName" placeholder="e.g. Friday Night Showdown" maxlength="80">
@@ -456,7 +467,6 @@
         function labelForStatus(status) { return { open: 'Open seats', locked: 'Bracket locked', in_progress: 'Live now', completed: 'Complete' }[status] || status; }
         // Advertised top prize (1st place at a FULL bracket) - fixed per type so a
         // partially-filled tournament never shows a misleading "win E10" figure.
-        const TOP_PRIZE_BY_TYPE = { standard: 20, premium: 40, deluxe: 80 };
 
         function formatCupDate(value) {
             if (!value) return 'Date to be announced';
@@ -535,18 +545,17 @@
             }
             grid.innerHTML = ordinaryTournaments.map((tournament) => {
                 const cashPrizesEnabled = !pilotMode && tournament.cash_prizes_enabled !== false;
-                const prizePool = TOP_PRIZE_BY_TYPE[tournament.type] ?? (amount(tournament.prize_pool) * 0.5);
+                const prizePool = amount(tournament.prize_preview?.placements?.[0]?.amount);
                 const current = amount(tournament.current_players);
                 const maximum = Math.max(amount(tournament.max_players), 1);
                 const progress = Math.min((current / maximum) * 100, 100);
                 const canJoin = tournament.status === 'open';
                 const isComplete = tournament.status === 'completed';
                 const createdAtLabel = formatTournamentCreatedAt(tournament.created_at);
-                // Final placement list (1st/2nd/3rd + prize amounts) once the bracket is over.
                 const podium = isComplete && Array.isArray(tournament.podium) ? tournament.podium : null;
-                const podiumHtml = podium && podium.length ? `<div class="card-podium">${[1, 2, 3].map((p) => {
-                    const entry = podium.find((e) => Number(e.placement) === p) || {};
-                    const medal = p === 1 ? '🥇' : p === 2 ? '🥈' : '🥉';
+                const podiumHtml = podium && podium.length ? `<div class="card-podium">${podium.map((entry) => {
+                    const p = Number(entry.placement);
+                    const medal = {1: '🥇', 2: '🥈', 3: '🥉', 4: '4th'}[p];
                     const qualifierLabel = entry.qualification_status === 'duplicate_win'
                         ? 'Already qualified'
                         : 'Cup qualifier';
@@ -560,7 +569,9 @@
                         : "deluxe";
                 // Completed cards show the results podium (and explicitly close
                 // the door to new joinings) instead of the advertised prize.
-                const resultBody = isComplete
+                const resultBody = tournament.status === 'cancelled'
+                    ? '<div class="card-prize completed-note"><span>Tournament cancelled</span></div>'
+                    : isComplete
                     ? (podiumHtml || '<div class="card-prize completed-note"><span>Tournament finished</span><strong>🎊</strong></div>')
                         + '<div class="slots completed-note"><span>🔒 No new joinings — bracket closed</span></div>'
                     : (cashPrizesEnabled
@@ -700,10 +711,23 @@
             });
         });
 
-        document.getElementById('promotionalTournament')?.addEventListener('change', (event) => {
-            document.getElementById('createSubmitBtn').textContent = event.target.checked ? 'Create promotional tournament (host only)' : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}'Create & pay E10.00'{% endif %};
-            if (event.target.checked) document.getElementById('autoLock').checked = false;
+        const promotionalTournament = document.getElementById('promotionalTournament');
+        const paidEntryFee = document.getElementById('paidEntryFee');
+        function updateEntryChoice() {
+            const promotional = Boolean(promotionalTournament?.checked);
+            if (paidEntryFee) {
+                document.getElementById('paidEntryFeeField').hidden = promotional;
+                paidEntryFee.disabled = promotional;
+            }
+            document.getElementById('createSubmitBtn').textContent = promotional
+                ? 'Create promotional tournament (host only)'
+                : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}`Create & pay E${Number(paidEntryFee?.value || 10).toFixed(2)}`{% endif %};
+        }
+        promotionalTournament?.addEventListener('change', () => {
+            if (promotionalTournament.checked) document.getElementById('autoLock').checked = false;
+            updateEntryChoice();
         });
+        paidEntryFee?.addEventListener('change', updateEntryChoice);
 
         document.getElementById('createSubmitBtn').addEventListener('click', async (event) => {
             const btn = event.currentTarget;
@@ -722,6 +746,7 @@
                     body: JSON.stringify({
                         is_promotional: document.getElementById('promotionalTournament')?.checked || false,
                         tournament_type: selectedType,
+                        entry_fee: paidEntryFee && !paidEntryFee.disabled ? Number(paidEntryFee.value) : undefined,
                         card_count: Number(document.getElementById('startingCardCount').value),
                         turn_duration_seconds: Number(document.getElementById('turnDuration').value),
                         tournament_name: name || undefined,

@@ -244,7 +244,7 @@ def _validate_server_contract(callback, transaction):
 
 def _apply_entry_fee(transaction, callback):
     player = db.session.get(Player, transaction.player_id)
-    tournament = db.session.get(Tournament, transaction.tournament_id)
+    tournament = Tournament.query.filter_by(id=transaction.tournament_id).populate_existing().with_for_update().first()
     if player is None or tournament is None:
         _reject('entry_context_missing', transaction)
     if _decimal_amount(tournament.entry_fee) != callback.amount:
@@ -261,6 +261,28 @@ def _apply_entry_fee(transaction, callback):
         return tournament.id, player.user_id
 
     now = datetime.utcnow()
+    if tournament.prize_schedule and (
+        tournament.status != 'open' or tournament.current_player_count >= tournament.max_players
+        or (tournament.schedule and tournament.schedule.scheduled_start_at
+            and tournament.schedule.scheduled_start_at <= now)
+    ):
+        participant = TournamentParticipant.query.filter_by(
+            tournament_id=tournament.id, user_id=player.user_id, status='pending', payment_status='pending',
+        ).first()
+        if participant is None:
+            _reject('participant_state_mismatch', transaction)
+        from controllers.tournament_controller import approve_withdrawal_refund
+
+        participant.payment_completed_at = now
+        participant.transaction_id = callback.gateway_transaction_id
+        participant.external_payment_id = callback.external_ref_id
+        participant.paid_amount = float(callback.amount)
+        participant.payment_method = 'mojapos'
+        participant.status = 'withdrawn'
+        participant.withdrew_at = now
+        approve_withdrawal_refund(participant)
+        transaction.reconciliation_code = 'settled_refunded_to_wallet'
+        return tournament.id, player.user_id
     changed = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id,
         user_id=player.user_id,
@@ -385,7 +407,7 @@ def reconcile_payment_callback(callback, *, via_status_lookup=False):
         transaction.reconciled_at = datetime.utcnow()
         if via_status_lookup:
             transaction.reconciliation_code = 'settled_status_lookup'
-        else:
+        elif transaction.reconciliation_code != 'settled_refunded_to_wallet':
             transaction.reconciliation_code = (
                 'settled' if callback.status == 'completed' else 'gateway_failed'
             )
