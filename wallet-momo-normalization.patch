@@ -1,0 +1,50 @@
+diff --git a/services/contact_validator.py b/services/contact_validator.py
+index 32b9619..3d48899 100644
+--- a/services/contact_validator.py
++++ b/services/contact_validator.py
+@@ -71,6 +71,18 @@ class ContactValidator:
+             )
+         return '+' + digits
+ 
++    @classmethod
++    def normalize_eswatini_mtn_momo_phone(cls, phone):
++        """Normalize a number in the Eswatini MTN mobile ranges for MoMo."""
++        message = 'Enter a valid Eswatini MTN MoMo number in your account settings (for example, +268 76 123 456).'
++        try:
++            normalized = cls.normalize_phone(phone, 'Eswatini')
++        except ContactValidationError:
++            raise ContactValidationError(message) from None
++        if not re.fullmatch(r'\+268(?:76|78)[0-9]{6}', normalized):
++            raise ContactValidationError(message)
++        return normalized
++
+     @classmethod
+     def to_openwa_chat_id(cls, phone, country=None):
+         """Convert a validated international number to OpenWA's chat ID form."""
+diff --git a/user/service.py b/user/service.py
+--- a/user/service.py
++++ b/user/service.py
+@@ -18,6 +18,7 @@ from database import (
+     get_player_by_user_id,
+ )
+ from services.cup_qualification_service import qualification_summary
++from services.contact_validator import ContactValidationError, ContactValidator
+ 
+ 
+ KYC_NOT_SUBMITTED = 'not_submitted'
+@@ -182,9 +183,13 @@ def initiate_topup(user, amount):
+         or current_app.config.get('MOJAPOS_EXPECTED_ENVIRONMENT') != 'LIVE'
+     ):
+         return {'success': False, 'error': 'Real wallet top-ups are paused'}
+-    phone_number = user.mobile_money_number or user.phone
+-    if not phone_number:
++    saved_phone = (user.mobile_money_number or '').strip() or (user.phone or '').strip()
++    if not saved_phone:
+         return {'success': False, 'error': 'Add a mobile money number before topping up'}
++    try:
++        phone_number = ContactValidator.normalize_eswatini_mtn_momo_phone(saved_phone)
++    except ContactValidationError as exc:
++        return {'success': False, 'error': str(exc)}
+     try:
+         amount = Decimal(str(amount))
+         if (

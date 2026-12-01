@@ -280,8 +280,8 @@ class TestUserAccount(unittest.TestCase):
         normalize = ContactValidator.normalize_eswatini_mtn_momo_phone
         for value in ('76123456', '076123456', '26876123456', '00268 76-123-456', '+268 (76) 123 456'):
             with self.subTest(value=value):
-                self.assertEqual(normalize(value), '+26876123456')
-        self.assertEqual(normalize('78 123 456'), '+26878123456')
+                self.assertEqual(normalize(value), '26876123456')
+        self.assertEqual(normalize('78 123 456'), '26878123456')
         for value in ('+27761234567', '+2687612345', '761234567', '7612abc6', '79123456'):
             with self.subTest(value=value), self.assertRaises(ContactValidationError):
                 normalize(value)
@@ -306,7 +306,7 @@ class TestUserAccount(unittest.TestCase):
             response = self.client.post('/account/topup', json={'amount': 1})
             self.assertEqual(response.status_code, 200, response.json)
             gateway.assert_called_once()
-            self.assertEqual(gateway.call_args.kwargs['data']['phoneNumber'], '+26878123456')
+            self.assertEqual(gateway.call_args.kwargs['data']['phoneNumber'], '26878123456')
 
     def test_wallet_topup_cannot_credit_real_balance_in_mock_mode(self):
         self._login(self.user)
