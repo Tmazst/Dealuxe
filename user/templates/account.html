@@ -100,12 +100,14 @@
             cursor: pointer;
             font-size: .9rem;
             color: #fff;
-            background: var(--accent);
+            background: linear-gradient(135deg, var(--accent-2), var(--accent));
             transition: .2s;
         }
         .btn:hover { background: var(--accent-2); }
-        .btn.gold { background: #d97706; }
-        .btn.gold:hover { background: #f59e0b; }
+        .btn.gold { background: linear-gradient(135deg, var(--gold), #f59e0b); color: #1a0836; box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+        .btn.gold:hover:not(:disabled) { background: linear-gradient(135deg, #fcd34d, var(--gold)); }
+        #wallet-topup { scroll-margin-top: 88px; }
+        #wallet-topup:target { outline: 2px solid var(--gold); outline-offset: 4px; }
         .btn.block { width: 100%; }
         .btn:disabled { opacity: .55; cursor: not-allowed; }
         .info-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--card-border); font-size: .92rem; }
@@ -429,7 +431,7 @@
                 <div class="info-row"><span>Win rate</span><strong>{{ '%.1f'|format(player.win_rate or 0) }}%</strong></div>
                 <div class="info-row"><span>Member since</span><strong>{{ user.created_at.strftime('%d %b %Y') if user.created_at else '—' }}</strong></div>
 
-                <div class="upload-block">
+                <div class="upload-block" id="wallet-topup" tabindex="-1">
                     <h3>💰 Top up wallet</h3>
                     {% if config.REAL_MONEY_ENABLED %}
                     <form id="walletTopupForm" method="post" action="{{ url_for('user.wallet_topup') }}"

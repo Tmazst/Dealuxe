@@ -9,8 +9,13 @@
     .account-widget .account-guest { display: none; align-items: center; gap: 8px; }
     .account-widget .account-link { color: #fff; text-decoration: none; font-weight: 700; font-size: .85rem; padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.07); transition: .2s; }
     .account-widget .account-link:hover { background: rgba(255,255,255,.15); }
-    .account-widget .account-link.account-primary { background: #2953bb; border-color: transparent; }
-    .account-widget .account-link.account-primary:hover { background: #3565d4; }
+    .account-widget .account-link.account-primary { background: linear-gradient(135deg, #3565d4, #2953bb); border-color: transparent; }
+    .account-widget .account-link.account-primary:hover { background: linear-gradient(135deg, #3565d4, #2449a6); }
+    .account-widget a.account-topup { display: none; flex: 0 0 38px; width: 38px; height: 38px; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,.32); border-radius: 12px; background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #1a0836; box-shadow: inset 0 1px 0 rgba(255,255,255,.36), 0 4px 14px rgba(0,0,0,.24); text-decoration: none; }
+    .account-widget a.account-topup:hover { background: linear-gradient(135deg, #fcd34d, #fbbf24); color: #1a0836; }
+    .account-widget a.account-topup:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+    .account-topup-icon { position: relative; display: grid; width: 20px; height: 14px; place-items: center; border: 1.6px solid currentColor; border-radius: 4px; font: 800 13px/1 system-ui, sans-serif; }
+    .account-topup-icon::before { position: absolute; top: -4px; left: 2px; width: 12px; border-top: 1.6px solid currentColor; border-radius: 2px; transform: rotate(-10deg); content: ''; }
     .account-widget .account-avatar { display: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #1a0836; font-weight: 800; font-size: 1rem; cursor: pointer; border: 2px solid rgba(255,255,255,.35); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
     .account-widget .account-avatar:hover { transform: scale(1.06); }
     .account-modal-overlay { position: fixed; inset: 0; z-index: 9000; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(5,8,16,.7); backdrop-filter: blur(5px); }
@@ -32,6 +37,11 @@
         <a class="account-link" href="/login">Log in</a>
         <a class="account-link account-primary" href="/register">Register</a>
     </div>
+    {% if config.REAL_MONEY_ENABLED %}
+    <a class="account-topup" id="accountTopup" href="/account#wallet-topup" aria-label="Top up wallet" title="Top up wallet">
+        <span class="account-topup-icon" aria-hidden="true">+</span>
+    </a>
+    {% endif %}
     <button class="account-avatar" id="accountAvatar" aria-label="Account" title="My account"></button>
 </div>
 
@@ -52,6 +62,7 @@
     'use strict';
     function $(id) { return document.getElementById(id); }
     var avatar = $('accountAvatar');
+    var topup = $('accountTopup');
     var guest = $('accountGuest');
     var modal = $('accountModal');
     var body = $('accountModalBody');
@@ -67,6 +78,7 @@
     function showGuest() {
         guest.style.display = 'inline-flex';
         avatar.style.display = 'none';
+        if (topup) topup.style.display = 'none';
     }
 
     function openModal() { modal.style.display = 'flex'; }
@@ -82,6 +94,7 @@
             var p = data.player || {};
             avatar.textContent = (u.username || '?').charAt(0).toUpperCase();
             avatar.style.display = 'inline-flex';
+            if (topup) topup.style.display = 'inline-flex';
             guest.style.display = 'none';
             avatar.onclick = openModal;
 

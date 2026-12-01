@@ -38,6 +38,8 @@
         .button { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border-radius: 10px; padding: 0 20px; font-weight: 800; font-size: .9rem; text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: transform .2s, box-shadow .2s, background .2s; }
         .button:hover { transform: translateY(-3px); }
         .button-primary { background: linear-gradient(135deg, var(--accent-1), #6d28d9); color: white; box-shadow: 0 14px 30px rgba(139,92,246,.3); }
+        .button-create { background: linear-gradient(135deg, #dc2626, #991b1b); box-shadow: inset 0 1px 0 rgba(255,255,255,.24), 0 12px 26px rgba(185,28,28,.32); }
+        .button-create:hover:not(:disabled) { background: linear-gradient(135deg, #dc2626, #b91c1c); }
         .button-secondary { color: white; background: rgba(255,255,255,.06); border-color: var(--line); }
         .hero-note { color: var(--muted); font-size: .79rem; margin: 14px 0 0; }
         .hero-note i { color: var(--success); margin-right: 6px; }
@@ -176,7 +178,7 @@
 
         <div style="max-width:1200px;margin:0 auto;" class="hero-actions">
             <!-- Connected to the create-tournament modal (POST /api/tournaments/create); hidden automatically when the player already has a tournament in progress -->
-            <a class="button button-primary" style="background-color: rgb(216, 8, 8) !important;" href="#" id="createTournamentBtn" aria-haspopup="dialog"><i class="fa-solid fa-trophy"></i> Create tournament</a>
+            <a class="button button-primary button-create" href="#" id="createTournamentBtn" aria-haspopup="dialog"><i class="fa-solid fa-trophy"></i> Create tournament</a>
             <!-- Connected to GET /api/tournaments/me/next-match; points at the player's next fixture (game room / bracket) or falls back to /lobby -->
             <a class="button button-secondary" href="#" id="nextMatchBtn"><i class="fa-regular fa-circle-play"></i> Next Match</a>
         </div>
@@ -365,7 +367,7 @@
                 </div>
                 <div class="modal-actions">
                     <button class="button button-secondary" type="button" id="createCancelBtn">Cancel</button>
-                    <button class="button button-primary" type="button" id="createSubmitBtn" style="background: linear-gradient(135deg, rgb(216, 8, 8), #b91c1c);"><i class="fa-solid fa-bolt"></i> {% if config.PILOT_MODE %}Create with 10 credits{% else %}Create &amp; pay E10.00{% endif %}</button>
+                    <button class="button button-primary button-create" type="button" id="createSubmitBtn"><i class="fa-solid fa-bolt"></i> {% if config.PILOT_MODE %}Create with 10 credits{% else %}Create &amp; pay E10.00{% endif %}</button>
                 </div>
             </div>
         </div>
