@@ -57,6 +57,11 @@
         .modal-head p { margin: 6px 0 0; color: var(--muted); font-size: .82rem; }
         .modal-close { background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
         .modal-close:hover { color: white; background: rgba(255,255,255,.08); }
+        .create-balances { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0 0 16px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--line); }
+        .create-balances > div { padding: 10px 12px; background: #211640; }
+        .create-balances dt { color: #d3cae5; font-size: .75rem; }
+        .create-balances dd { margin: 4px 0 0; color: var(--ink); font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+        #createPromoBalance { color: var(--gold); }
         .type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
         .type-option { position: relative; border: 1px solid var(--line); background: rgba(255,255,255,.045); border-radius: 12px; padding: 14px 10px; cursor: pointer; text-align: center; transition: .2s; }
         .type-option:hover { border-color: var(--accent-1); }
@@ -286,11 +291,15 @@
             <div class="modal" role="dialog" aria-modal="true" aria-labelledby="createModalTitle">
                 <div class="modal-head">
                     <div>
-                        <h3 id="createModalTitle"><i class="fa-solid fa-trophy" style="color:var(--gold); margin-right:8px;"></i>Create a tournament</h3>
+                        <h3 id="createModalTitle" tabindex="-1"><i class="fa-solid fa-trophy" style="color:var(--gold); margin-right:8px;"></i>Create a tournament</h3>
                         <p>{% if config.PILOT_MODE %}Choose a bracket size and use E10 promotional credit to reserve your seat.{% else %}Choose a bracket size and entry fee to reserve your seat.{% endif %}</p>
                     </div>
                     <button class="modal-close" type="button" id="createModalClose" aria-label="Close">&times;</button>
                 </div>
+                <dl class="create-balances">
+                    <div><dt>Real wallet</dt><dd id="createWalletBalance">Unavailable</dd></div>
+                    <div><dt>Promotional credits</dt><dd id="createPromoBalance">Unavailable</dd></div>
+                </dl>
                 <div class="type-grid" id="typeGrid">
                     <button class="type-option selected" type="button" data-type="standard" data-max="4">
                         <img src="/static/images/standard.png" alt="Standard">
@@ -675,14 +684,25 @@
         function openCreateModal() { createModal.classList.add('visible'); createModal.setAttribute('aria-hidden', 'false'); }
         function closeCreateModal() { createModal.classList.remove('visible'); createModal.setAttribute('aria-hidden', 'true'); }
 
+        function formatCreateBalance(value, prefix = '') {
+            if (value == null || value === '' || !Number.isFinite(Number(value))) return 'Unavailable';
+            return prefix + Number(value).toFixed(2);
+        }
+
         async function beginCreateTournament() {
             const createDestination = '/tournaments?create=1';
+            let account;
             try {
-                const res = await fetch('/api/auth/me', { headers: { 'Accept': 'application/json' } });
+                const res = await fetch('/api/auth/me', { cache: 'no-store', headers: { 'Accept': 'application/json' } });
                 if (!res.ok) { window.location.href = '/login?next=' + encodeURIComponent(createDestination); return; }
+                account = await res.json();
             } catch (err) { window.location.href = '/login?next=' + encodeURIComponent(createDestination); return; }
+            const player = account?.player;
+            document.getElementById('createWalletBalance').textContent = formatCreateBalance(player?.real_balance, 'E');
+            document.getElementById('createPromoBalance').textContent = formatCreateBalance(player?.promotional_credit_balance ?? player?.fake_balance);
             openCreateModal();
-            document.getElementById('tournamentName').focus();
+            createModal.querySelector('.modal').scrollTop = 0;
+            document.getElementById('createModalTitle').focus({ preventScroll: true });
             const currentUrl = new URL(window.location.href);
             if (currentUrl.searchParams.has('create')) {
                 currentUrl.searchParams.delete('create');
