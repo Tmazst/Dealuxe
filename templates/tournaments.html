@@ -106,7 +106,19 @@
         .prize-strip i { color: var(--gold); font-size: 1.4rem; width: 28px; text-align: center; }.prize-strip span { color: var(--muted); font-size: .75rem; display: block; margin-bottom: 3px; text-transform: uppercase; letter-spacing: .08em; }.prize-strip strong { color: white; font-size: .95rem; }
         .section-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 21px; }.section-head h2 { font-size: clamp(1.65rem, 3vw, 2.35rem); letter-spacing: -.04em; margin: 0; }.section-head p { color: var(--muted); margin: 8px 0 0; }.section-head a { color: var(--gold); text-decoration: none; white-space: nowrap; font-weight: 800; font-size: .88rem; }
         .filters { display: flex; flex-wrap: wrap; gap: 9px; }.filter { color: var(--muted); padding: 9px 13px; background: rgba(255,255,255,.045); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-weight: 700; transition: .2s; }.filter:hover, .filter.active { background: rgba(139,92,246,.24); border-color: var(--accent-1); color: white; }
-        .tournaments-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 18px; }.tournament-card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 15px; padding: 22px; overflow: hidden; transition: transform .25s, border-color .25s, box-shadow .25s; }.tournament-card:hover { transform: translateY(-6px); border-color: rgba(139,92,246,.8); box-shadow: 0 20px 45px rgba(0,0,0,.18); }
+        .tournaments-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 18px; }.tournament-card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 15px; padding: 22px; overflow: hidden; transition: transform .25s, border-color .25s, box-shadow .25s; }.tournament-card:hover { transform: translateY(-6px); border-color: rgba(139,92,246,.8); box-shadow: 0 20px 45px rgba(0,0,0,.18); }
+        .tournament-card.cash-tournament {
+            border-color: transparent;
+            background: linear-gradient(145deg, #332440, #1a152d 52%, #111724) padding-box,
+                        linear-gradient(135deg, var(--gold), #a88248 38%, #53405e 72%, #d2a962) border-box;
+        }
+        .tournament-card.cash-tournament:hover, .tournament-card.cash-tournament:focus-within {
+            box-shadow: 0 12px 30px rgba(255,228,107,.14);
+        }
+        .card-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+        .entry-badge { display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 999px; font-size: .73rem; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; }
+        .entry-badge.cash { color: #281a0b; background: linear-gradient(130deg, #fff4bb, var(--gold) 53%, #ebae51); box-shadow: inset 0 1px 0 rgba(255,255,255,.55); }
+        .entry-badge.credits { color: #e2d5ff; background: rgba(139,92,246,.20); border: 1px solid rgba(139,92,246,.38); }
         .cups-section { margin-bottom: 76px; }
         .cups-kicker { color: var(--gold); }
         .cups-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 20px; }
@@ -263,7 +275,7 @@
 
         <section class="section" id="tournaments" aria-labelledby="tournaments-title">
             <div class="section-head">
-                <div><div class="eyebrow"><i class="fa-solid fa-circle"></i> Choose your table</div><h2 id="tournaments-title">Tournament brackets</h2><p>{% if config.PILOT_MODE %}Pick an ordinary 4, 8 or 16-player bracket, use promotional credit and play to qualify for a Cup.{% else %}Pick an ordinary bracket, reserve your seat and play for the pool.{% endif %}</p></div>
+                <div><div class="eyebrow"><i class="fa-solid fa-circle"></i> Choose your table</div><h2 id="tournaments-title">Tournament brackets</h2><p>{% if config.PILOT_MODE %}Pick an ordinary 4, 8 or 16-player bracket, use promotional credit and play to qualify for a Cup.{% else %}Choose a cash or promotional-credit tournament and reserve your seat.{% endif %}</p></div>
                 <div class="filters" aria-label="Tournament filters">
                     <button class="filter" type="button" data-filter="all">All</button>
                     <button class="filter active" type="button" data-filter="open">Open</button>
@@ -404,7 +416,6 @@
     <script>
         const socket = io({ transports: {{ config.SOCKET_TRANSPORTS|tojson }} });
         const pilotMode = {{ config.PILOT_MODE|tojson }};
-        const isMainHome = {{ (request.path == '/')|tojson }};
         let currentFilter = 'open';
         let tournamentsData = [];
         const grid = document.getElementById('tournaments-grid');
@@ -564,7 +575,6 @@
         function renderTournaments() {
             const ordinaryTournaments = tournamentsData.filter((tournament) =>
                 tournament.type !== 'cup'
-                && (!isMainHome || pilotMode || tournament.is_promotional || tournament.entry_balance_type !== 'promotional')
                 && (currentFilter === 'all' || tournament.status === currentFilter)
             );
             if (!ordinaryTournaments.length) {
@@ -573,7 +583,13 @@
             }
             grid.innerHTML = ordinaryTournaments.map((tournament) => {
                 const creditEntry = tournament.entry_balance_type === 'promotional';
-                const cashPrizesEnabled = !pilotMode && tournament.cash_prizes_enabled !== false;
+                const cashEntry = tournament.entry_balance_type === 'real' && amount(tournament.entry_fee) > 0;
+                const cashPrizesEnabled = cashEntry && !pilotMode && tournament.cash_prizes_enabled;
+                const entryBadge = cashEntry
+                    ? '<span class="entry-badge cash"><i class="fa-solid fa-coins" aria-hidden="true"></i> Cash entry</span>'
+                    : creditEntry
+                        ? '<span class="entry-badge credits"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Promotional credits</span>'
+                        : '';
                 const prizePool = amount(tournament.prize_preview?.placements?.[0]?.amount);
                 const current = amount(tournament.current_players);
                 const maximum = Math.max(amount(tournament.max_players), 1);
@@ -608,16 +624,17 @@
                     : (cashPrizesEnabled
                         ? `<div class="card-prize"><span>Win</span><strong>E${prizePool.toFixed(2)}</strong></div>`
                         : tournament.is_promotional && !tournament.wallet_payouts_enabled
-                            ? '<div class="card-prize"><small>No credits prizes game</small></div>'
+                            ? '<div class="card-prize"><small>Play for placement</small></div>'
                             : creditEntry && !pilotMode
                                 ? `<div class="card-prize"><span>Top prize</span><strong>${prizePool.toFixed(2)} credits</strong></div>`
                                 : '<div class="card-prize"><span>Pilot goal</span><strong>QUALIFY</strong></div>')
                         + `<div class="slots"><span><i class="fa-solid fa-users"></i> <strong>${current}</strong> Currently joined</span><span>${Math.max(maximum - current, 0)} left</span></div>`
                         + `<div class="progress"><span style="width:${progress}%"></span></div>`;
-                return `<article class="tournament-card">
-
-                    <img class="tournament_badge" src="/static/images/${badge}.png" alt="badge">
-                
+                return `<article class="tournament-card${cashEntry ? ' cash-tournament' : ''}">
+                    <div class="card-entry">
+                        <img class="tournament_badge" src="/static/images/${badge}.png" alt="">
+                        ${entryBadge}
+                    </div>
                     <div class="card-meta"><span class="type-badge ${escapeHtml(tournament.type)}">${escapeHtml(labelForType(tournament.type))}</span><span class="status ${escapeHtml(tournament.status)}">${escapeHtml(labelForStatus(tournament.status))}</span></div>
                     <h3>${escapeHtml(tournament.name)}</h3><p class="creator"><i class="fa-solid fa-user"></i>Hosted by ${escapeHtml(tournament.creator || 'uMshova')}</p><p class="card-created-at"><i class="fa-regular fa-clock"></i>${escapeHtml(createdAtLabel)}</p>
                     ${tournament.is_promotional ? '<div class="card-promotion"><p class="card-promotion-label">Promotional Tournament · Open to everyone</p><p class="card-promotion-schedule">' + escapeHtml((tournament.schedule_message || '').replace('If seats are not filled by then, it will start as soon as they are.', '').trim()) + '</p></div>' : ''}
