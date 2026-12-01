@@ -625,10 +625,10 @@ def build_runtime_security_config(environ=None):
         'MOJAPOS_WEBHOOK_RECONCILIATION_MODE': payment_reconciliation_mode,
         'REAL_MONEY_ENABLED': real_money_enabled,
         'WALLET_TOPUP_DAILY_LIMIT': _env_positive_number(
-            environ, 'WALLET_TOPUP_DAILY_LIMIT', 100, integer=True,
+            environ, 'WALLET_TOPUP_DAILY_LIMIT', 50, integer=True,
         ),
         'WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT': _env_positive_number(
-            environ, 'WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT', 50, integer=True,
+            environ, 'WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT', 25, integer=True,
         ),
         'MOJAPOS_EXPECTED_ENVIRONMENT': expected_payment_environment,
         'MOJAPOS_EXPECTED_CURRENCY': expected_payment_currency,

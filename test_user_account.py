@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 os.environ['ENV'] = 'development'
@@ -327,13 +328,50 @@ class TestUserAccount(unittest.TestCase):
                 self.assertEqual(r.get_json()['error'], 'Invalid amount')
 
     def test_topup_cap_is_enforced_before_gateway_initiation(self):
+        player = get_player_by_user_id(self.user.id)
+        player.real_balance = 1.0
+        now = datetime.utcnow()
+        for amount, status, reconciled_at in (
+            (24, 'completed', now - timedelta(hours=2)),
+            (20, 'completed', now - timedelta(hours=25)),
+            (10, 'failed', now - timedelta(hours=1)),
+        ):
+            db.session.add(Transaction(
+                player_id=player.id, transaction_type=TX_WALLET_TOPUP,
+                balance_type='real', amount=amount, status=status,
+                payment_environment='LIVE', reconciled_at=reconciled_at,
+            ))
+        db.session.commit()
         self._login(self.user)
         with patch.dict(app.config, REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
                         MOJAPOS_EXPECTED_ENVIRONMENT='LIVE',
-                        WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT=50):
-            response = self.client.post('/account/topup', json={'amount': 50.01})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.get_json()['error'], 'Daily wallet top-up limit reached')
+                        WALLET_TOPUP_DAILY_LIMIT=50, WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT=25), patch(
+                            'services.payment_service.payment_service._make_request',
+                        ) as gateway:
+            for status, limit, remaining in (
+                ('not_submitted', 25, 1), ('rejected', 25, 1),
+                ('pending_review', 50, 26), ('verified', 50, 26),
+            ):
+                with self.subTest(status=status):
+                    self.user.kyc_status = status
+                    db.session.commit()
+                    response = self.client.post('/account/topup', json={'amount': remaining + .01})
+                    self.assertEqual(response.status_code, 400)
+                    message = response.json['error']
+                    self.assertIn(f'your E{limit} limit over 24 hours', message)
+                    self.assertIn('E25 without a current KYC submission and E50', message)
+                    self.assertIn('topped up E24.00 in the last 24 hours', message)
+                    self.assertIn(f'remaining top-up allowance is E{remaining:.2f}', message)
+            gateway.assert_not_called()
+            self.assertEqual(Transaction.query.filter_by(transaction_type=TX_WALLET_TOPUP).count(), 3)
+
+            self.user.kyc_status = 'pending_review'
+            db.session.commit()
+            gateway.return_value = {'transactionId': 'gateway-exact-cap', 'status': 'PENDING'}
+            response = self.client.post('/account/topup', json={'amount': 26})
+            self.assertEqual(response.status_code, 200, response.json)
+            gateway.assert_called_once()
+            self.assertEqual(player.real_balance, 1.0)
 
     def test_payment_callback_is_unavailable_during_pause(self):
         response = self.client.post('/api/payment/callback', json={})

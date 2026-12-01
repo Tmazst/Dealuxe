@@ -221,11 +221,21 @@ def initiate_topup(user, amount):
         db.func.coalesce(Transaction.reconciled_at, Transaction.created_at) >= since,
     ).with_entities(Transaction.amount)
     used = sum((Decimal(str(row.amount)) for row in settled_amounts), Decimal('0.00'))
-    daily_limit = current_app.config['WALLET_TOPUP_DAILY_LIMIT']
-    if user.kyc_status != KYC_VERIFIED:
-        daily_limit = min(daily_limit, current_app.config['WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT'])
+    submitted_limit = current_app.config['WALLET_TOPUP_DAILY_LIMIT']
+    unsubmitted_limit = min(submitted_limit, current_app.config['WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT'])
+    daily_limit = submitted_limit if user.kyc_status in (KYC_PENDING, KYC_VERIFIED) else unsubmitted_limit
     if used + amount > daily_limit:
-        return {'success': False, 'error': 'Daily wallet top-up limit reached'}
+        remaining = max(Decimal('0.00'), daily_limit - used)
+        return {
+            'success': False,
+            'error': (
+                f'This top-up would exceed your E{daily_limit} limit over 24 hours. '
+                f'The limit is E{unsubmitted_limit} without a current KYC submission and E{submitted_limit} '
+                'while KYC is under review or verified. '
+                f'You’ve topped up E{used:.2f} in the last 24 hours. '
+                f'Your remaining top-up allowance is E{remaining:.2f}.'
+            ),
+        }
     amount = float(amount)
 
     from services.payment_service import payment_service
