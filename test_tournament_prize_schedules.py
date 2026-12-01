@@ -89,8 +89,13 @@ def create(client, fee, **options):
     return client.post('/api/tournaments/create', json={'entry_fee': fee, **options})
 
 
-@pytest.mark.parametrize('fee,places', [(2, [5, 2]), (5, [10, 5.2, 1.2, 0.6]), (10, [20, 10.4, 2.4, 1.2])])
-def test_real_wallet_bracket_and_prizes_once(paid_app, fee, places):
+@pytest.mark.parametrize('fee,places,first_round,paused', [
+    (2, [5, 2], 'Final', True),
+    (5, [10, 5.2, 1.2, 0.6], 'Final', False),
+    (5, [10, 5.2, 1.2, 0.6], 'Third-Place', False),
+    (10, [20, 10.4, 2.4, 1.2], 'Third-Place', True),
+])
+def test_real_wallet_bracket_and_prizes_once(paid_app, fee, places, first_round, paused):
     client = paid_app.test_client()
     assert create(client, 3).status_code == 400
     assert Transaction.query.count() == 0
@@ -132,17 +137,36 @@ def test_real_wallet_bracket_and_prizes_once(paid_app, fee, places):
         return matches
 
     play('Semi-Final')
-    if fee == 2:
+    assert Transaction.query.filter_by(transaction_type=TX_PRIZE_AWARD).count() == 0
+    if paused:
         paid_app.config['REAL_MONEY_ENABLED'] = False
-    play('Final')
-    if fee == 2:
+    first_match, = play(first_round)
+    if paused:
         assert tournament.status == 'in_progress'
         assert Transaction.query.filter_by(transaction_type=TX_PRIZE_AWARD).count() == 0
         paid_app.config['REAL_MONEY_ENABLED'] = True
         controller.process_scheduled_events()
-    else:
+
+    first_places = (1, 2) if first_round == 'Final' else (3, 4)
+    early_rows = TournamentPrizePool.query.filter_by(tournament_id=tournament_id, status='awarded').all()
+    assert {row.placement for row in early_rows} == set(first_places)
+    for row in early_rows:
+        assert Player.query.filter_by(user_id=row.user_id).one().real_balance == pytest.approx(
+            50 - fee + places[row.placement - 1]
+        )
+    assert Transaction.query.filter_by(transaction_type=TX_PRIZE_AWARD).count() == 2
+    _, duplicate = controller.record_tournament_match_result(
+        first_match.id, first_match.winner_id, first_match.loser_id,
+    )
+    assert duplicate == 'Match already completed'
+    controller.process_scheduled_events()
+    assert Transaction.query.filter_by(transaction_type=TX_PRIZE_AWARD).count() == 2
+
+    if fee != 2:
         assert tournament.status == 'in_progress'
-        third_match, = play('Third-Place')
+        assert TournamentBroadcast.query.filter_by(event_type='results').count() == 0
+        second_match, = play('Third-Place' if first_round == 'Final' else 'Final')
+        third_match = second_match if first_round == 'Final' else first_match
         fourth, = TournamentPrizePool.query.filter_by(placement=4).all()
         assert fourth.user_id == third_match.loser_id
     assert tournament.status == 'completed'

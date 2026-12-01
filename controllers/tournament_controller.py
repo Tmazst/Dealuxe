@@ -361,12 +361,16 @@ def _is_promotional_tournament(tournament):
 
 
 def _has_paid_entries(tournament_id):
+    return _paid_entries(tournament_id).first() is not None
+
+
+def _paid_entries(tournament_id):
     return TournamentParticipant.query.filter(
         TournamentParticipant.tournament_id == tournament_id,
         TournamentParticipant.payment_method.in_(('wallet', 'mojapos')),
         TournamentParticipant.payment_status == 'completed',
         TournamentParticipant.paid_amount > 0,
-    ).first() is not None
+    )
 
 
 def _cleared_prize_entries(tournament):
@@ -1072,17 +1076,16 @@ def _tournament_stats(tournament, matches, participants):
     }
 
 
-def _finalize_tournament(tournament):
-    """Award prizes to 1st/2nd/3rd, credit wallets, and finalize the tournament."""
+def _known_tournament_placements(tournament):
+    """Return the placements decided by the final and third-place match so far."""
     placements = {
         1: tournament.winner_id,
         2: tournament.runner_up_id,
         3: tournament.third_place_id,
     }
-    if tournament.status == 'completed':
-        return
     if tournament.tournament_type == 'cup' or (
-        tournament.prize_schedule and len(tournament.prize_schedule['placements']) == 4
+        tournament.third_place_id and tournament.prize_schedule
+        and len(tournament.prize_schedule['placements']) == 4
     ):
         third_place_match = db.session.query(TournamentMatch).join(
             TournamentBracket,
@@ -1091,22 +1094,21 @@ def _finalize_tournament(tournament):
             TournamentMatch.tournament_id == tournament.id,
             TournamentBracket.round_name == 'Third-Place',
             TournamentMatch.status == 'completed',
-        ).first()
+        ).populate_existing().with_for_update().first()
         if third_place_match and third_place_match.loser_id:
             placements[4] = third_place_match.loser_id
+    return {placement: user_id for placement, user_id in placements.items() if user_id}
 
-    tournament.status = 'completed'
-    tournament.completed_at = datetime.utcnow()
 
-    cash_prizes_enabled = _cash_prizes_enabled(tournament) and _has_paid_entries(tournament.id)
-    promotional_economy = _is_promotional_tournament(tournament)
-    for placement, user_id in placements.items():
-        if not user_id:
-            continue
-
+def _award_tournament_placements(tournament, placements, *, cash_prizes=False,
+                                 promotional_economy=False, finalizing=False):
+    """Settle known placements in the caller's tournament-locked transaction."""
+    awarded = False
+    # Keep wallet lock order consistent when players overlap across tournaments.
+    for placement, user_id in sorted(placements.items(), key=lambda item: item[1]):
         row = TournamentPrizePool.query.filter_by(
             tournament_id=tournament.id, placement=placement
-        ).first()
+        ).populate_existing().with_for_update().first()
         amount = row.prize_amount if row else 0.0
 
         participant = TournamentParticipant.query.filter_by(
@@ -1114,31 +1116,29 @@ def _finalize_tournament(tournament):
         ).first()
         if participant:
             participant.final_placement = placement
-            participant.status = 'active'
+            if finalizing:
+                participant.status = 'active'
 
+        if row and row.status == 'awarded':
+            continue
         if row:
             row.user_id = user_id
-            if row.status == 'awarded':
-                continue
-        if not (cash_prizes_enabled or promotional_economy):
+        if not (cash_prizes or promotional_economy):
             continue
-        if participant:
-            participant.prize_awarded = amount
-        if row:
-            row.status = 'awarded'
-            row.award_date = datetime.utcnow()
 
         # Pilot prizes mirror cash values as non-withdrawable credits.
-        player = Player.query.filter_by(user_id=user_id).with_for_update().first()
-        if player is not None and amount > 0 and (
-            not tournament.is_promotional or tournament.promotional_wallet_payouts
-        ):
-            if promotional_economy:
+        if amount > 0 and (not tournament.is_promotional or tournament.promotional_wallet_payouts):
+            player = Player.query.filter_by(user_id=user_id).populate_existing().with_for_update().first()
+            if player is None:
+                # Keep the prize pending so the scheduler can retry the credit.
+                if cash_prizes:
+                    continue
+            elif promotional_economy:
                 award_tournament_prize(player, amount, tournament.id, placement)
             else:
                 balance_before = player.real_balance
-                player.real_balance += amount
-                player.total_winnings += amount
+                player.real_balance = round(balance_before + amount, 2)
+                player.total_winnings = round((player.total_winnings or 0) + amount, 2)
                 log_transaction(
                     player_id=player.id,
                     transaction_type=TX_PRIZE_AWARD,
@@ -1152,6 +1152,35 @@ def _finalize_tournament(tournament):
                     status='completed',
                     external_ref_id=f'tournament-prize:{tournament.id}:{placement}',
                 )
+        if participant:
+            participant.prize_awarded = amount
+        if row:
+            row.status = 'awarded'
+            row.award_date = datetime.utcnow()
+            awarded = True
+    return awarded
+
+
+def _finalize_tournament(tournament):
+    """Settle any remaining prizes and close the tournament after both games."""
+    if tournament.status == 'completed':
+        return
+
+    promotional_economy = _is_promotional_tournament(tournament)
+    cash_prizes = _cash_prizes_enabled(tournament) and _has_paid_entries(tournament.id)
+    placements = _known_tournament_placements(tournament)
+    _award_tournament_placements(tournament, placements, cash_prizes=cash_prizes,
+                                 promotional_economy=promotional_economy, finalizing=True)
+    if cash_prizes and TournamentPrizePool.query.filter(
+        TournamentPrizePool.tournament_id == tournament.id,
+        TournamentPrizePool.placement.in_(tuple(placements)),
+        TournamentPrizePool.prize_amount > 0,
+        TournamentPrizePool.status == 'pending',
+    ).with_for_update().first() is not None:
+        return
+
+    tournament.status = 'completed'
+    tournament.completed_at = datetime.utcnow()
 
     if (
         current_app.config.get('CUP_QUALIFICATION_ENABLED', False)
@@ -1181,9 +1210,14 @@ def _finalize_tournament(tournament):
 
 
 def _maybe_finalize(tournament):
-    """Finalize once all podium positions are known."""
-    if tournament.prize_schedule and not current_app.config.get('REAL_MONEY_ENABLED'):
-        return
+    """Pay completed cash games independently, and close once all results are in."""
+    if tournament.status in ('completed', 'cancelled'):
+        return False
+    if not (tournament.winner_id or tournament.third_place_id):
+        return False
+    paid_entries = _has_paid_entries(tournament.id)
+    if (tournament.prize_schedule or paid_entries) and not current_app.config.get('REAL_MONEY_ENABLED'):
+        return False
     has_third_place = TournamentBracket.query.filter_by(
         tournament_id=tournament.id, round_name='Third-Place'
     ).first() is not None
@@ -1194,6 +1228,10 @@ def _maybe_finalize(tournament):
 
     if podium_ready:
         _finalize_tournament(tournament)
+        return tournament.status == 'completed'
+    if tournament.status == 'in_progress' and paid_entries and _cash_prizes_enabled(tournament):
+        return _award_tournament_placements(tournament, _known_tournament_placements(tournament), cash_prizes=True)
+    return False
 
 
 def init_tournament_events(socketio, app=None):
@@ -2255,18 +2293,25 @@ def process_scheduled_events():
                 }, room=_tournament_room(tournament.id))
             _emit_tournament_updated(tournament)
 
-    # Resume results that finished while real-money settlement was paused.
+    # Retry each payable match independently, including matches finished while cash was paused.
     if current_app.config.get('REAL_MONEY_ENABLED'):
-        ready_ids = db.session.query(Tournament.id).filter(
-            Tournament.status == 'in_progress', Tournament.prize_schedule.isnot(None),
-            Tournament.winner_id.isnot(None), Tournament.runner_up_id.isnot(None),
-        ).all()
+        ready_ids = db.session.query(Tournament.id).join(
+            TournamentPrizePool, TournamentPrizePool.tournament_id == Tournament.id,
+        ).filter(
+            Tournament.status == 'in_progress',
+            TournamentPrizePool.status == 'pending', TournamentPrizePool.prize_amount > 0,
+            _paid_entries(Tournament.id).exists(),
+            or_(
+                TournamentPrizePool.placement.in_((1, 2))
+                & Tournament.winner_id.isnot(None) & Tournament.runner_up_id.isnot(None),
+                TournamentPrizePool.placement.in_((3, 4)) & Tournament.third_place_id.isnot(None),
+            ),
+        ).distinct().all()
         for (tournament_id,) in ready_ids:
             tournament = Tournament.query.filter_by(id=tournament_id).populate_existing().with_for_update().one()
-            if tournament.status == 'in_progress':
-                _maybe_finalize(tournament)
+            changed = tournament.status == 'in_progress' and _maybe_finalize(tournament)
             db.session.commit()
-            if tournament.status == 'completed':
+            if changed:
                 _emit_tournament_updated(tournament)
 
     # 2) Expired no-show roll deadlines

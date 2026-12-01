@@ -135,7 +135,8 @@ def queue_tournament_results(tournament):
     ) == 'promotional'
     prize_rows = {
         row.placement: row
-        for row in TournamentPrizePool.query.filter_by(tournament_id=tournament.id).all()
+        for row in TournamentPrizePool.query.filter_by(tournament_id=tournament.id)
+        .populate_existing().with_for_update().all()
     }
     qualification = CupQualification.query.filter_by(
         source_tournament_id=tournament.id
