@@ -35,6 +35,8 @@ from services.promotional_credit_service import (
     reverse_tournament_entry,
     award_tournament_prize,
     tournament_entry_balance_type,
+    tournament_has_funding_conflict,
+    ENTRY_FUNDING_CONFLICT,
 )
 from services.cup_qualification_service import award_cup_qualification
 from services.cup_event_service import serialize_cup_event_details
@@ -120,6 +122,8 @@ def _perform_tournament_lock(tournament):
     tournament = Tournament.query.filter_by(id=tournament.id).populate_existing().with_for_update().one()
     if tournament.status != 'open':
         return False, 'Tournament already locked or completed'
+    if tournament_has_funding_conflict(tournament):
+        return False, ENTRY_FUNDING_CONFLICT
     if tournament.prize_schedule and not current_app.config.get('REAL_MONEY_ENABLED'):
         return False, 'Paid tournament starts are paused'
     if tournament.prize_schedule:
@@ -660,6 +664,8 @@ def _build_bracket(tournament):
     existing_brackets = TournamentBracket.query.filter_by(tournament_id=tournament.id).all()
     if existing_brackets:
         return existing_brackets
+    if tournament_has_funding_conflict(tournament):
+        return []
 
     participants = (_cleared_prize_entries(tournament) if tournament.prize_schedule else
                     TournamentParticipant.query.filter_by(
@@ -933,6 +939,8 @@ def cancel_open_funded_tournament(tournament, *, when_underfilled=False):
         return False
     if tournament.status != 'open':
         raise ValueError('This funded tournament has started and cannot be cancelled automatically')
+    if tournament_has_funding_conflict(tournament):
+        raise ValueError(ENTRY_FUNDING_CONFLICT)
     if when_underfilled and len(_cleared_prize_entries(tournament)) == tournament.max_players:
         return False
     credit_entry = tournament.entry_balance_type == 'promotional'
@@ -1163,7 +1171,7 @@ def _award_tournament_placements(tournament, placements, *, cash_prizes=False,
 
 def _finalize_tournament(tournament):
     """Settle any remaining prizes and close the tournament after both games."""
-    if tournament.status == 'completed':
+    if tournament.status == 'completed' or tournament_has_funding_conflict(tournament):
         return
 
     promotional_economy = _is_promotional_tournament(tournament)
@@ -1214,6 +1222,8 @@ def _maybe_finalize(tournament):
     if tournament.status in ('completed', 'cancelled'):
         return False
     if not (tournament.winner_id or tournament.third_place_id):
+        return False
+    if tournament_has_funding_conflict(tournament):
         return False
     paid_entries = _has_paid_entries(tournament.id)
     if (tournament.prize_schedule or paid_entries) and not current_app.config.get('REAL_MONEY_ENABLED'):
@@ -1856,12 +1866,19 @@ def join_tournament(tournament_id):
 
     already_registered = TournamentParticipant.query.filter_by(tournament_id=tournament.id, user_id=user_id).first()
     if already_registered:
+        if already_registered.status == 'pending' and already_registered.payment_status == 'pending':
+            return jsonify({'error': 'Your payment is awaiting confirmation. Your seat is not confirmed yet.'}), 409
         return jsonify({'error': 'Already registered'}), 400
 
     if tournament.current_player_count >= tournament.max_players:
         return jsonify({'error': 'Tournament is full'}), 400
 
     entry_balance_type = tournament_entry_balance_type(tournament, pilot_default=_is_pilot_economy_enabled())
+    if tournament_has_funding_conflict(tournament, entry_balance_type=entry_balance_type):
+        return jsonify({'error': ENTRY_FUNDING_CONFLICT}), 409
+    data = request.get_json(silent=True)
+    if isinstance(data, dict) and 'entry_balance_type' in data and data['entry_balance_type'] != entry_balance_type:
+        return jsonify({'error': 'The entry type does not match this tournament. Refresh the tournament list and try again.'}), 409
     participant = add_tournament_participant(
         tournament.id,
         user_id,
@@ -1879,6 +1896,7 @@ def join_tournament(tournament_id):
         db.session.commit()
         return jsonify({
             'message': 'Complete payment to join the tournament',
+            'entry_status': 'awaiting_cash_payment',
             'participant': {'id': participant.id, 'user_id': user_id},
             'payment': charge_result,
         }), 202
@@ -1982,6 +2000,8 @@ def vote_tournament_lock_rest(tournament_id):
 @tournament_bp.route('/<int:tournament_id>/generate-bracket', methods=['POST'])
 def generate_bracket(tournament_id):
     tournament = Tournament.query.get_or_404(tournament_id)
+    if tournament_has_funding_conflict(tournament):
+        return jsonify({'error': ENTRY_FUNDING_CONFLICT}), 409
     if tournament.prize_schedule:
         return lock_tournament(tournament_id)
     if tournament.status not in {'locked', 'open'}:
@@ -2265,6 +2285,8 @@ def process_scheduled_events():
         if tournament.prize_schedule:
             if not current_app.config.get('REAL_MONEY_ENABLED'):
                 continue
+            if tournament_has_funding_conflict(tournament):
+                continue
             try:
                 if cancel_open_funded_tournament(tournament, when_underfilled=True):
                     db.session.commit()
@@ -2335,6 +2357,8 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
     tournament = Tournament.query.get(tournament_id)
     if not tournament:
         return None, {'error': 'Tournament not found'}, 404
+    if tournament_has_funding_conflict(tournament):
+        return None, {'error': ENTRY_FUNDING_CONFLICT}, 409
     if not current_app.config.get('REAL_MONEY_ENABLED') and _has_paid_entries(tournament.id):
         return None, {'error': 'Paid tournament matches are paused'}, 503
 

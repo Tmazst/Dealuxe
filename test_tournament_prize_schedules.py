@@ -242,6 +242,8 @@ def test_credit_tournament_uses_pilot_ledger_with_live_cash_enabled(paid_app, mo
     for user_id in (2, 3, 4):
         login(client, user_id)
         response = client.post(f'/api/tournaments/{tournament_id}/join', json={'entry_balance_type': 'real'})
+        assert response.status_code == 409, response.json
+        response = client.post(f'/api/tournaments/{tournament_id}/join', json={'entry_balance_type': 'promotional'})
         assert response.status_code == 200, response.json
 
     for round_name in ('Semi-Final', 'Final', 'Third-Place'):
@@ -262,6 +264,87 @@ def test_credit_tournament_uses_pilot_ledger_with_live_cash_enabled(paid_app, mo
     assert [player.real_balance for player in Player.query.order_by(Player.user_id)] == [50, 0, 50, 50, 50]
     message = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='results').one().message_body
     assert '20 credits' in message and 'E20' not in message
+
+
+def test_credit_balance_cannot_join_cash_bracket_until_momo_clears(paid_app, monkeypatch):
+    client = paid_app.test_client()
+    tournament_id = create(client, 5).json['tournament']['id']
+    player = Player.query.filter_by(user_id=2).one()
+    player.real_balance = 0
+    player.grant_promotional_credits(30)
+    calls = []
+
+    def request_momo(**kwargs):
+        calls.append(kwargs)
+        kwargs['txn'].status = 'pending'
+        return {'success': True, 'external_transaction_id': 'momo-only-join'}
+
+    monkeypatch.setattr(payment_service, 'initiate_tournament_entry_payment', request_momo)
+    login(client, 2)
+    url = f'/api/tournaments/{tournament_id}/join'
+    assert client.post(url, json={'entry_balance_type': 'promotional'}).status_code == 409
+    assert not calls
+    response = client.post(url, json={'entry_balance_type': 'real'})
+    assert response.status_code == 202
+    assert response.json['entry_status'] == 'awaiting_cash_payment'
+    assert len(calls) == 1
+    assert client.post(url).status_code == 409
+    assert player.promotional_credit_balance == 30
+    participant = TournamentParticipant.query.filter_by(tournament_id=tournament_id, user_id=2).one()
+    tournament = db.session.get(Tournament, tournament_id)
+    assert participant.status == 'pending' and tournament.current_player_count == 1
+    entry = Transaction.query.filter_by(player_id=player.id, tournament_id=tournament_id).one()
+    assert entry.balance_type == 'real'
+
+    result = reconcile_payment_callback(PaymentConfirmation(
+        gateway_transaction_id='momo-only-join', external_ref_id=entry.external_ref_id,
+        status='completed', amount=Decimal('5'), currency='SZL', environment='LIVE',
+    ))
+    assert result.outcome == 'accepted'
+    assert participant.status == 'registered' and participant.payment_method == 'mojapos'
+    assert tournament.current_player_count == 2
+    assert player.real_balance == 0 and player.promotional_credit_balance == 30
+
+
+@pytest.mark.parametrize('stored_type,method,ledger', [
+    ('legacy', 'promotional_credit', 'promotional'),
+    ('real', 'wallet', 'promotional'),
+    ('promotional', 'promotional_credit', 'promotional'),
+])
+def test_conflicting_cash_bracket_is_held_for_review(paid_app, stored_type, method, ledger):
+    client = paid_app.test_client()
+    tournament_id = create(client, 5).json['tournament']['id']
+    tournament = db.session.get(Tournament, tournament_id)
+    if stored_type == 'legacy':
+        tournament.entry_balance_type = None
+        tournament.prize_schedule = None
+    else:
+        tournament.entry_balance_type = stored_type
+    other = Player.query.filter_by(user_id=2).one()
+    db.session.add(TournamentParticipant(
+        tournament_id=tournament_id, user_id=2, status='registered', payment_status='completed',
+        payment_method=method, paid_amount=5,
+    ))
+    db.session.add(Transaction(
+        player_id=other.id, tournament_id=tournament_id, transaction_type=TX_PROMOTIONAL_ENTRY,
+        balance_type=ledger, amount=5, status='completed',
+    ))
+    db.session.commit()
+    detail = get_tournament_detail(tournament_id)
+    assert detail['entry_balance_type'] == 'real'
+    assert detail['entry_funding_conflict'] is True
+    assert {row['balance_type'] for row in detail['entry_transactions']} == {'real', 'promotional'}
+    assert client.post(f'/api/tournaments/{tournament_id}/generate-bracket').status_code == 409
+    login(client, 3)
+    response = client.post(f'/api/tournaments/{tournament_id}/join')
+    assert response.status_code == 409
+    assert 'needs review' in response.json['error']
+    assert controller.start_tournament_match_helper(tournament_id, 123, user_id=2)[2] == 409
+    tournament.status = 'in_progress'
+    tournament.winner_id = 1
+    tournament.runner_up_id = 2
+    assert controller._maybe_finalize(tournament) is False
+    assert Transaction.query.filter_by(transaction_type=TX_PRIZE_AWARD).count() == 0
 
 
 def test_momo_creation_announced_after_payment_only_once(paid_app, monkeypatch):

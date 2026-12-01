@@ -21,7 +21,7 @@ from database import (
     db,
 )
 from security import audit_security_event
-from services.promotional_credit_service import tournament_entry_balance_type
+from services.promotional_credit_service import tournament_entry_balance_type, tournament_has_funding_conflict
 from services.tournament_broadcast_service import queue_tournament_created
 
 
@@ -250,7 +250,7 @@ def _apply_entry_fee(transaction, callback):
     tournament = Tournament.query.filter_by(id=transaction.tournament_id).populate_existing().with_for_update().first()
     if player is None or tournament is None:
         _reject('entry_context_missing', transaction)
-    if tournament_entry_balance_type(tournament) != 'real':
+    if transaction.balance_type != 'real' or tournament_entry_balance_type(tournament) != 'real':
         _reject('cash_entry_not_allowed', transaction)
     if _decimal_amount(tournament.entry_fee) != callback.amount:
         _reject('entry_fee_mismatch', transaction)
@@ -266,11 +266,11 @@ def _apply_entry_fee(transaction, callback):
         return tournament.id, player.user_id
 
     now = datetime.utcnow()
-    if tournament.prize_schedule and (
+    if tournament_has_funding_conflict(tournament) or (tournament.prize_schedule and (
         tournament.status != 'open' or tournament.current_player_count >= tournament.max_players
         or (tournament.schedule and tournament.schedule.scheduled_start_at
             and tournament.schedule.scheduled_start_at <= now)
-    ):
+    )):
         participant = TournamentParticipant.query.filter_by(
             tournament_id=tournament.id, user_id=player.user_id, status='pending', payment_status='pending',
         ).first()

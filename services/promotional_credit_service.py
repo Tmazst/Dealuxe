@@ -2,7 +2,10 @@
 
 from database import (
     Transaction,
+    Tournament,
     TournamentParticipant,
+    Player,
+    TX_ENTRY_FEE,
     TX_PROMOTIONAL_ENTRY,
     TX_PROMOTIONAL_ENTRY_REVERSAL,
     TX_PROMOTIONAL_CREDIT,
@@ -10,23 +13,54 @@ from database import (
 )
 
 
+ENTRY_FUNDING_CONFLICT = 'The entry funding for this tournament needs review. No new entry or payout can be processed yet.'
+
+
 def tournament_entry_balance_type(tournament, *, pilot_default=False):
     """Use the saved funding type, or infer it for pre-migration tournaments."""
     if tournament.tournament_type == 'cup':
         return 'qualification'
-    if tournament.entry_balance_type is not None:
-        return tournament.entry_balance_type
     if tournament.prize_schedule:
         return 'real'
+    if tournament.entry_balance_type is not None:
+        return tournament.entry_balance_type
     methods = {
         method for (method,) in db.session.query(TournamentParticipant.payment_method).filter(
             TournamentParticipant.tournament_id == tournament.id,
             TournamentParticipant.payment_method.in_(('promotional_credit', 'wallet', 'mojapos')),
         ).distinct()
     } if tournament.id is not None else set()
+    if methods.intersection(('wallet', 'mojapos')):
+        return 'real'
     if 'promotional_credit' in methods or (not methods and pilot_default):
         return 'promotional'
     return 'real'
+
+
+def tournament_has_funding_conflict(tournament, *, entry_balance_type=None):
+    if tournament.tournament_type == 'cup':
+        return False
+    if tournament.prize_schedule and tournament.entry_balance_type == 'promotional':
+        return True
+    funding = entry_balance_type or tournament_entry_balance_type(tournament)
+    conflicting_methods = ('wallet', 'mojapos') if funding == 'promotional' else ('promotional_credit',)
+    participant_conflict = TournamentParticipant.query.filter(
+        TournamentParticipant.tournament_id == tournament.id,
+        TournamentParticipant.payment_status == 'completed',
+        TournamentParticipant.payment_method.in_(conflicting_methods),
+    ).first() is not None
+    if participant_conflict:
+        return True
+    return db.session.query(Transaction.id).join(Player, Player.id == Transaction.player_id).join(
+        TournamentParticipant, TournamentParticipant.user_id == Player.user_id,
+    ).filter(
+        Transaction.tournament_id == tournament.id,
+        TournamentParticipant.tournament_id == tournament.id,
+        TournamentParticipant.payment_status == 'completed',
+        Transaction.status == 'completed',
+        Transaction.transaction_type.in_((TX_ENTRY_FEE, TX_PROMOTIONAL_ENTRY)),
+        Transaction.balance_type == ('real' if funding == 'promotional' else 'promotional'),
+    ).first() is not None
 
 
 def _entry_reference(player_id, tournament_id):
@@ -35,6 +69,9 @@ def _entry_reference(player_id, tournament_id):
 
 def debit_tournament_entry(player, amount, tournament_id):
     """Debit one pilot entry without committing the surrounding transaction."""
+    tournament = db.session.get(Tournament, tournament_id)
+    if tournament is None or tournament_entry_balance_type(tournament) != 'promotional':
+        raise ValueError('This tournament does not accept promotional credits')
     amount = round(float(amount), 2)
     reference = _entry_reference(player.id, tournament_id)
     existing = Transaction.query.filter_by(

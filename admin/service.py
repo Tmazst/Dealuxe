@@ -19,6 +19,7 @@ from database import (
     Transaction,
     TX_ENTRY_FEE,
     TX_PLAN_PURCHASE,
+    TX_PROMOTIONAL_ENTRY,
     TX_WALLET_TOPUP,
     CupQualification,
     add_tournament_participant,
@@ -33,6 +34,9 @@ from services.cup_event_service import (
     serialize_cup_event_details,
 )
 from services.tournament_prize_service import prize_preview
+from services.promotional_credit_service import (
+    ENTRY_FUNDING_CONFLICT, tournament_entry_balance_type, tournament_has_funding_conflict,
+)
 
 
 def log_admin_action(admin_user_id, action, entity_type=None, entity_id=None, summary=None, details=None):
@@ -307,6 +311,8 @@ def _start_admin_tournament(tournament_id, admin_user_id, action):
     tournament = Tournament.query.get_or_404(tournament_id)
     if tournament.status in ('completed', 'cancelled'):
         raise ValueError('Tournament is already completed or cancelled')
+    if tournament_has_funding_conflict(tournament):
+        raise ValueError(ENTRY_FUNDING_CONFLICT)
 
     brackets_exist = TournamentBracket.query.filter_by(tournament_id=tournament.id).first()
     matches_exist = TournamentMatch.query.filter_by(tournament_id=tournament.id).first()
@@ -420,6 +426,12 @@ def get_tournament_detail(tournament_id):
     tournament = Tournament.query.get_or_404(tournament_id)
     matches = TournamentMatch.query.filter_by(tournament_id=tournament.id).order_by(TournamentMatch.id).all()
     participants = TournamentParticipant.query.filter_by(tournament_id=tournament.id).all()
+    entries = db.session.query(Transaction, Player.user_id).join(
+        Player, Player.id == Transaction.player_id,
+    ).filter(
+        Transaction.tournament_id == tournament.id,
+        Transaction.transaction_type.in_((TX_ENTRY_FEE, TX_PROMOTIONAL_ENTRY)),
+    ).order_by(Transaction.id).all()
 
     fixtures = []
     for match in matches:
@@ -443,6 +455,13 @@ def get_tournament_detail(tournament_id):
         'tournament_type': tournament.tournament_type,
         'status': tournament.status,
         'entry_fee': tournament.entry_fee,
+        'entry_balance_type': tournament_entry_balance_type(tournament),
+        'stored_entry_balance_type': tournament.entry_balance_type,
+        'entry_funding_conflict': tournament_has_funding_conflict(tournament),
+        'entry_transactions': [
+            {'user_id': user_id, 'balance_type': tx.balance_type, 'status': tx.status, 'amount': tx.amount}
+            for tx, user_id in entries
+        ],
         'prize_pool_amount': tournament.prize_pool_amount,
         'prize_preview': prize_preview(tournament),
         'prize_platform_amount': (float(tournament.prize_platform_amount)
@@ -464,6 +483,8 @@ def get_tournament_detail(tournament_id):
                 'username': _username(p.user_id),
                 'status': p.status,
                 'payment_status': p.payment_status,
+                'payment_method': p.payment_method,
+                'paid_amount': p.paid_amount,
             }
             for p in participants
         ],

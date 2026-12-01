@@ -638,11 +638,19 @@
         }
 
         async function joinTournament(tournamentId) {
-            const response = await fetch(`/api/tournaments/${tournamentId}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+            const tournament = tournamentsData.find(item => Number(item.id) === tournamentId);
+            const response = await fetch(`/api/tournaments/${tournamentId}/join`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({entry_balance_type: tournament?.entry_balance_type}),
+            });
             const result = await response.json();
             if (response.status === 401) { window.location.href = '/login?next=' + encodeURIComponent('/tournaments'); return; }
             if (!response.ok) { alert(result.error || 'Unable to join tournament'); return; }
             if (result.payment && result.payment.payment_url) { window.location.href = result.payment.payment_url; return; }
+            if (response.status === 202) {
+                alert('Cash payment requested. Approve the MTN MoMo prompt on your phone. Your seat is confirmed after payment clears.');
+                return;
+            }
             window.location.href = `/tournaments/${tournamentId}`;
         }
         function viewTournament(tournamentId) { window.location.href = `/tournaments/${tournamentId}`; }
