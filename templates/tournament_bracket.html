@@ -922,7 +922,9 @@
             const matchByBracket = new Map(matches.map((match) => [match.bracket_id, match]));
             const prizes = tournamentData.prizes || [];
             const prizeByUser = {};
-            if (!pilotMode && tournament.cash_prizes_enabled !== false) {
+            const creditEntry = tournament.entry_balance_type === 'promotional';
+            const formatPrize = value => creditEntry ? `${Number(value).toFixed(2)} credits` : `E${Number(value).toFixed(2)}`;
+            if (!pilotMode && (tournament.cash_prizes_enabled !== false || creditEntry)) {
                 prizes.forEach((p) => {
                     if (p && p.user_id != null && Number(p.amount) > 0) prizeByUser[p.user_id] = Number(p.amount);
                 });
@@ -1016,8 +1018,8 @@
                         return `<div class="match-box ${escapeHtml(status)}">
                             <div class="match-header"><span class="match-round">Match ${slot.match_number}</span><span class="match-time">${escapeHtml(statusLabel(status))}</span></div>
                             <div class="match-players">
-                                <div class="player-slot${firstWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player1_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player1_name)}</div></div>${prizeByUser[slot.player1_id] ? `<span class="prize-badge">🏆 E${prizeByUser[slot.player1_id].toFixed(2)}</span>` : ''}</div>
-                                <div class="player-slot${secondWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player2_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player2_name)}</div></div>${prizeByUser[slot.player2_id] ? `<span class="prize-badge">🏆 E${prizeByUser[slot.player2_id].toFixed(2)}</span>` : ''}</div>
+                                <div class="player-slot${firstWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player1_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player1_name)}</div></div>${prizeByUser[slot.player1_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player1_id])}</span>` : ''}</div>
+                                <div class="player-slot${secondWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player2_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player2_name)}</div></div>${prizeByUser[slot.player2_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player2_id])}</span>` : ''}</div>
                             </div>
                             ${actionsHtml}
                         </div>`;
@@ -1083,7 +1085,9 @@
                     const qualifierLabel = entry.qualification_status === 'duplicate_win'
                         ? 'Already qualified'
                         : 'Cup qualifier';
-                    prizeEl.textContent = t.is_promotional && !t.wallet_payouts_enabled ? 'Placement recorded' : (pilotMode || t.cash_prizes_enabled === false)
+                    prizeEl.textContent = t.is_promotional && !t.wallet_payouts_enabled ? 'Placement recorded'
+                        : t.entry_balance_type === 'promotional' && !pilotMode ? `${Number(entry.amount || 0).toFixed(2)} credits`
+                        : (pilotMode || t.cash_prizes_enabled === false)
                         ? (placement === 1 ? qualifierLabel : 'Placement recorded')
                         : `E${Number(entry.amount || 0).toFixed(2)}`;
                 }

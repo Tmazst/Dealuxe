@@ -8,15 +8,17 @@ from flask import Flask, render_template
 import pytest
 import sqlalchemy as sa
 
-from admin.service import get_tournament_detail
+from admin.service import cancel_tournament, get_tournament_detail
 from config import build_pilot_economy_config
 from controllers import tournament_controller as controller
 from database import (
     Player, Tournament, TournamentBracket, TournamentMatch, TournamentParticipant,
-    TournamentBroadcast, TournamentPrizePool, Transaction, TX_ENTRY_FEE, TX_PRIZE_AWARD, TX_REFUND,
+    TournamentBroadcast, TournamentPrizePool, Transaction, TX_ENTRY_FEE, TX_PRIZE_AWARD,
+    TX_PROMOTIONAL_CREDIT, TX_PROMOTIONAL_ENTRY, TX_PROMOTIONAL_ENTRY_REVERSAL, TX_REFUND,
     User, db,
 )
 from services.payment_reconciliation import PaymentConfirmation, reconcile_payment_callback
+from services.payment_service import payment_service
 from services.tournament_prize_service import build_prize_schedules, calculate_prizes
 
 
@@ -97,6 +99,14 @@ def test_real_wallet_bracket_and_prizes_once(paid_app, fee, places):
     data = response.json['tournament']
     tournament_id = data['id']
     assert [row['amount'] for row in data['prize_preview']['placements']] == places
+    announcement = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='created').one().message_body
+    assert f'Entry: E{fee:.2f} per player' in announcement
+    assert 'Prizes when all 4 seats fill:' in announcement
+    for label, amount in zip(('1st', '2nd', '3rd', '4th'), places):
+        assert f'{label} place: E{amount:.2f}' in announcement
+    assert ('4th place:' in announcement) == (fee != 2)
+    assert '%' not in announcement and 'Platform' not in announcement
+    assert 'https://example.test/tournaments#tournaments' in announcement
     assert client.post(f'/api/tournaments/{tournament_id}/generate-bracket').status_code == 400
     # A config change after registration must not affect posted or awarded prizes.
     paid_app.config['TOURNAMENT_PRIZE_SCHEDULES'] = build_prize_schedules({
@@ -171,8 +181,115 @@ def test_tournament_templates_render_paid_prize_controls(paid_app):
         bracket = render_template('tournament_bracket.html', tournament_code='test-code',
                                   tournament_id=1, current_user_id=1)
     assert '<select id="paidEntryFee">' in page
+    assert '<option value="promotional">10 promotional credits</option>' in page
     assert 'id="prize-4th"' in waiting
     assert 'id="fourth-place-medal"' in bracket
+
+
+def test_credit_tournament_uses_pilot_ledger_with_live_cash_enabled(paid_app, monkeypatch):
+    def unexpected_gateway(*args, **kwargs):
+        pytest.fail('A credit-only entry reached the payment gateway')
+
+    monkeypatch.setattr(payment_service, 'initiate_tournament_entry_payment', unexpected_gateway)
+    for player in Player.query.all():
+        player.real_balance = 0 if player.user_id == 2 else 50
+        player.grant_promotional_credits(30, commit=False)
+    db.session.commit()
+    client = paid_app.test_client()
+    assert paid_app.config['REAL_MONEY_ENABLED'] and not paid_app.config['PILOT_MODE']
+    response = create(client, 2, entry_balance_type='promotional')
+    assert response.status_code == 200, response.json
+    data = response.json['tournament']
+    tournament_id = data['id']
+    assert data['entry_fee'] == 10
+    assert data['entry_balance_type'] == 'promotional'
+    assert data['cash_prizes_enabled'] is False
+    assert db.session.get(Tournament, tournament_id).prize_schedule is None
+    announcement = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='created').one().message_body
+    assert 'Entry: 10 credits per player' in announcement
+    assert '1st place: 20 credits' in announcement
+    assert '2nd place: 5 credits' in announcement
+    assert '3rd place: 2.4 credits' in announcement
+    assert '4th place:' not in announcement and 'E20' not in announcement
+    assert Player.query.filter_by(user_id=1).one().promotional_credit_balance == 20
+    # Turning off creation does not change how an established tournament settles.
+    paid_app.config['PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED'] = False
+    assert create(client, 10, entry_balance_type='promotional').status_code == 403
+    for user_id in (2, 3, 4):
+        login(client, user_id)
+        response = client.post(f'/api/tournaments/{tournament_id}/join', json={'entry_balance_type': 'real'})
+        assert response.status_code == 200, response.json
+
+    for round_name in ('Semi-Final', 'Final', 'Third-Place'):
+        matches = TournamentMatch.query.join(TournamentBracket, TournamentMatch.bracket_id == TournamentBracket.id).filter(
+            TournamentMatch.tournament_id == tournament_id, TournamentBracket.round_name == round_name,
+        ).all()
+        assert matches
+        for match in matches:
+            controller.record_tournament_match_result(match.id, match.player1_id, match.player2_id)
+    tournament = db.session.get(Tournament, tournament_id)
+    assert tournament.status == 'completed'
+    controller._finalize_tournament(tournament)
+    db.session.commit()
+    ledger = Transaction.query.filter_by(tournament_id=tournament_id).all()
+    assert {tx.balance_type for tx in ledger} == {'promotional'}
+    assert sum(tx.transaction_type == TX_PROMOTIONAL_ENTRY for tx in ledger) == 4
+    assert sorted(tx.amount for tx in ledger if tx.transaction_type == TX_PROMOTIONAL_CREDIT) == [2.4, 5, 20]
+    assert [player.real_balance for player in Player.query.order_by(Player.user_id)] == [50, 0, 50, 50, 50]
+    message = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='results').one().message_body
+    assert '20 credits' in message and 'E20' not in message
+
+
+def test_momo_creation_announced_after_payment_only_once(paid_app, monkeypatch):
+    player = Player.query.filter_by(user_id=1).one()
+    player.real_balance = 0
+    db.session.commit()
+    monkeypatch.setattr(payment_service, 'initiate_tournament_entry_payment', lambda **_kwargs: {
+        'success': True, 'external_transaction_id': 'momo-host-entry',
+    })
+    client = paid_app.test_client()
+    response = create(client, 5)
+    assert response.status_code == 202, response.json
+    tournament_id = response.json['tournament']['id']
+    assert TournamentBroadcast.query.filter_by(tournament_id=tournament_id).count() == 0
+    entry = Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_ENTRY_FEE).one()
+    confirmation = PaymentConfirmation(
+        gateway_transaction_id='momo-host-entry', external_ref_id=entry.external_ref_id,
+        status='completed', amount=Decimal('5'), currency='SZL', environment='LIVE',
+    )
+    assert reconcile_payment_callback(confirmation).outcome == 'accepted'
+    assert reconcile_payment_callback(confirmation).outcome == 'duplicate'
+    announcement = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='created').one().message_body
+    assert 'Entry: E5.00 per player' in announcement
+    assert '4th place: E0.60' in announcement
+
+
+def test_credit_tournament_refund_and_cash_callback_guard(paid_app):
+    client = paid_app.test_client()
+    assert create(client, 10, entry_balance_type='promotional').status_code == 402
+    assert Tournament.query.count() == 0
+    assert Transaction.query.count() == 0
+    player = Player.query.filter_by(user_id=1).one()
+    player.grant_promotional_credits(10)
+    tournament_id = create(client, 10, entry_balance_type='promotional').json['tournament']['id']
+    assert player.promotional_credit_balance == 0
+    pending = Transaction(player_id=player.id, tournament_id=tournament_id, amount=10, balance_type='real',
+                          transaction_type=TX_ENTRY_FEE, status='pending', currency='SZL',
+                          payment_environment='LIVE', external_ref_id='cash-on-credit-ref',
+                          gateway_transaction_id='cash-on-credit-gateway')
+    db.session.add(pending)
+    db.session.commit()
+    result = reconcile_payment_callback(PaymentConfirmation(
+        gateway_transaction_id='cash-on-credit-gateway', external_ref_id='cash-on-credit-ref',
+        status='completed', amount=Decimal('10'), currency='SZL', environment='LIVE',
+    ))
+    assert (result.outcome, result.reason) == ('rejected', 'cash_entry_not_allowed')
+    cancel_tournament(tournament_id)
+    cancel_tournament(tournament_id)
+    assert player.promotional_credit_balance == 10
+    assert player.real_balance == 50
+    assert Transaction.query.filter_by(transaction_type=TX_PROMOTIONAL_ENTRY_REVERSAL).count() == 1
+    assert Transaction.query.filter_by(transaction_type=TX_REFUND).count() == 0
 
 
 def test_underfilled_deadline_refunds_cleared_and_late_gateway_payments_once(paid_app):
@@ -211,12 +328,15 @@ def test_underfilled_deadline_refunds_cleared_and_late_gateway_payments_once(pai
 
 def test_migration_grandfathers_existing_rows_and_is_restart_safe():
     migration = import_module('schema_migrations.versions.20261201_tournament_prize_schedules')
+    funding_migration = import_module('schema_migrations.versions.20261201_tournament_entry_balance')
     with sa.create_engine('sqlite://').begin() as connection:
         connection.execute(sa.text('CREATE TABLE tournaments (id INTEGER PRIMARY KEY)'))
         connection.execute(sa.text('INSERT INTO tournaments (id) VALUES (1)'))
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
             migration.upgrade()
+            funding_migration.upgrade()
+            funding_migration.upgrade()
         assert connection.execute(sa.text(
-            'SELECT prize_schedule, prize_platform_amount FROM tournaments WHERE id = 1'
-        )).one() == (None, None)
+            'SELECT prize_schedule, prize_platform_amount, entry_balance_type FROM tournaments WHERE id = 1'
+        )).one() == (None, None, None)

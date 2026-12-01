@@ -197,12 +197,12 @@ def list_tournaments():
 
 def cancel_tournament(tournament_id, admin_user_id=None):
     tournament = Tournament.query.get_or_404(tournament_id)
-    if tournament.prize_schedule:
-        from controllers.tournament_controller import cancel_open_paid_tournament
+    if tournament.prize_schedule or (tournament.entry_balance_type == 'promotional' and not tournament.is_promotional):
+        from controllers.tournament_controller import cancel_open_funded_tournament
 
-        if cancel_open_paid_tournament(tournament) and admin_user_id:
+        if cancel_open_funded_tournament(tournament) and admin_user_id:
             log_admin_action(admin_user_id, 'tournament.cancel', entity_type='tournament',
-                             entity_id=tournament.id, summary='Cancelled paid tournament and credited entry refunds')
+                             entity_id=tournament.id, summary='Cancelled tournament and returned entries to their original balance type')
         db.session.commit()
         return {'tournament_id': tournament.id, 'status': tournament.status}
     tournament.status = 'cancelled'
@@ -378,8 +378,8 @@ def reopen_empty_tournament(tournament_id, admin_user_id):
 def complete_tournament(tournament_id, admin_user_id=None):
     """Admin force-completes a tournament (no prize auto-award)."""
     tournament = Tournament.query.get_or_404(tournament_id)
-    if tournament.prize_schedule:
-        raise ValueError('This paid tournament must complete through its match results')
+    if tournament.prize_schedule or (tournament.entry_balance_type == 'promotional' and not tournament.is_promotional):
+        raise ValueError('This funded tournament must complete through its match results')
     tournament.status = 'completed'
     tournament.completed_at = tournament.completed_at or datetime.utcnow()
 

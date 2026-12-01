@@ -725,6 +725,7 @@
         let tournamentStatus = 'open';
         let leaveFeeNotice = '';
         let currentPayment = null;
+        let tournamentEntryBalanceType = null;
         let pendingRemoval = null;
         let countdownInterval = null;
 
@@ -795,6 +796,7 @@
         });
 
         function updateUI(data) {
+            tournamentEntryBalanceType = data.entry_balance_type ?? tournamentEntryBalanceType;
             tournamentStatus = data.status || tournamentStatus;
             document.getElementById('tournament-name').textContent = (data.is_promotional ? 'PROMOTIONAL — ' : '') + (data.tournament_name || 'Tournament');
             document.getElementById('tournament-type').textContent = (data.tournament_type || 'STANDARD').toUpperCase();
@@ -810,19 +812,22 @@
             } else if (data.is_promotional && !data.wallet_payouts_enabled) {
                 document.getElementById('prize-pool').textContent = 'No prize deposits';
                 ['prize-1st', 'prize-2nd', 'prize-3rd'].forEach(id => document.getElementById(id).textContent = 'Placement recorded');
-            } else if (pilotMode || data.cash_prizes_enabled === false) {
+            } else if (pilotMode || (data.cash_prizes_enabled === false && data.entry_balance_type !== 'promotional')) {
                 document.getElementById('prize-pool').textContent = 'QUALIFY';
                 document.getElementById('prize-1st').textContent = 'Cup qualifier';
                 document.getElementById('prize-2nd').textContent = 'Placement recorded';
                 document.getElementById('prize-3rd').textContent = 'Placement recorded';
             } else {
                 const preview = data.prize_preview || {total: 0, placements: []};
-                document.getElementById('prize-pool').textContent = 'E' + Number(preview.total).toFixed(2);
+                const formatPrize = value => data.entry_balance_type === 'promotional'
+                    ? `${Number(value).toFixed(2)} credits`
+                    : `E${Number(value).toFixed(2)}`;
+                document.getElementById('prize-pool').textContent = formatPrize(preview.total);
                 prizeIds.forEach((id, index) => {
                     const element = document.getElementById(id);
                     const prize = preview.placements.find(row => row.placement === index + 1);
                     element.closest('.prize-item').style.display = prize ? '' : 'none';
-                    if (prize) element.textContent = 'E' + Number(prize.amount).toFixed(2);
+                    if (prize) element.textContent = formatPrize(prize.amount);
                 });
             }
 
@@ -899,7 +904,7 @@
             if (feeNotice && tournamentStatus === 'open' && currentParticipant && !currentParticipant.is_creator) {
                 const fee = Number(currentPayment?.paid_amount ?? currentParticipant.paid_amount ?? 0).toFixed(2);
                 if (Number(fee) > 0) {
-                    const amount = currentParticipant.payment_method === 'promotional_credit' ? `${fee} credits` : `E${fee}`;
+                    const amount = tournamentEntryBalanceType === 'promotional' ? `${fee} credits` : `E${fee}`;
                     leaveFeeNotice = `Your entry fee of ${amount} will be submitted for refund approval.`;
                 } else {
                     leaveFeeNotice = '';

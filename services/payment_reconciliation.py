@@ -14,12 +14,15 @@ from database import (
     Tournament,
     TournamentParticipant,
     Transaction,
+    User,
     TX_ENTRY_FEE,
     TX_PLAN_PURCHASE,
     TX_WALLET_TOPUP,
     db,
 )
 from security import audit_security_event
+from services.promotional_credit_service import tournament_entry_balance_type
+from services.tournament_broadcast_service import queue_tournament_created
 
 
 _MONEY_QUANTUM = Decimal('0.01')
@@ -247,6 +250,8 @@ def _apply_entry_fee(transaction, callback):
     tournament = Tournament.query.filter_by(id=transaction.tournament_id).populate_existing().with_for_update().first()
     if player is None or tournament is None:
         _reject('entry_context_missing', transaction)
+    if tournament_entry_balance_type(tournament) != 'real':
+        _reject('cash_entry_not_allowed', transaction)
     if _decimal_amount(tournament.entry_fee) != callback.amount:
         _reject('entry_fee_mismatch', transaction)
 
@@ -312,6 +317,9 @@ def _apply_entry_fee(transaction, callback):
     }, synchronize_session=False)
     if changed != 1:
         _reject('tournament_not_payable', transaction)
+    if player.user_id == tournament.creator_id and not tournament.is_promotional:
+        creator = db.session.get(User, tournament.creator_id)
+        queue_tournament_created(tournament, creator.username if creator else 'uMshova')
     return tournament.id, player.user_id
 
 

@@ -139,6 +139,7 @@ def ensure_tournament_schema():
 
     for name, sql_type in (
         ('prize_schedule', 'JSON'), ('prize_platform_amount', 'NUMERIC(12, 2)'),
+        ('entry_balance_type', 'VARCHAR(20)'),
     ):
         if not _table_has_column('tournaments', name):
             db.session.execute(text(f'ALTER TABLE tournaments ADD COLUMN {name} {sql_type}'))
@@ -1087,6 +1088,7 @@ class Tournament(db.Model):
     card_count = db.Column(db.Integer, nullable=False, default=6, server_default='6')
     turn_duration_seconds = db.Column(db.Integer, nullable=False, default=300, server_default='300')
     entry_fee = db.Column(db.Float, nullable=False, default=10.0)
+    entry_balance_type = db.Column(db.String(20), nullable=True)
     prize_pool_amount = db.Column(db.Float, nullable=False, default=0.0)
     prize_schedule = db.Column(db.JSON(none_as_null=True), nullable=True)
     prize_platform_amount = db.Column(db.Numeric(12, 2), nullable=True)

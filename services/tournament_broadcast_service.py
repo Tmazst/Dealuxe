@@ -9,11 +9,14 @@ from urllib.request import Request, urlopen
 from flask import current_app
 
 from database import CupQualification, TournamentBroadcast, TournamentParticipant, TournamentPrizePool, User, db
+from services.promotional_credit_service import tournament_entry_balance_type
+from services.tournament_prize_service import prize_preview
 
 
 ORDINARY_TYPES = {'standard', 'premium', 'deluxe'}
 START_BROADCAST_TYPES = ORDINARY_TYPES | {'cup'}
 MAX_ATTEMPTS = 5
+PLACEMENT_LABELS = {1: '1st', 2: '2nd', 3: '3rd', 4: '4th'}
 
 
 def _enabled():
@@ -23,9 +26,9 @@ def _enabled():
     )
 
 
-def _amount(amount, pilot):
-    value = f'{float(amount or 0):.2f}'.rstrip('0').rstrip('.')
-    return f'{value} credits' if pilot else f'E{value}'
+def _amount(amount, credit_entry):
+    value = f'{float(amount or 0):.2f}'
+    return f"{value.rstrip('0').rstrip('.')} credits" if credit_entry else f'E{value}'
 
 
 def _group_id():
@@ -50,14 +53,17 @@ def _queue(tournament, event_type, message):
 
 
 def queue_tournament_created(tournament, creator_username):
-    """Queue a public announcement only after tournament creation commits."""
+    """Queue an open bracket's entry fee and full-bracket prize amounts."""
+    if not _enabled() or tournament.tournament_type not in ORDINARY_TYPES or tournament.status != 'open':
+        return None
     pilot = bool(current_app.config.get('PILOT_MODE'))
+    credit_entry = tournament_entry_balance_type(tournament, pilot_default=pilot) == 'promotional'
     lines = [
         f'🏆 New Tournament Created: {tournament.tournament_name}',
         '',
         f' Status: Open',
         f'{tournament.max_players}-player bracket hosted by: {creator_username}.',
-        f'Entry: {_amount(tournament.entry_fee, pilot)}',
+        f'Entry: {_amount(tournament.entry_fee, credit_entry)} per player',
     ]
     if tournament.is_promotional:
         lines[0] = f'{tournament.tournament_name} - PROMOTIONAL TOURNAMENT'
@@ -68,9 +74,20 @@ def queue_tournament_created(tournament, creator_username):
         if schedule and schedule.scheduled_start_at:
             start = schedule.scheduled_start_at + timedelta(hours=2)
             lines.append(f'Start Time: {start:%d %B %Y at %H:%M} SAST.')
-    public_url = str(current_app.config.get('PUBLIC_APP_URL') or '').strip()
+    prizes_enabled = (credit_entry or current_app.config.get('REAL_MONEY_ENABLED')) and (
+        not tournament.is_promotional or tournament.promotional_wallet_payouts
+    )
+    if prizes_enabled:
+        prizes = [row for row in prize_preview(tournament)['placements'] if row['amount'] > 0]
+        if prizes:
+            lines.extend(['', f'Prizes when all {tournament.max_players} seats fill:'])
+            lines.extend(
+                f"{PLACEMENT_LABELS[row['placement']]} place: {_amount(row['amount'], credit_entry)}"
+                for row in prizes
+            )
+    public_url = str(current_app.config.get('PUBLIC_APP_URL') or '').strip().rstrip('/')
     if public_url:
-        lines.append(f'Play now: {public_url}/#tournaments')
+        lines.extend(['', f'Join on the tournament board: {public_url}/tournaments#tournaments'])
     if pilot and current_app.config.get('CUP_QUALIFICATION_ENABLED'):
         lines.extend(['', 'Winner qualifies to contest in the upcoming uMshova Cup Tournament.'])
     return _queue(tournament, 'created', '\n'.join(lines))
@@ -92,23 +109,30 @@ def queue_tournament_started(tournament):
         current_app.logger.warning('Tournament start broadcast needs a valid PUBLIC_APP_URL')
         return None
     label = 'PROMOTIONAL TOURNAMENT' if tournament.is_promotional else 'TOURNAMENT'
-    message = '\n'.join([
+    lines = [
         f'🏁 {label} STARTED: {tournament.tournament_name}',
         '',
         f'All {tournament.max_players} seats are filled. The tournament has started!',
+    ]
+    if tournament.tournament_type in ORDINARY_TYPES:
+        credit_entry = tournament_entry_balance_type(tournament) == 'promotional'
+        lines.append(f'Entry was {_amount(tournament.entry_fee, credit_entry)} per player.')
+    lines.extend([
         'Follow and watch games live:',
         f'{public_url}/tournaments/{tournament.id}/bracket',
         '',
         'Everyone can watch — no login required.',
     ])
-    return _queue(tournament, 'started', message)
+    return _queue(tournament, 'started', '\n'.join(lines))
 
 
 def queue_tournament_results(tournament):
     """Queue settled podium results. Internal fees are never included."""
     if tournament.status != 'completed':
         return None
-    pilot = bool(current_app.config.get('PILOT_MODE'))
+    credit_entry = tournament_entry_balance_type(
+        tournament, pilot_default=bool(current_app.config.get('PILOT_MODE')),
+    ) == 'promotional'
     prize_rows = {
         row.placement: row
         for row in TournamentPrizePool.query.filter_by(tournament_id=tournament.id).all()
@@ -119,7 +143,6 @@ def queue_tournament_results(tournament):
     placements = [(1, tournament.winner_id), (2, tournament.runner_up_id), (3, tournament.third_place_id)]
     if tournament.prize_schedule and 4 in prize_rows:
         placements.append((4, prize_rows[4].user_id))
-    labels = {1: '1st', 2: '2nd', 3: '3rd', 4: '4th'}
     label = 'PROMOTIONAL TOURNAMENT — ' if tournament.is_promotional else ''
     lines = [f'🏆 {label}{tournament.tournament_name} Results', '']
     if tournament.is_promotional and not tournament.promotional_wallet_payouts:
@@ -135,7 +158,7 @@ def queue_tournament_results(tournament):
             and qualification.status in {'qualified', 'checked_in'}
         ) else ''
         row = prize_rows.get(placement)
-        lines.append(f'{labels[placement]}: {user.username} — {_amount(row.prize_amount if row else None, pilot)}{suffix}')
+        lines.append(f'{PLACEMENT_LABELS[placement]}: {user.username} — {_amount(row.prize_amount if row else None, credit_entry)}{suffix}')
     lines.extend(['', 'Congratulations to all players!'])
     return _queue(tournament, 'results', '\n'.join(lines))
 

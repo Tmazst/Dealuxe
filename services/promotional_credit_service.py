@@ -2,11 +2,31 @@
 
 from database import (
     Transaction,
+    TournamentParticipant,
     TX_PROMOTIONAL_ENTRY,
     TX_PROMOTIONAL_ENTRY_REVERSAL,
     TX_PROMOTIONAL_CREDIT,
     db,
 )
+
+
+def tournament_entry_balance_type(tournament, *, pilot_default=False):
+    """Use the saved funding type, or infer it for pre-migration tournaments."""
+    if tournament.tournament_type == 'cup':
+        return 'qualification'
+    if tournament.entry_balance_type is not None:
+        return tournament.entry_balance_type
+    if tournament.prize_schedule:
+        return 'real'
+    methods = {
+        method for (method,) in db.session.query(TournamentParticipant.payment_method).filter(
+            TournamentParticipant.tournament_id == tournament.id,
+            TournamentParticipant.payment_method.in_(('promotional_credit', 'wallet', 'mojapos')),
+        ).distinct()
+    } if tournament.id is not None else set()
+    if 'promotional_credit' in methods or (not methods and pilot_default):
+        return 'promotional'
+    return 'real'
 
 
 def _entry_reference(player_id, tournament_id):

@@ -314,11 +314,18 @@
                         <strong>Deluxe</strong><small>16 players{% if config.PILOT_MODE %} &middot; Position 1 qualifies{% endif %}</small>
                     </button>
                 </div>
-                {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED and not config.PILOT_MODE %}
+                {% if not config.PILOT_MODE and (config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED or config.PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED) %}
                 <div class="form-field" id="paidEntryFeeField">
                     <label for="paidEntryFee">Entry fee per player</label>
-                    <select id="paidEntryFee"><option value="2">E2</option><option value="5">E5</option><option value="10" selected>E10</option></select>
-                    <small>Paid brackets start only when every seat is filled. If the deadline passes, entries are refunded to your uMshova wallet.</small>
+                    <select id="paidEntryFee">
+                        {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}<option value="2">E2</option><option value="5">E5</option>{% endif %}
+                        <option value="10" selected>E10</option>
+                        {% if config.PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED %}<option value="promotional">10 promotional credits</option>{% endif %}
+                    </select>
+                    <small id="creditEntryHint" hidden>Entry and prizes use promotional credits only.</small>
+                    {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}
+                    <small id="cashEntryHint">Paid brackets start only when every seat is filled. If the deadline passes, entries are refunded to your uMshova wallet.</small>
+                    {% endif %}
                 </div>
                 {% endif %}
                 <div class="form-field">
@@ -389,6 +396,7 @@
     <script>
         const socket = io({ transports: {{ config.SOCKET_TRANSPORTS|tojson }} });
         const pilotMode = {{ config.PILOT_MODE|tojson }};
+        const isMainHome = {{ (request.path == '/')|tojson }};
         let currentFilter = 'open';
         let tournamentsData = [];
         const grid = document.getElementById('tournaments-grid');
@@ -548,6 +556,7 @@
         function renderTournaments() {
             const ordinaryTournaments = tournamentsData.filter((tournament) =>
                 tournament.type !== 'cup'
+                && (!isMainHome || pilotMode || tournament.is_promotional || tournament.entry_balance_type !== 'promotional')
                 && (currentFilter === 'all' || tournament.status === currentFilter)
             );
             if (!ordinaryTournaments.length) {
@@ -555,6 +564,7 @@
                 return;
             }
             grid.innerHTML = ordinaryTournaments.map((tournament) => {
+                const creditEntry = tournament.entry_balance_type === 'promotional';
                 const cashPrizesEnabled = !pilotMode && tournament.cash_prizes_enabled !== false;
                 const prizePool = amount(tournament.prize_preview?.placements?.[0]?.amount);
                 const current = amount(tournament.current_players);
@@ -570,7 +580,9 @@
                     const qualifierLabel = entry.qualification_status === 'duplicate_win'
                         ? 'Already qualified'
                         : 'Cup qualifier';
-                    const resultLabel = tournament.is_promotional && !tournament.wallet_payouts_enabled ? `Position ${p}` : cashPrizesEnabled ? `E${amount(entry.amount).toFixed(2)}` : (p === 1 ? qualifierLabel : `Position ${p}`);
+                    const resultLabel = tournament.is_promotional && !tournament.wallet_payouts_enabled ? `Position ${p}`
+                        : creditEntry && !pilotMode ? `${amount(entry.amount).toFixed(2)} credits`
+                        : cashPrizesEnabled ? `E${amount(entry.amount).toFixed(2)}` : (p === 1 ? qualifierLabel : `Position ${p}`);
                     return `<div class="podium-row podium-${p}"><span class="podium-medal">${medal}</span><span class="podium-name">${escapeHtml(entry.username || '—')}</span><strong class="podium-prize">${resultLabel}</strong></div>`;
                 }).join('')}</div>` : null;
                 const badge = tournament.type === "standard"
@@ -589,7 +601,9 @@
                         ? `<div class="card-prize"><span>Win</span><strong>E${prizePool.toFixed(2)}</strong></div>`
                         : tournament.is_promotional && !tournament.wallet_payouts_enabled
                             ? '<div class="card-prize"><small>No credits prizes game</small></div>'
-                            : '<div class="card-prize"><span>Pilot goal</span><strong>QUALIFY</strong></div>')
+                            : creditEntry && !pilotMode
+                                ? `<div class="card-prize"><span>Top prize</span><strong>${prizePool.toFixed(2)} credits</strong></div>`
+                                : '<div class="card-prize"><span>Pilot goal</span><strong>QUALIFY</strong></div>')
                         + `<div class="slots"><span><i class="fa-solid fa-users"></i> <strong>${current}</strong> Currently joined</span><span>${Math.max(maximum - current, 0)} left</span></div>`
                         + `<div class="progress"><span style="width:${progress}%"></span></div>`;
                 return `<article class="tournament-card">
@@ -604,7 +618,7 @@
                             ${canJoin
                                 ? `<button class="button button-join" type="button" onclick="joinTournament(${Number(tournament.id)})">
                                         <i class="fa-solid fa-bolt"></i>
-                                        ${pilotMode ? `Join with ${amount(tournament.entry_fee).toFixed(2)} credits` : `Join for E${amount(tournament.entry_fee).toFixed(2)}`}
+                                        ${creditEntry ? `Join with ${amount(tournament.entry_fee).toFixed(2)} credits` : `Join for E${amount(tournament.entry_fee).toFixed(2)}`}
                                 </button>`
                                 : `<button class="button button-primary" type="button" onclick="viewBracket(${Number(tournament.id)})">
                                         <i class="fa-solid ${isComplete ? 'fa-trophy' : 'fa-gamepad'}"></i>
@@ -737,12 +751,17 @@
         const paidEntryFee = document.getElementById('paidEntryFee');
         function updateEntryChoice() {
             const promotional = Boolean(promotionalTournament?.checked);
+            const creditEntry = paidEntryFee?.value === 'promotional';
             if (paidEntryFee) {
                 document.getElementById('paidEntryFeeField').hidden = promotional;
                 paidEntryFee.disabled = promotional;
+                document.getElementById('creditEntryHint').hidden = !creditEntry;
+                const cashHint = document.getElementById('cashEntryHint');
+                if (cashHint) cashHint.hidden = creditEntry;
             }
             document.getElementById('createSubmitBtn').textContent = promotional
                 ? 'Create promotional tournament (host only)'
+                : creditEntry ? 'Create with 10 promotional credits'
                 : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}`Create & pay E${Number(paidEntryFee?.value || 10).toFixed(2)}`{% endif %};
         }
         promotionalTournament?.addEventListener('change', () => {
@@ -762,13 +781,15 @@
                 // begin early if every seat fills before their chosen time.
                 const autoLock = startOption === 'seats_filled' || document.getElementById('autoLock').checked;
                 const customTimeStr = startOption === 'custom' ? (customTimeInput.value || '') : null;
+                const entryChoice = paidEntryFee && !paidEntryFee.disabled ? paidEntryFee.value : null;
                 const res = await fetch('/api/tournaments/create', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         is_promotional: document.getElementById('promotionalTournament')?.checked || false,
                         tournament_type: selectedType,
-                        entry_fee: paidEntryFee && !paidEntryFee.disabled ? Number(paidEntryFee.value) : undefined,
+                        entry_balance_type: entryChoice ? (entryChoice === 'promotional' ? 'promotional' : 'real') : undefined,
+                        entry_fee: entryChoice && entryChoice !== 'promotional' ? Number(entryChoice) : undefined,
                         card_count: Number(document.getElementById('startingCardCount').value),
                         turn_duration_seconds: Number(document.getElementById('turnDuration').value),
                         tournament_name: name || undefined,

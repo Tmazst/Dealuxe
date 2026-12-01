@@ -77,6 +77,7 @@ def build_pilot_economy_config(environ=None):
         'TOURNAMENT_PRIZE_SCHEDULES_ENABLED': _env_bool(environ, 'TOURNAMENT_PRIZE_SCHEDULES_ENABLED'),
         'TOURNAMENT_PRIZE_SCHEDULES': build_prize_schedules(environ),
         'TOURNAMENT_FILL_HOURS': _env_positive_number(environ, 'TOURNAMENT_FILL_HOURS', 24, integer=True),
+        'PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED': _env_bool(environ, 'PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED', default=True),
         'PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED': _env_bool(environ, 'PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED', default=False),
         'PILOT_MODE': pilot_mode,
         'PAID_TOURNAMENT_ENTRY_ENABLED': paid_entry,

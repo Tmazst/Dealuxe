@@ -34,6 +34,7 @@ from services.promotional_credit_service import (
     debit_tournament_entry,
     reverse_tournament_entry,
     award_tournament_prize,
+    tournament_entry_balance_type,
 )
 from services.cup_qualification_service import award_cup_qualification
 from services.cup_event_service import serialize_cup_event_details
@@ -240,7 +241,6 @@ def _serialize_tournament(tournament):
     current_players = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id, status='registered'
     ).count()
-    promotional_entry = _is_promotional_tournament(tournament)
     return {
         'id': tournament.id,
         'is_promotional': bool(tournament.is_promotional),
@@ -255,10 +255,7 @@ def _serialize_tournament(tournament):
         'entry_fee': tournament.entry_fee,
         'prize_pool': tournament.prize_pool_amount,
         'prize_preview': prize_preview(tournament),
-        'entry_balance_type': (
-            'qualification' if tournament.tournament_type == 'cup'
-            else 'promotional' if promotional_entry else 'real'
-        ),
+        'entry_balance_type': tournament_entry_balance_type(tournament, pilot_default=_is_pilot_economy_enabled()),
         'cash_prizes_enabled': _cash_prizes_enabled(tournament),
         'creator': _get_username(tournament.creator_id),
         'creator_id': tournament.creator_id,
@@ -290,7 +287,6 @@ def _serialize_tournament(tournament):
 def _serialize_tournament_detail(tournament):
     """Add economy presentation metadata to the detailed tournament contract."""
     detail = tournament.to_dict()
-    promotional_entry = _is_promotional_tournament(tournament)
     qualification = CupQualification.query.filter_by(
         source_tournament_id=tournament.id
     ).first()
@@ -299,10 +295,7 @@ def _serialize_tournament_detail(tournament):
         'lock': _lock_consensus_info(tournament),
         'schedule': _serialize_schedule(tournament.schedule),
         'schedule_message': _schedule_message(tournament),
-        'entry_balance_type': (
-            'qualification' if tournament.tournament_type == 'cup'
-            else 'promotional' if promotional_entry else 'real'
-        ),
+        'entry_balance_type': tournament_entry_balance_type(tournament, pilot_default=_is_pilot_economy_enabled()),
         'cash_prizes_enabled': _cash_prizes_enabled(tournament),
         'cup_qualification': qualification.to_dict() if qualification else None,
     })
@@ -363,13 +356,8 @@ def _is_pilot_economy_enabled():
 
 
 def _is_promotional_tournament(tournament):
-    """Identify pilot tournaments from persisted participant payment data."""
-    if tournament.id is None:
-        return _is_pilot_economy_enabled()
-    return TournamentParticipant.query.filter_by(
-        tournament_id=tournament.id,
-        payment_method='promotional_credit',
-    ).first() is not None
+    """Identify tournaments that settle entirely in promotional credits."""
+    return tournament_entry_balance_type(tournament) == 'promotional'
 
 
 def _has_paid_entries(tournament_id):
@@ -425,10 +413,10 @@ def _local_debit_entry(player, amount, tournament_id):
     return True, None
 
 
-def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=None):
+def _charge_tournament_entry(user_id, tournament, entry_balance_type):
     """Charge a user for tournament entry.
 
-    Use promotional credits in pilot mode. Cash entry uses a funded wallet
+    Promotional tournaments use credits. Cash entry uses a funded wallet
     or opens a MojaPOS intent for later reconciliation.
 
     Returns a tuple ``(ok, payload)`` where ``payload`` is either an error
@@ -441,8 +429,9 @@ def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=Non
     if player is None:
         return False, 'Player wallet not found'
 
-    if _is_pilot_economy_enabled():
-        amount = float(current_app.config.get('PILOT_TOURNAMENT_ENTRY_COST', ENTRY_FEE))
+    amount = tournament.entry_fee
+    tournament_id = tournament.id
+    if entry_balance_type == 'promotional':
         try:
             result = debit_tournament_entry(player, amount, tournament_id)
         except ValueError as exc:
@@ -454,7 +443,8 @@ def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=Non
             'debited': result['debited'],
         }
 
-    if not current_app.config.get('REAL_MONEY_ENABLED') or current_app.config.get('MOJAPOS_MOCK_MODE'):
+    if (entry_balance_type != 'real' or not current_app.config.get('REAL_MONEY_ENABLED')
+            or current_app.config.get('MOJAPOS_MOCK_MODE') or _is_pilot_economy_enabled()):
         return False, 'Paid tournament entries are paused'
 
     if not player.can_spend(amount):
@@ -510,7 +500,7 @@ def _charge_tournament_entry(user_id, amount, tournament_id, tournament_code=Non
         user_id=user_id,
         amount=amount,
         phone_number=phone_number,
-        tournament_code=tournament_code or '',
+        tournament_code=tournament.tournament_code,
         txn=transaction
     )
 
@@ -932,18 +922,20 @@ def approve_withdrawal_refund(participant):
     participant.payment_status = 'refunded'
 
 
-def cancel_open_paid_tournament(tournament, *, when_underfilled=False):
+def cancel_open_funded_tournament(tournament, *, when_underfilled=False):
     """Cancel and return cleared entries atomically. Caller owns the commit."""
     tournament = Tournament.query.filter_by(id=tournament.id).populate_existing().with_for_update().one()
     if tournament.status == 'cancelled':
         return False
     if tournament.status != 'open':
-        raise ValueError('This paid tournament has started and cannot be cancelled automatically')
+        raise ValueError('This funded tournament has started and cannot be cancelled automatically')
     if when_underfilled and len(_cleared_prize_entries(tournament)) == tournament.max_players:
         return False
+    credit_entry = tournament.entry_balance_type == 'promotional'
+    payment_methods = ('promotional_credit',) if credit_entry else ('wallet', 'mojapos')
     entries = TournamentParticipant.query.filter(
         TournamentParticipant.tournament_id == tournament.id,
-        TournamentParticipant.payment_method.in_(('wallet', 'mojapos')),
+        TournamentParticipant.payment_method.in_(payment_methods),
         TournamentParticipant.payment_status == 'completed',
     ).order_by(TournamentParticipant.user_id).all()
     for participant in entries:
@@ -955,7 +947,8 @@ def cancel_open_paid_tournament(tournament, *, when_underfilled=False):
     tournament.completed_at = datetime.utcnow()
     tournament.current_player_count = 0
     tournament.prize_pool_amount = 0.0
-    tournament.prize_platform_amount = Decimal('0.00')
+    if tournament.prize_schedule:
+        tournament.prize_platform_amount = Decimal('0.00')
     _ensure_prize_pool(tournament)
     return True
 
@@ -1177,7 +1170,7 @@ def _finalize_tournament(tournament):
     # Legacy (non-pilot) referrals qualify after a first completed ordinary
     # tournament. Pilot referrals are instead settled at verified registration,
     # so this path must not later issue a second reward.
-    if not current_app.config.get('PILOT_MODE'):
+    if not current_app.config.get('PILOT_MODE') and not promotional_economy:
         from pricing.referrals import reward_referral_for_completed_tournament
         for participant in TournamentParticipant.query.filter_by(
             tournament_id=tournament.id
@@ -1677,16 +1670,28 @@ def create_tournament():
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
 
-    # Server-authoritative entry cost. Pilot mode consumes promotional credit;
-    # Version 2 continues to use the existing wallet/payment path when disabled.
+    pilot = _is_pilot_economy_enabled()
+    entry_balance_type = data.get('entry_balance_type', 'promotional' if pilot else 'real')
+    if entry_balance_type not in ('real', 'promotional'):
+        return jsonify({'error': 'Choose a supported tournament entry option'}), 400
+    if pilot and entry_balance_type == 'real':
+        return jsonify({'error': 'Pilot tournaments use promotional credits'}), 400
+    if entry_balance_type == 'promotional' and not (
+        pilot or current_app.config.get('PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED')
+    ):
+        return jsonify({'error': 'Promotional-credit tournaments are paused'}), 403
+    if promotional and 'entry_balance_type' in data:
+        return jsonify({'error': 'Hosted promotional tournaments use their own entry settings'}), 400
+
+    # The selected wallet and amount are fixed for the lifetime of the tournament.
     entry_fee = (
         float(current_app.config.get('PILOT_TOURNAMENT_ENTRY_COST', ENTRY_FEE))
-        if _is_pilot_economy_enabled()
+        if entry_balance_type == 'promotional'
         else ENTRY_FEE
     )
     prize_schedule = None
     if (current_app.config.get('TOURNAMENT_PRIZE_SCHEDULES_ENABLED')
-            and not _is_pilot_economy_enabled() and not promotional):
+            and entry_balance_type == 'real' and not promotional):
         if not (current_app.config.get('PAID_TOURNAMENT_ENTRY_ENABLED')
                 and current_app.config.get('CASH_PRIZES_ENABLED')):
             return jsonify({'error': 'Paid tournaments are paused'}), 403
@@ -1712,12 +1717,13 @@ def create_tournament():
         locked_player_count=data.get('locked_player_count'),
     )
     tournament.card_count = card_count
+    tournament.entry_balance_type = entry_balance_type
     tournament.prize_schedule = prize_schedule
     if prize_schedule:
         tournament.current_player_count = 0
         tournament.prize_pool_amount = 0.0
     tournament.turn_duration_seconds = turn_duration_seconds
-    if _is_pilot_economy_enabled():
+    if entry_balance_type == 'promotional':
         tournament.prize_pool_amount = 0.0
     schedule = TournamentSchedule(
         tournament_id=tournament.id,
@@ -1744,13 +1750,11 @@ def create_tournament():
         tournament.id,
         user_id,
         payment_status='pending',
-        payment_method='promotional_credit' if _is_pilot_economy_enabled() else 'wallet',
+        payment_method='promotional_credit' if entry_balance_type == 'promotional' else 'wallet',
     )
     participant.status = 'pending'
 
-    paid, charge_result = _charge_tournament_entry(
-        user_id, entry_fee, tournament.id, tournament.tournament_code
-    )
+    paid, charge_result = _charge_tournament_entry(user_id, tournament, entry_balance_type)
     if not paid:
         db.session.rollback()
         error_msg = charge_result if isinstance(charge_result, str) else (charge_result or {}).get('error')
@@ -1819,16 +1823,15 @@ def join_tournament(tournament_id):
     if tournament.current_player_count >= tournament.max_players:
         return jsonify({'error': 'Tournament is full'}), 400
 
+    entry_balance_type = tournament_entry_balance_type(tournament, pilot_default=_is_pilot_economy_enabled())
     participant = add_tournament_participant(
         tournament.id,
         user_id,
         payment_status='pending',
-        payment_method='promotional_credit' if _is_pilot_economy_enabled() else 'wallet',
+        payment_method='promotional_credit' if entry_balance_type == 'promotional' else 'wallet',
     )
     participant.status = 'pending'
-    paid, charge_result = _charge_tournament_entry(
-        user_id, tournament.entry_fee, tournament.id, tournament.tournament_code
-    )
+    paid, charge_result = _charge_tournament_entry(user_id, tournament, entry_balance_type)
     if not paid:
         db.session.rollback()
         return jsonify({'error': charge_result}), 402
@@ -2225,7 +2228,7 @@ def process_scheduled_events():
             if not current_app.config.get('REAL_MONEY_ENABLED'):
                 continue
             try:
-                if cancel_open_paid_tournament(tournament, when_underfilled=True):
+                if cancel_open_funded_tournament(tournament, when_underfilled=True):
                     db.session.commit()
                     _emit_tournament_updated(tournament)
                 else:
