@@ -32,6 +32,7 @@
         .festive-offer strong { display: block; color: var(--gold); font-size: 1.12rem; margin-bottom: 8px; }
         .festive-offer p { margin: 0; color: var(--ink); line-height: 1.55; }
         .festive-offer small { display: block; margin-top: 10px; color: var(--muted); line-height: 1.45; }
+        .festive-offer .button { position: relative; z-index: 1; margin-top: 14px; }
         .festive-dialog { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100% - 32px)); padding: 0; overflow: hidden; border: 1px solid rgba(255,228,107,.45); border-radius: 20px; color: var(--ink); background: #16082f; box-shadow: 0 28px 90px rgba(0,0,0,.55); }
         .festive-dialog::backdrop { background: rgba(2, 4, 12, .78); backdrop-filter: blur(5px); }
         .festive-dialog-body { padding: 28px; }
@@ -256,7 +257,7 @@
                 <div class="board-top"><span class="board-title">Prize pool breakdown</span><span class="live-pill"><i class="fa-solid fa-circle"></i> LIVE GAMES</span></div>
                 <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 70px; height:auto; ">
                 {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}
-                <div class="prize-total"><span>Paid placements</span><strong>Top 2 / Top 4</strong><small>Top two for E2, top four for E5 and E10</small></div>
+                <div class="prize-total"><span>Get Free</span><strong>E2 Signup Bonus</strong><small></small></div>
                 {% else %}
                 <div class="prize-total"><span>Win up to</span><strong>E80.00</strong><small>per tournament</small></div>
                 <div class="prize-ladder">
@@ -270,6 +271,7 @@
                     <strong>🎁 Your first E2 tournament is on us</strong>
                     <p>Play smart. Play festive. Sharpen your thinking and outplay your rivals in a live card challenge.{% if config.CASH_WITHDRAWALS_VERIFIED %} Win real cash prizes for your uMshova wallet.{% endif %}</p>
                     <small>Sign up and use your free E2 entry pass within 24 hours. Available for 4-, 8- or 16-player E2 tournaments. The pass has no cash value.</small>
+                    <button class="button button-primary" type="button" id="festiveOfferCta">Claim my free E2 entry</button>
                 </div>
                 {% endif %}
                 {% endif %}
@@ -479,6 +481,7 @@
                 document.getElementById('festivePassMessage').textContent = state?.status === 'redeemed'
                     ? 'Your festive pass has already been used. Keep playing for your next prize.'
                     : 'Your festive pass is no longer available.';
+                document.getElementById('festiveCampaignDialog').showModal();
                 return;
             }
             document.getElementById('festiveCampaignDialog')?.close();
@@ -494,7 +497,7 @@
                 document.getElementById('festiveCampaignDialog')?.showModal();
             }, 40000);
             document.getElementById('festiveCampaignCta')?.addEventListener('click', useFestiveOffer);
-            document.getElementById('festiveOfferCard')?.addEventListener('click', useFestiveOffer);
+            document.getElementById('festiveOfferCta')?.addEventListener('click', useFestiveOffer);
         }
 
         async function shareReferralLink() {

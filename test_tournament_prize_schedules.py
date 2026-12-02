@@ -113,6 +113,7 @@ def test_guest_sees_festive_offer_on_both_arena_urls_before_withdrawals_are_veri
     for path in ('/', '/tournaments'):
         page = client.get(path).get_data(as_text=True)
         assert 'id="festiveOfferCard"' in page
+        assert 'id="festiveOfferCta">Claim my free E2 entry</button>' in page
         assert 'id="festiveCampaignDialog"' in page
         assert 'Win real cash prizes for your uMshova wallet.' not in page
 
