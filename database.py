@@ -902,6 +902,8 @@ TX_PROMOTIONAL_ENTRY = 'promotional_entry'
 TX_PROMOTIONAL_ENTRY_REVERSAL = 'promotional_entry_reversal'
 TX_REFERRAL_REWARD = 'referral_reward'
 TX_PLAN_PURCHASE = 'plan_purchase'
+TX_SPONSORED_ENTRY = 'sponsored_entry'
+TX_SPONSORED_ENTRY_REFUND = 'sponsored_entry_refund'
 TX_FREE_CASH = TX_PROMOTIONAL_CREDIT  # Deprecated compatibility name
 
 
@@ -958,6 +960,28 @@ class ReferralCode(db.Model):
     created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
 
     user = db.relationship('User', foreign_keys=[user_id])
+
+
+class FestiveEntryPass(db.Model):
+    """One root-funded E2 tournament seat issued after verified signup."""
+    __tablename__ = 'festive_entry_passes'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', name='uq_festive_entry_pass_user'),
+        db.Index('idx_festive_entry_pass_status_expiry', 'status', 'expires_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    sponsor_player_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=True)
+    amount = db.Column(db.Float, nullable=False, default=2.0)
+    status = db.Column(db.String(20), nullable=False, default='available')
+    issued_at = db.Column(PRECISE_DATETIME, nullable=False, default=datetime.utcnow)
+    expires_at = db.Column(PRECISE_DATETIME, nullable=False)
+    redeemed_at = db.Column(PRECISE_DATETIME, nullable=True)
+    redeemed_tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), nullable=True)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+    sponsor_player = db.relationship('Player', foreign_keys=[sponsor_player_id])
 
 
 class Referral(db.Model):

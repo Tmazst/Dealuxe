@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% set festive_campaign_visible = festive_campaign_visible|default(false) %}
 <html lang="en">
 <head>
     {% include '_pwa_head.html' %}
@@ -27,6 +28,17 @@
         .nav-play { color: #100d24 !important; background: var(--gold); padding: 10px 15px; border-radius: 9px; }
         .pwa-dialog, #walletTopupDialog { position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: #1a0836; }
         .pwa-dialog::backdrop, #walletTopupDialog::backdrop { background: rgba(0, 0, 0, .65); }
+        .festive-offer { margin-top: 18px; padding: 18px; border: 1px solid rgba(255,228,107,.48); border-radius: 14px; background: linear-gradient(135deg, rgba(255,228,107,.16), rgba(62,230,181,.09)); }
+        .festive-offer strong { display: block; color: var(--gold); font-size: 1.12rem; margin-bottom: 8px; }
+        .festive-offer p { margin: 0; color: var(--ink); line-height: 1.55; }
+        .festive-offer small { display: block; margin-top: 10px; color: var(--muted); line-height: 1.45; }
+        .festive-dialog { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100% - 32px)); padding: 0; overflow: hidden; border: 1px solid rgba(255,228,107,.45); border-radius: 20px; color: var(--ink); background: #16082f; box-shadow: 0 28px 90px rgba(0,0,0,.55); }
+        .festive-dialog::backdrop { background: rgba(2, 4, 12, .78); backdrop-filter: blur(5px); }
+        .festive-dialog-body { padding: 28px; }
+        .festive-dialog h2 { color: var(--gold); font-size: clamp(1.8rem, 6vw, 2.55rem); line-height: 1; margin: 0 0 15px; }
+        .festive-dialog p { color: #e7e5f3; line-height: 1.65; }
+        .festive-dialog .fine-print { color: var(--muted); font-size: .78rem; }
+        .festive-dialog-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 22px; }
         .pwa-dialog-actions, .wallet-topup-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
         .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(330px, .85fr); gap: 42px; align-items: center; padding: clamp(46px, 8vw, 96px) 0 62px; }
         .eyebrow { color: var(--success); letter-spacing: .13em; text-transform: uppercase; font-weight: 800; font-size: .73rem; display: inline-flex; align-items: center; gap: 8px; }
@@ -253,6 +265,13 @@
                     <div class="ladder-row"><img class="tournament_badge" src="/static/images/standard.png" alt="badge"><span>Standard - 4 Players</span><strong>E20</strong></div>
                 </div>
                 {% endif %}
+                {% if festive_campaign_visible %}
+                <div class="festive-offer" id="festiveOfferCard">
+                    <strong>🎁 Your first E2 tournament is on us</strong>
+                    <p>Play smart. Play festive. Sharpen your thinking, outplay your rivals and start building real prize money in your uMshova wallet this festive season.</p>
+                    <small>Sign up and use your root-funded E2 entry pass within 24 hours. Available for 4-, 8- or 16-player E2 tournaments. The pass has no cash value.</small>
+                </div>
+                {% endif %}
                 {% endif %}
             </aside>
         </section>
@@ -407,6 +426,21 @@
                 <a class="button button-primary" href="/account#wallet-topup">Top up wallet</a>
             </form>
         </dialog>
+        {% if festive_campaign_visible %}
+        <dialog id="festiveCampaignDialog" class="festive-dialog" aria-labelledby="festiveCampaignTitle">
+            <div class="festive-dialog-body">
+                <div class="eyebrow"><i class="fa-solid fa-gift"></i> Festive E2 offer</div>
+                <h2 id="festiveCampaignTitle">Play smart. Play festive. Win your place.</h2>
+                <p>Exercise your mind with every card challenge, outplay your rivals and start building real prize money in your uMshova wallet. Sign up now and we’ll cover your first E2 tournament entry.</p>
+                <p id="festivePassMessage">Choose a 4-, 8- or 16-player E2 table and make your move.</p>
+                <p class="fine-print">Your entry pass is valid for 24 hours after signup and has no cash-out value. Tournament winnings are credited separately to your real wallet. Cash withdrawals are not advertised until the live payout route is verified.</p>
+                <div class="festive-dialog-actions">
+                    <button class="button button-primary" type="button" id="festiveCampaignCta">Claim my free E2 entry</button>
+                    <form method="dialog"><button class="button button-secondary" type="submit">Maybe later</button></form>
+                </div>
+            </div>
+        </dialog>
+        {% endif %}
         <button class="referral-share-button" id="referralShareButton" type="button" aria-label="Invite players" title="Invite players">
             <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
         </button>
@@ -420,6 +454,48 @@
         let tournamentsData = [];
         const grid = document.getElementById('tournaments-grid');
         const cupsGrid = document.getElementById('cups-grid');
+        const festiveCampaignVisible = {{ festive_campaign_visible|tojson }};
+        let festivePassState = null;
+
+        async function loadFestivePass() {
+            if (!festiveCampaignVisible) return null;
+            try {
+                const response = await fetch('/api/tournaments/festive-pass', { cache: 'no-store' });
+                festivePassState = response.ok ? await response.json() : null;
+                if (festivePassState && tournamentsData.length) renderTournaments();
+            } catch (error) {
+                console.warn('Festive entry status is unavailable.', error);
+            }
+            return festivePassState;
+        }
+
+        async function useFestiveOffer() {
+            const state = festivePassState || await loadFestivePass();
+            if (!state?.authenticated) {
+                window.location.href = '/register?next=' + encodeURIComponent('/tournaments?create=1&entry=2');
+                return;
+            }
+            if (!state.eligible) {
+                document.getElementById('festivePassMessage').textContent = state?.status === 'redeemed'
+                    ? 'Your festive pass has already been used. Keep playing for your next prize.'
+                    : 'Your festive pass is no longer available.';
+                return;
+            }
+            document.getElementById('festiveCampaignDialog')?.close();
+            await beginCreateTournament();
+            if (paidEntryFee) { paidEntryFee.value = '2'; updateEntryChoice(); }
+        }
+
+        if (festiveCampaignVisible) {
+            loadFestivePass();
+            window.setTimeout(() => {
+                if (sessionStorage.getItem('umshova-festive-e2-shown')) return;
+                sessionStorage.setItem('umshova-festive-e2-shown', '1');
+                document.getElementById('festiveCampaignDialog')?.showModal();
+            }, 40000);
+            document.getElementById('festiveCampaignCta')?.addEventListener('click', useFestiveOffer);
+            document.getElementById('festiveOfferCard')?.addEventListener('click', useFestiveOffer);
+        }
 
         async function shareReferralLink() {
             const shareButton = document.getElementById('referralShareButton');
@@ -585,6 +661,9 @@
                 const creditEntry = tournament.entry_balance_type === 'promotional';
                 const cashEntry = tournament.entry_balance_type === 'real' && amount(tournament.entry_fee) > 0;
                 const cashPrizesEnabled = cashEntry && !pilotMode && tournament.cash_prizes_enabled;
+                const freeFestiveEntry = Boolean(
+                    festivePassState?.eligible && cashEntry && amount(tournament.entry_fee) === 2
+                );
                 const entryBadge = cashEntry
                     ? '<span class="entry-badge cash"><i class="fa-solid fa-coins" aria-hidden="true"></i> Cash entry</span>'
                     : creditEntry
@@ -643,7 +722,7 @@
                             ${canJoin
                                 ? `<button class="button button-join" type="button" onclick="joinTournament(${Number(tournament.id)})">
                                         <i class="fa-solid fa-bolt"></i>
-                                        ${creditEntry ? `Join with ${amount(tournament.entry_fee).toFixed(2)} credits` : `Join for E${amount(tournament.entry_fee).toFixed(2)}`}
+                                        ${freeFestiveEntry ? 'Use my free E2 entry' : creditEntry ? `Join with ${amount(tournament.entry_fee).toFixed(2)} credits` : `Join for E${amount(tournament.entry_fee).toFixed(2)}`}
                                 </button>`
                                 : `<button class="button button-primary" type="button" onclick="viewBracket(${Number(tournament.id)})">
                                         <i class="fa-solid ${isComplete ? 'fa-trophy' : 'fa-gamepad'}"></i>
@@ -800,7 +879,11 @@
             document.getElementById('createSubmitBtn').textContent = promotional
                 ? 'Create promotional tournament (host only)'
                 : creditEntry ? 'Create with 10 promotional credits'
-                : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}`Create & pay E${Number(paidEntryFee?.value || 10).toFixed(2)}`{% endif %};
+                : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}(
+                    festivePassState?.eligible && Number(paidEntryFee?.value) === 2
+                        ? 'Create with my free E2 entry'
+                        : `Create & pay E${Number(paidEntryFee?.value || 10).toFixed(2)}`
+                ){% endif %};
         }
         promotionalTournament?.addEventListener('change', () => {
             if (promotionalTournament.checked) document.getElementById('autoLock').checked = false;

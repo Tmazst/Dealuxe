@@ -459,7 +459,11 @@ def multiplayer_game(room_code):
 
 @app.route("/tournaments")
 def tournaments_page():
-    return render_template("tournaments.html", is_admin=_session_is_admin())
+    from services.festive_entry_pass_service import campaign_public_active
+    return render_template(
+        "tournaments.html", is_admin=_session_is_admin(),
+        festive_campaign_visible=campaign_public_active(),
+    )
 
 
 @app.route("/tournaments/<int:tournament_id>")

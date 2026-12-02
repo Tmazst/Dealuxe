@@ -5,7 +5,7 @@ Centralized settings for the Dealuxe card game
 import os
 import random
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 
 TRUE_VALUES = {'1', 'true', 'yes', 'on'}
@@ -27,6 +27,17 @@ def build_pilot_economy_config(environ=None):
     from services.tournament_prize_service import build_prize_schedules
     paid_entry = _env_bool(environ, 'PAID_TOURNAMENT_ENTRY_ENABLED', default=False)
     cash_prizes = _env_bool(environ, 'CASH_PRIZES_ENABLED', default=False)
+    prize_schedules = _env_bool(environ, 'TOURNAMENT_PRIZE_SCHEDULES_ENABLED')
+    festive_campaign = _env_bool(environ, 'FESTIVE_E2_CAMPAIGN_ENABLED', default=False)
+    cash_withdrawals_verified = _env_bool(
+        environ, 'CASH_WITHDRAWALS_VERIFIED', default=False
+    )
+    festive_start_at = _env_datetime(
+        environ, 'FESTIVE_E2_CAMPAIGN_START_AT', '2026-12-01T00:00:00+02:00'
+    )
+    festive_end_at = _env_datetime(
+        environ, 'FESTIVE_E2_CAMPAIGN_END_AT', '2027-01-03T23:59:59+02:00'
+    )
     pilot_credits = _env_bool(environ, 'PILOT_CREDITS_ENABLED', default=pilot_mode)
     pilot_referral_credits = _env_bool(
         environ, 'PILOT_REFERRAL_CREDITS_ENABLED', default=pilot_credits
@@ -72,9 +83,18 @@ def build_pilot_economy_config(environ=None):
         raise RuntimeError('PILOT_REFERRAL_CREDIT_AMOUNT must be a positive number')
     if cup_cash_payouts:
         raise RuntimeError('CUP_CASH_PAYOUTS_ENABLED is not available in Version 3')
+    if festive_end_at <= festive_start_at:
+        raise RuntimeError('FESTIVE_E2_CAMPAIGN_END_AT must be after its start')
+    if festive_campaign and not (
+        paid_entry and cash_prizes and prize_schedules and cash_withdrawals_verified
+    ):
+        raise RuntimeError(
+            'The festive E2 campaign requires paid entries, prize schedules, cash prizes, '
+            'and CASH_WITHDRAWALS_VERIFIED=true'
+        )
 
     return {
-        'TOURNAMENT_PRIZE_SCHEDULES_ENABLED': _env_bool(environ, 'TOURNAMENT_PRIZE_SCHEDULES_ENABLED'),
+        'TOURNAMENT_PRIZE_SCHEDULES_ENABLED': prize_schedules,
         'TOURNAMENT_PRIZE_SCHEDULES': build_prize_schedules(environ),
         'TOURNAMENT_FILL_HOURS': _env_positive_number(environ, 'TOURNAMENT_FILL_HOURS', 24, integer=True),
         'PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED': _env_bool(environ, 'PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED', default=True),
@@ -96,6 +116,19 @@ def build_pilot_economy_config(environ=None):
         'CUP_DEFAULT_CAPACITY': cup_default_capacity,
         # Backward-compatible alias used by the current qualification service.
         'CUP_CAPACITY': cup_default_capacity,
+        # Festive E2 acquisition campaign. This remains disabled until the
+        # cash-withdrawal path has been verified end to end.
+        'FESTIVE_E2_CAMPAIGN_ENABLED': festive_campaign,
+        'FESTIVE_E2_CAMPAIGN_START_AT': festive_start_at,
+        'FESTIVE_E2_CAMPAIGN_END_AT': festive_end_at,
+        'FESTIVE_E2_PASS_HOURS': _env_positive_number(
+            environ, 'FESTIVE_E2_PASS_HOURS', 24, integer=True
+        ),
+        'FESTIVE_E2_PASS_AMOUNT': 2.0,
+        'FESTIVE_E2_FUNDER_USERNAME': str(
+            environ.get('FESTIVE_E2_FUNDER_USERNAME') or 'root'
+        ).strip(),
+        'CASH_WITHDRAWALS_VERIFIED': cash_withdrawals_verified,
     }
 
 
@@ -251,6 +284,18 @@ def _env_positive_number(environ, key, default, *, integer=False):
     if value <= 0:
         raise RuntimeError(f'{key} must be a positive number')
     return value
+
+
+def _env_datetime(environ, key, default):
+    """Parse an ISO-8601 campaign timestamp and store it as naive UTC."""
+    raw = str(environ.get(key) or default).strip()
+    try:
+        parsed = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+    except ValueError as exc:
+        raise RuntimeError(f'{key} must be an ISO-8601 date and time') from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def build_pricing_config(environ=None):

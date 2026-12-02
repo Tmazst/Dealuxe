@@ -42,6 +42,14 @@ from services.tournament_broadcast_service import (
     queue_tournament_created, queue_tournament_started, queue_tournament_results,
 )
 from services.tournament_prize_service import ENTRY_FEES, LEGACY_PLACE_PCTS, calculate_prizes, prize_preview
+from services.festive_entry_pass_service import (
+    PAYMENT_METHOD as FESTIVE_PASS_PAYMENT_METHOD,
+    available_pass,
+    campaign_public_active,
+    pass_status,
+    redeem_signup_pass,
+    refund_signup_pass,
+)
 
 
 tournament_bp = Blueprint('tournament', __name__, url_prefix='/api/tournaments')
@@ -368,7 +376,7 @@ def _has_paid_entries(tournament_id):
 def _paid_entries(tournament_id):
     return TournamentParticipant.query.filter(
         TournamentParticipant.tournament_id == tournament_id,
-        TournamentParticipant.payment_method.in_(('wallet', 'mojapos')),
+        TournamentParticipant.payment_method.in_(('wallet', 'mojapos', FESTIVE_PASS_PAYMENT_METHOD)),
         TournamentParticipant.payment_status == 'completed',
         TournamentParticipant.paid_amount > 0,
     )
@@ -378,7 +386,7 @@ def _cleared_prize_entries(tournament):
     return TournamentParticipant.query.filter(
         TournamentParticipant.tournament_id == tournament.id,
         TournamentParticipant.status == 'registered',
-        TournamentParticipant.payment_method.in_(('wallet', 'mojapos')),
+        TournamentParticipant.payment_method.in_(('wallet', 'mojapos', FESTIVE_PASS_PAYMENT_METHOD)),
         TournamentParticipant.payment_status == 'completed',
         TournamentParticipant.paid_amount == tournament.entry_fee,
     ).order_by(TournamentParticipant.user_id).with_for_update().all()
@@ -437,7 +445,18 @@ def _charge_tournament_entry(user_id, tournament, entry_balance_type):
         }
 
     if (entry_balance_type != 'real' or not current_app.config.get('REAL_MONEY_ENABLED')
-            or current_app.config.get('MOJAPOS_MOCK_MODE') or _is_pilot_economy_enabled()):
+            or _is_pilot_economy_enabled()):
+        return False, {'error': 'Paid tournament entries are paused'}
+
+    # An issued 24-hour pass remains redeemable after the campaign closes.
+    # Its E2 is debited from the configured root wallet, never from the player.
+    if available_pass(user_id, amount, lock=True):
+        try:
+            return True, redeem_signup_pass(user_id, tournament)
+        except ValueError as exc:
+            return False, {'code': 'festive_fund_unavailable', 'error': str(exc)}
+
+    if current_app.config.get('MOJAPOS_MOCK_MODE'):
         return False, {'error': 'Paid tournament entries are paused'}
 
     balance = player.real_balance or 0.0
@@ -784,9 +803,14 @@ def _withdraw_participant(tournament, participant, *, notify_player=False):
     tournament.current_player_count = max(0, tournament.current_player_count - 1)
     if amount > 0:
         participant.paid_amount = amount
-        participant.payment_status = 'refund_pending'
         tournament.prize_pool_amount = max(0.0, round(tournament.prize_pool_amount - amount, 2))
         method = participant.payment_method or 'wallet'
+        if method == FESTIVE_PASS_PAYMENT_METHOD:
+            refund_signup_pass(participant)
+            participant.payment_status = 'refunded'
+            _ensure_prize_pool(tournament)
+            return True, None
+        participant.payment_status = 'refund_pending'
         reference = participant.transaction_id or participant.external_payment_id
         description = f'Automatic withdrawal refund for tournament #{tournament.id}: {amount:.2f} ({method}).'
         if reference:
@@ -818,7 +842,9 @@ def approve_withdrawal_refund(participant, *, refund_reference=None):
     if player is None:
         raise ValueError('Player wallet not found')
     tournament_id = participant.tournament_id
-    if participant.payment_method == 'promotional_credit':
+    if participant.payment_method == FESTIVE_PASS_PAYMENT_METHOD:
+        refund_signup_pass(participant)
+    elif participant.payment_method == 'promotional_credit':
         if not reverse_tournament_entry(player, amount, tournament_id):
             raise ValueError('The original promotional debit could not be reversed')
     else:
@@ -858,7 +884,9 @@ def cancel_open_funded_tournament(tournament, *, when_underfilled=False):
     if when_underfilled and len(_cleared_prize_entries(tournament)) == tournament.max_players:
         return False
     credit_entry = tournament.entry_balance_type == 'promotional'
-    payment_methods = ('promotional_credit',) if credit_entry else ('wallet', 'mojapos')
+    payment_methods = ('promotional_credit',) if credit_entry else (
+        'wallet', 'mojapos', FESTIVE_PASS_PAYMENT_METHOD,
+    )
     entries = TournamentParticipant.query.filter(
         TournamentParticipant.tournament_id == tournament.id,
         TournamentParticipant.payment_method.in_(payment_methods),
@@ -1590,6 +1618,21 @@ def my_next_match():
         }), 200
 
     return jsonify({'has_match': False})
+
+
+@tournament_bp.route('/festive-pass', methods=['GET'])
+def festive_pass_status():
+    user_id = _get_current_user_id()
+    if not user_id:
+        return jsonify({
+            'authenticated': False,
+            'campaign_active': campaign_public_active(),
+            'eligible': False,
+            'status': 'signup_required',
+            'amount': float(current_app.config.get('FESTIVE_E2_PASS_AMOUNT', 2)),
+            'expires_at': None,
+        })
+    return jsonify({'authenticated': True, **pass_status(user_id)})
 
 
 @tournament_bp.route('/create', methods=['POST'])

@@ -134,6 +134,10 @@ def _complete_registration(
         password_hash=password_hash,
     )
     _grant_registration_promotional_credits(player)
+    # The festive seat is issued only after a verified account is created and
+    # participates in the same transaction as the rest of registration.
+    from services.festive_entry_pass_service import issue_signup_pass
+    issue_signup_pass(user.id)
     get_or_create_referral_code(user.id, commit=False)
     if referral_code:
         attribute_referral(referral_code, user.id, commit=False)

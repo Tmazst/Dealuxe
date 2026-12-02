@@ -10,13 +10,15 @@ import sqlalchemy as sa
 
 from admin.service import cancel_tournament, get_tournament_detail
 from config import build_pilot_economy_config
+from controllers.auth_controller import _complete_registration
 from controllers import tournament_controller as controller
 from database import (
-    Player, Tournament, TournamentBracket, TournamentMatch, TournamentParticipant,
+    FestiveEntryPass, Player, Tournament, TournamentBracket, TournamentMatch, TournamentParticipant,
     TournamentBroadcast, TournamentPrizePool, Transaction, TX_ENTRY_FEE, TX_PRIZE_AWARD,
     TX_PROMOTIONAL_CREDIT, TX_PROMOTIONAL_ENTRY, TX_PROMOTIONAL_ENTRY_REVERSAL, TX_REFUND,
-    TX_WALLET_TOPUP, User, db,
+    TX_SPONSORED_ENTRY, TX_WALLET_TOPUP, User, db,
 )
+from services.festive_entry_pass_service import PAYMENT_METHOD, issue_signup_pass
 from services.payment_reconciliation import PaymentConfirmation, reconcile_payment_callback
 from services.payment_service import payment_service
 from services.tournament_prize_service import build_prize_schedules, calculate_prizes
@@ -62,6 +64,7 @@ def paid_app(monkeypatch):
     app.config.update(build_pilot_economy_config({
         'TOURNAMENT_PRIZE_SCHEDULES_ENABLED': 'true',
         'PAID_TOURNAMENT_ENTRY_ENABLED': 'true', 'CASH_PRIZES_ENABLED': 'true',
+        'CASH_WITHDRAWALS_VERIFIED': 'true',
     }))
     db.init_app(app)
     app.register_blueprint(controller.tournament_bp)
@@ -89,6 +92,87 @@ def login(client, user_id):
 def create(client, fee, **options):
     login(client, 1)
     return client.post('/api/tournaments/create', json={'entry_fee': fee, **options})
+
+
+def test_verified_signup_keeps_registration_credits_after_claiming_festive_e2_pass(paid_app):
+    now = datetime.utcnow()
+    paid_app.config.update(
+        FESTIVE_E2_CAMPAIGN_ENABLED=True,
+        FESTIVE_E2_CAMPAIGN_START_AT=now - timedelta(days=1),
+        FESTIVE_E2_CAMPAIGN_END_AT=now + timedelta(days=1),
+        FESTIVE_E2_PASS_HOURS=24,
+        FESTIVE_E2_PASS_AMOUNT=2.0,
+        FESTIVE_E2_FUNDER_USERNAME='p1',
+    )
+
+    user, player = _complete_registration(
+        username='festive-new-player',
+        email='festive-new-player@example.test',
+        password='Test-only1!',
+    )
+
+    assert player.promotional_credit_balance == 10.0
+    credit = Transaction.query.filter_by(
+        player_id=player.id,
+        transaction_type=TX_PROMOTIONAL_CREDIT,
+    ).one()
+    assert credit.amount == 10.0
+    entry_pass = FestiveEntryPass.query.filter_by(user_id=user.id).one()
+    assert entry_pass.amount == 2.0
+    assert entry_pass.status == 'available'
+
+    client = paid_app.test_client()
+    login(client, user.id)
+    response = client.post('/api/tournaments/create', json={'entry_fee': 2})
+    assert response.status_code == 200, response.json
+    db.session.refresh(player)
+    db.session.refresh(entry_pass)
+    assert player.promotional_credit_balance == 10.0
+    assert entry_pass.status == 'redeemed'
+    participant = TournamentParticipant.query.filter_by(
+        tournament_id=response.json['tournament']['id'],
+        user_id=user.id,
+    ).one()
+    assert participant.payment_method == PAYMENT_METHOD
+
+
+def test_festive_pass_funds_e2_after_campaign_close_and_refunds_root(paid_app):
+    paid_app.config.update(
+        FESTIVE_E2_CAMPAIGN_ENABLED=True,
+        FESTIVE_E2_CAMPAIGN_START_AT=datetime.utcnow() - timedelta(days=1),
+        FESTIVE_E2_CAMPAIGN_END_AT=datetime.utcnow() + timedelta(days=1),
+        FESTIVE_E2_PASS_HOURS=24,
+        FESTIVE_E2_PASS_AMOUNT=2.0,
+        FESTIVE_E2_FUNDER_USERNAME='p1',
+    )
+    issued_at = datetime.utcnow()
+    entry_pass = issue_signup_pass(2, now=issued_at)
+    assert entry_pass.expires_at == issued_at + timedelta(hours=24)
+    db.session.commit()
+    paid_app.config['FESTIVE_E2_CAMPAIGN_ENABLED'] = False
+
+    client = paid_app.test_client()
+    login(client, 2)
+    response = client.post('/api/tournaments/create', json={'entry_fee': 2})
+    assert response.status_code == 200, response.json
+    tournament_id = response.json['tournament']['id']
+    participant = TournamentParticipant.query.filter_by(
+        tournament_id=tournament_id, user_id=2,
+    ).one()
+    assert participant.payment_method == PAYMENT_METHOD
+    assert db.session.get(Player, 1).real_balance == 48
+    assert db.session.get(Player, 2).real_balance == 50
+    assert Transaction.query.filter_by(
+        transaction_type=TX_SPONSORED_ENTRY, tournament_id=tournament_id,
+    ).one().player_id == 1
+
+    assert controller.cancel_open_funded_tournament(
+        db.session.get(Tournament, tournament_id), when_underfilled=True,
+    )
+    db.session.commit()
+    assert db.session.get(Player, 1).real_balance == 50
+    assert db.session.get(Player, 2).real_balance == 50
+    assert FestiveEntryPass.query.filter_by(user_id=2).one().status == 'available'
 
 
 @pytest.mark.parametrize('fee,places,first_round,paused', [
