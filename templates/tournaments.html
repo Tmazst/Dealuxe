@@ -268,8 +268,8 @@
                 {% if festive_campaign_visible %}
                 <div class="festive-offer" id="festiveOfferCard">
                     <strong>🎁 Your first E2 tournament is on us</strong>
-                    <p>Play smart. Play festive. Sharpen your thinking, outplay your rivals and start building real prize money in your uMshova wallet this festive season.</p>
-                    <small>Sign up and use your root-funded E2 entry pass within 24 hours. Available for 4-, 8- or 16-player E2 tournaments. The pass has no cash value.</small>
+                    <p>Play smart. Play festive. Sharpen your thinking and outplay your rivals in a live card challenge.{% if config.CASH_WITHDRAWALS_VERIFIED %} Win real cash prizes for your uMshova wallet.{% endif %}</p>
+                    <small>Sign up and use your free E2 entry pass within 24 hours. Available for 4-, 8- or 16-player E2 tournaments. The pass has no cash value.</small>
                 </div>
                 {% endif %}
                 {% endif %}
@@ -431,9 +431,9 @@
             <div class="festive-dialog-body">
                 <div class="eyebrow"><i class="fa-solid fa-gift"></i> Festive E2 offer</div>
                 <h2 id="festiveCampaignTitle">Play smart. Play festive. Win your place.</h2>
-                <p>Exercise your mind with every card challenge, outplay your rivals and start building real prize money in your uMshova wallet. Sign up now and we’ll cover your first E2 tournament entry.</p>
+                <p>Exercise your mind this festive season. Have fun with live card challenges, think a move ahead and outplay your rivals.{% if config.CASH_WITHDRAWALS_VERIFIED %} Play for real cash prizes in your uMshova wallet.{% endif %} Sign up and we’ll cover your first E2 tournament entry.</p>
                 <p id="festivePassMessage">Choose a 4-, 8- or 16-player E2 table and make your move.</p>
-                <p class="fine-print">Your entry pass is valid for 24 hours after signup and has no cash-out value. Tournament winnings are credited separately to your real wallet. Cash withdrawals are not advertised until the live payout route is verified.</p>
+                <p class="fine-print">Your entry pass is valid for 24 hours after signup and has no cash-out value.</p>
                 <div class="festive-dialog-actions">
                     <button class="button button-primary" type="button" id="festiveCampaignCta">Claim my free E2 entry</button>
                     <form method="dialog"><button class="button button-secondary" type="submit">Maybe later</button></form>

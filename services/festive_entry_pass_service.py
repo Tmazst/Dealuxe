@@ -18,10 +18,16 @@ PAYMENT_METHOD = 'root_funded_entry_pass'
 
 def campaign_public_active(now=None):
     now = now or datetime.utcnow()
+    config = current_app.config
     return bool(
-        current_app.config.get('FESTIVE_E2_CAMPAIGN_ENABLED')
-        and current_app.config['FESTIVE_E2_CAMPAIGN_START_AT'] <= now
-        and now <= current_app.config['FESTIVE_E2_CAMPAIGN_END_AT']
+        config.get('FESTIVE_E2_CAMPAIGN_ENABLED')
+        and not config.get('PILOT_MODE')
+        and config.get('REAL_MONEY_ENABLED')
+        and config.get('PAID_TOURNAMENT_ENTRY_ENABLED')
+        and config.get('CASH_PRIZES_ENABLED')
+        and config.get('TOURNAMENT_PRIZE_SCHEDULES_ENABLED')
+        and config['FESTIVE_E2_CAMPAIGN_START_AT'] <= now
+        and now <= config['FESTIVE_E2_CAMPAIGN_END_AT']
     )
 
 

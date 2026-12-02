@@ -44,6 +44,7 @@ from controllers.auth_controller import auth_bp, admin_required
 from controllers.tournament_controller import tournament_bp, init_tournament_events
 from controllers.spectator_controller import spectator_bp, init_spectator_events
 from services.spectator_service import masked_player_state
+from services.festive_entry_pass_service import campaign_public_active
 from admin.routes import admin_bp
 from user.routes import user_bp
 from hybrid.routes import hybrid_bp
@@ -332,7 +333,10 @@ def pwa_service_worker():
 @app.route("/")
 def index():
     form = GameStartForm()
-    return render_template("tournaments.html", form=form, is_admin=_session_is_admin())
+    return render_template(
+        "tournaments.html", form=form, is_admin=_session_is_admin(),
+        festive_campaign_visible=campaign_public_active(),
+    )
 
 @app.route("/get_player_fake_balance")
 def get_balance():
@@ -459,7 +463,6 @@ def multiplayer_game(room_code):
 
 @app.route("/tournaments")
 def tournaments_page():
-    from services.festive_entry_pass_service import campaign_public_active
     return render_template(
         "tournaments.html", is_admin=_session_is_admin(),
         festive_campaign_visible=campaign_public_active(),

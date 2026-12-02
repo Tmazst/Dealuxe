@@ -94,6 +94,34 @@ def create(client, fee, **options):
     return client.post('/api/tournaments/create', json={'entry_fee': fee, **options})
 
 
+def test_guest_sees_festive_offer_on_both_arena_urls_before_withdrawals_are_verified(monkeypatch):
+    from app import app
+
+    now = datetime.utcnow()
+    flags = build_pilot_economy_config({
+        'FESTIVE_E2_CAMPAIGN_ENABLED': 'true',
+        'FESTIVE_E2_CAMPAIGN_START_AT': (now - timedelta(days=1)).isoformat(),
+        'FESTIVE_E2_CAMPAIGN_END_AT': (now + timedelta(days=1)).isoformat(),
+        'PAID_TOURNAMENT_ENTRY_ENABLED': 'true',
+        'CASH_PRIZES_ENABLED': 'true',
+        'TOURNAMENT_PRIZE_SCHEDULES_ENABLED': 'true',
+    })
+    for name, value in {**flags, 'REAL_MONEY_ENABLED': True}.items():
+        monkeypatch.setitem(app.config, name, value)
+
+    client = app.test_client()
+    for path in ('/', '/tournaments'):
+        page = client.get(path).get_data(as_text=True)
+        assert 'id="festiveOfferCard"' in page
+        assert 'id="festiveCampaignDialog"' in page
+        assert 'Win real cash prizes for your uMshova wallet.' not in page
+
+    monkeypatch.setitem(app.config, 'CASH_WITHDRAWALS_VERIFIED', True)
+    assert 'Win real cash prizes for your uMshova wallet.' in client.get('/').get_data(as_text=True)
+    monkeypatch.setitem(app.config, 'REAL_MONEY_ENABLED', False)
+    assert 'id="festiveCampaignDialog"' not in client.get('/').get_data(as_text=True)
+
+
 def test_verified_signup_keeps_registration_credits_after_claiming_festive_e2_pass(paid_app):
     now = datetime.utcnow()
     paid_app.config.update(

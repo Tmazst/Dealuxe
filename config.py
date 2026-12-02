@@ -85,13 +85,6 @@ def build_pilot_economy_config(environ=None):
         raise RuntimeError('CUP_CASH_PAYOUTS_ENABLED is not available in Version 3')
     if festive_end_at <= festive_start_at:
         raise RuntimeError('FESTIVE_E2_CAMPAIGN_END_AT must be after its start')
-    if festive_campaign and not (
-        paid_entry and cash_prizes and prize_schedules and cash_withdrawals_verified
-    ):
-        raise RuntimeError(
-            'The festive E2 campaign requires paid entries, prize schedules, cash prizes, '
-            'and CASH_WITHDRAWALS_VERIFIED=true'
-        )
 
     return {
         'TOURNAMENT_PRIZE_SCHEDULES_ENABLED': prize_schedules,
@@ -116,8 +109,7 @@ def build_pilot_economy_config(environ=None):
         'CUP_DEFAULT_CAPACITY': cup_default_capacity,
         # Backward-compatible alias used by the current qualification service.
         'CUP_CAPACITY': cup_default_capacity,
-        # Festive E2 acquisition campaign. This remains disabled until the
-        # cash-withdrawal path has been verified end to end.
+        # The free-entry offer and cash-prize wording are controlled separately.
         'FESTIVE_E2_CAMPAIGN_ENABLED': festive_campaign,
         'FESTIVE_E2_CAMPAIGN_START_AT': festive_start_at,
         'FESTIVE_E2_CAMPAIGN_END_AT': festive_end_at,
