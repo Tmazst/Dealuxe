@@ -318,9 +318,10 @@ def get_player_fake_balance():
 # ROUTES
 # -----------------------------
 
+@app.template_global('stylesheet_url')
 @app.template_global()
-def stylesheet_url(filename):
-    """Give changed CSS a new browser and CDN cache key."""
+def static_asset_url(filename):
+    """Give changed static assets a new browser and CDN cache key."""
     content = (Path(app.static_folder) / filename).read_bytes()
     return url_for('static', filename=filename, v=sha256(content).hexdigest()[:16])
 
@@ -901,7 +902,8 @@ def rule8_drop(game_id):
     engine = manager.get_game(game_id)
     controller = _make_game_controller(engine, game_id)
 
-    value = int(request.json["value"])
+    payload = request.get_json(silent=True)
+    value = payload.get("value") if isinstance(payload, dict) else None
     result = controller.rule_8_drop(value)
     # Persist change for Redis-backed manager
     try:
@@ -917,7 +919,8 @@ def rule8_crash(game_id):
     engine = manager.get_game(game_id)
     controller = _make_game_controller(engine, game_id)
 
-    crash = bool(request.json["crash"])
+    payload = request.get_json(silent=True)
+    crash = payload.get("crash") if isinstance(payload, dict) else None
     result = controller.rule_8_crash(crash)
     # Persist change for Redis-backed manager
     try:

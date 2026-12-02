@@ -25,6 +25,13 @@ from services.spectator_service import (
 active_rooms = {}  # room_code -> {game_manager_ref, player_sockets, etc.}
 
 
+def live_player_state(state, player_index):
+    payload = masked_player_state(state, player_index)
+    payload['ui_log'] = state.get('ui_log', [])
+    payload['attack_pile'] = [state['attack_card']] if state.get('attack_card') else []
+    return payload
+
+
 def generate_room_code():
     """Generate unique 6-character room code"""
     while True:
@@ -191,7 +198,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             state = engine.get_state()
             if state.get('game_over'):
                 break
-            actor_index = state.get('defender') if state.get('phase') == 'DEFENSE' else state.get('attacker')
+            actor_index = engine.turn_actor
             actor_user_id = room.player1_id if actor_index == 0 else room.player2_id
             actor = User.query.get(actor_user_id)
             if not actor or not actor.username.startswith('tournament_bot_'):
@@ -511,54 +518,14 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             player2_username = db.session.get(User, player2_id).username
             turn_deadline_iso = room.turn_deadline.isoformat()
             
-            # Player 1 is index 0, Player 2 is index 1
-            # Prepare per-player transformed state to avoid leaking opponent private info
-            def _is_my_turn(state_obj, player_index):
-                phase = state_obj.get('phase')
-                if phase == 'ATTACK':
-                    return state_obj.get('attacker') == player_index
-                if phase == 'DEFENSE':
-                    return state_obj.get('defender') == player_index
-                if phase == 'RULE_8':
-                    return state_obj.get('attacker') == player_index
-                return False
-
-            base_state = {
-                'phase': state.get('phase'),
-                'attacker': state.get('attacker'),
-                'defender': state.get('defender'),
-                'attack_card': state.get('attack_card'),
-                'attack_card_value': state.get('attack_card_value'),
-                'game_over': state.get('game_over'),
-                'winner': state.get('winner'),
-                'ui_log': state.get('ui_log', []),
-                'attack_pile': [state.get('attack_card')] if state.get('attack_card') else []
-            }
-
-            # Player 1 view: show full hand for player 1, only hand count for player 2
-            p1_hand = state.get('hands', {}).get(0, [])
-            p2_hand = state.get('hands', {}).get(1, [])
-            transformed_p1 = dict(base_state)
-            transformed_p1['players'] = [
-                {'hand': p1_hand},
-                {'hand_count': len(p2_hand)}
-            ]
-
-            # Player 2 view: show full hand for player 2, only hand count for player 1
-            transformed_p2 = dict(base_state)
-            transformed_p2['players'] = [
-                {'hand_count': len(p1_hand)},
-                {'hand': p2_hand}
-            ]
-
             socketio.emit('game_started', {
                 'game_id': game_id,
                 'room_code': room_code,
                 'your_player_index': 0,
                 'your_username': player1_username,
                 'opponent_username': player2_username,
-                'your_turn': _is_my_turn(state, 0),
-                'state': transformed_p1,
+                'your_turn': state['turn_actor'] == 0,
+                'state': live_player_state(state, 0),
                 'bet_total': (room.bet_amount or 0) * 2,
                 'turn_deadline': turn_deadline_iso
             }, room=f"user_{player1_id}")
@@ -569,8 +536,8 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'your_player_index': 1,
                 'your_username': player2_username,
                 'opponent_username': player1_username,
-                'your_turn': _is_my_turn(state, 1),
-                'state': transformed_p2,
+                'your_turn': state['turn_actor'] == 1,
+                'state': live_player_state(state, 1),
                 'bet_total': (room.bet_amount or 0) * 2,
                 'turn_deadline': turn_deadline_iso
             }, room=f"user_{player2_id}")
@@ -626,84 +593,32 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             existing = Move.query.filter_by(idempotency_key=idempotency_key, bet_session_id=room.bet_session_id).first()
             if existing:
                 print(f"[MULTIPLAYER] Duplicate action ignored for idempotency_key={idempotency_key}")
-                # Send current state back to requester (masked)
-                player_index = 0 if user_id == room.player1_id else 1
-                # Build masked state
-                p1_hand = state.get('hands', {}).get(0, [])
-                p2_hand = state.get('hands', {}).get(1, [])
-                base_state = {
-                    'phase': state.get('phase'),
-                    'attacker': state.get('attacker'),
-                    'defender': state.get('defender'),
-                    'attack_card': state.get('attack_card'),
-                    'attack_card_value': state.get('attack_card_value'),
-                    'game_over': state.get('game_over'),
-                    'winner': state.get('winner'),
-                    'ui_log': state.get('ui_log', []),
-                    'attack_pile': [state.get('attack_card')] if state.get('attack_card') else []
-                }
-                transformed = dict(base_state)
-                if player_index == 0:
-                    transformed['players'] = [ {'hand': p1_hand}, {'hand_count': len(p2_hand)} ]
-                else:
-                    transformed['players'] = [ {'hand_count': len(p1_hand)}, {'hand': p2_hand} ]
-
                 emit('game_update', {
-                    'game_state': transformed,
+                    'game_state': live_player_state(state, player_index),
                     'player_index': player_index,
                     'your_username': db.session.get(User, user_id).username,
                     'opponent_username': db.session.get(
                         User, room.get_opponent_id(user_id)
                     ).username,
-                    'is_my_turn': transformed['attacker'] == player_index or transformed['defender'] == player_index,
+                    'is_my_turn': state['turn_actor'] == player_index,
                     'action': action_type,
                     'result': None,
                     'turn_deadline': room.turn_deadline.isoformat() if room.turn_deadline else None
                 })
                 return
         
-        # Validate it's this player's turn based on phase and role
-        phase = state.get('phase')
-        is_valid_turn = False
-        
-        if phase == 'ATTACK':
-            # Only attacker can act during ATTACK phase
-            is_valid_turn = (state.get('attacker') == player_index)
-        elif phase == 'DEFENSE':
-            # Only defender can act during DEFENSE phase
-            is_valid_turn = (state.get('defender') == player_index)
-        elif phase == 'RULE_8':
-            # RULE_8 has two distinct actors, not one:
-            #   - rule8_drop is performed by the ATTACKER (they're trailing low cards)
-            #   - rule8_crash is performed by the DEFENDER (they decide whether to crash the trail)
-            # Gating both actions on "attacker == player_index" silently rejected every
-            # defender rule8_crash attempt with "Not your turn", which is why crashing
-            # never worked in real play.
-            if action_type == 'rule8_crash':
-                is_valid_turn = (state.get('defender') == player_index)
-            else:
-                # rule8_drop (and any other RULE_8 action) is the attacker's
-                is_valid_turn = (state.get('attacker') == player_index)
-        
-        if not is_valid_turn:
-            print(f"[MULTIPLAYER] Invalid turn - User {user_id} (index {player_index}) tried to act during {phase} phase. Attacker: {state.get('attacker')}, Defender: {state.get('defender')}")
+        if state['turn_actor'] != player_index:
             emit('error', {'message': 'Not your turn'})
-            return
+            return {'error': 'Not your turn'}
         
         # The background checker resolves expired turns.
         if room.turn_deadline and datetime.utcnow() >= room.turn_deadline:
             emit('error', {'message': 'Time is up. Waiting for the next turn.'})
-            return
+            return {'error': 'Time is up. Waiting for the next turn.'}
 
-        # Get game engine
-        game_id = room.game_id
-        engine = game_manager.get_game(game_id)
         # For multiplayer we must NOT run the local AI; pass run_ai=False so the
         # FlaskGameController does not invoke the SimpleAIController.
         controller = FlaskGameController(engine, run_ai=False)
-        
-        # Determine player index
-        player_index = 0 if user_id == room.player1_id else 1
         
         # Execute action
         actor_index = player_index  # Track which player performed the action for client-side animations
@@ -743,7 +658,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'code': 'game_action_failed',
                 'request_id': current_request_id(),
             })
-            return
+            return {'error': 'Game action could not be completed'}
 
         # Persist updated engine state back to manager (important for Redis-backed storage)
         try:
@@ -758,18 +673,6 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         # Get updated state
         state = engine.get_state()
         
-        # Transform state base to be used for per-player masking
-        base_state = {
-            'phase': state.get('phase'),
-            'attacker': state.get('attacker'),
-            'defender': state.get('defender'),
-            'attack_card': state.get('attack_card'),
-            'attack_card_value': state.get('attack_card_value'),
-            'game_over': state.get('game_over'),
-            'winner': state.get('winner'),
-            'ui_log': state.get('ui_log', []),
-            'attack_pile': [state.get('attack_card')] if state.get('attack_card') else []
-        }
         
         # Persist move to DB (seq_num, idempotency, payload, snapshot)
         try:
@@ -794,8 +697,8 @@ def init_multiplayer_events(socketio, game_manager, app=None):
 
         result_data = action_result_data(result)
         # Rejected moves keep the current turn's original deadline.
-        next_actor = (state['defender'] if state.get('phase') == 'DEFENSE' or (state.get('phase') == 'RULE_8' and engine.state.trail_value is not None) else state['attacker'])
-        room.current_turn_player = room.player1_id if next_actor == 0 else room.player2_id
+        next_actor = state['turn_actor']
+        room.current_turn_player = (room.player1_id, room.player2_id)[next_actor] if next_actor is not None else None
         if not result_data.get('error'):
             room.turn_deadline = datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds)
         db.session.commit()
@@ -810,26 +713,15 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         # Check if game over
         if state.get('game_over'):
             handle_game_over(room, state, socketio)
-            return
+            return {'ok': True}
         
-        # Broadcast state to both players with per-player masking
-        p1_hand = state.get('hands', {}).get(0, [])
-        p2_hand = state.get('hands', {}).get(1, [])
-
-        transformed_p1 = dict(base_state)
-        transformed_p1['players'] = [ {'hand': p1_hand}, {'hand_count': len(p2_hand)} ]
-
-        transformed_p2 = dict(base_state)
-        transformed_p2['players'] = [ {'hand_count': len(p1_hand)}, {'hand': p2_hand} ]
-
-        for pid, transformed in [(room.player1_id, transformed_p1), (room.player2_id, transformed_p2)]:
+        for player_index, pid in enumerate((room.player1_id, room.player2_id)):
             if not pid:
                 continue
-            player_index = 0 if pid == room.player1_id else 1
             is_my_turn = room.current_turn_player == pid
             print(f"[MULTIPLAYER] Broadcasting game_update to user_{pid} (player_index={player_index})")
             socketio.emit('game_update', {
-                'game_state': transformed,
+                'game_state': live_player_state(state, player_index),
                 'player_index': player_index,
                 'actor_index': actor_index,
                 'is_my_turn': is_my_turn,
@@ -839,6 +731,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'bet_total': (room.bet_amount or 0) * 2
             }, room=f"user_{pid}")
             print(f"[MULTIPLAYER] Emitted game_update to user_{pid}")
+        return {'error': result_data['error']} if result_data.get('error') else {'ok': True}
     
     
     
@@ -1009,42 +902,12 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 if state.get('game_over') and room.status != 'completed':
                     handle_game_over(room, state, socketio)
 
-                # Build a masked state for the reconnecting user:
-                # - Show full hand only for the reconnecting player's index
-                # - Show only hand_count for the opponent
-                base_state = {
-                    'phase': state.get('phase'),
-                    'attacker': state.get('attacker'),
-                    'defender': state.get('defender'),
-                    'attack_card': state.get('attack_card'),
-                    'attack_card_value': state.get('attack_card_value'),
-                    'game_over': state.get('game_over'),
-                    'winner': state.get('winner'),
-                    'ui_log': state.get('ui_log', []),
-                    'attack_pile': [state.get('attack_card')] if state.get('attack_card') else []
-                }
-
-                p1_hand = state.get('hands', {}).get(0, [])
-                p2_hand = state.get('hands', {}).get(1, [])
-
-                transformed_state = dict(base_state)
-                if player_index == 0:
-                    transformed_state['players'] = [
-                        {'hand': p1_hand},
-                        {'hand_count': len(p2_hand)}
-                    ]
-                else:
-                    transformed_state['players'] = [
-                        {'hand_count': len(p1_hand)},
-                        {'hand': p2_hand}
-                    ]
-
-                is_my_turn = transformed_state['attacker'] == player_index or transformed_state['defender'] == player_index
+                is_my_turn = state['turn_actor'] == player_index
                 
                 print(f"[MULTIPLAYER] Sending game state to user {user_id}, player index {player_index}")
                 
                 emit('game_update', {
-                    'game_state': transformed_state,
+                    'game_state': live_player_state(state, player_index),
                     'player_index': player_index,
                     'actor_index': None,  # reconnect update has no immediate actor
                     'is_my_turn': is_my_turn,
@@ -1102,13 +965,7 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
     if not state or state.get('game_over'):
         return
 
-    phase = state.get('phase')
-    attacker = state.get('attacker')
-    defender = state.get('defender')
-
-    player_index = (defender if phase == 'DEFENSE' or
-                    (phase == 'RULE_8' and engine.state.trail_value is not None)
-                    else attacker)
+    player_index = state['turn_actor']
     if player_index not in (0, 1):
         return
     user_id = room.player1_id if player_index == 0 else room.player2_id
@@ -1121,18 +978,6 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
     print(f"[MULTIPLAYER] Turn passed without card play for user {user_id} (room {room.room_code})")
 
     state = engine.get_state()
-
-    base_state = {
-        'phase': state.get('phase'),
-        'attacker': state.get('attacker'),
-        'defender': state.get('defender'),
-        'attack_card': state.get('attack_card'),
-        'attack_card_value': state.get('attack_card_value'),
-        'game_over': state.get('game_over'),
-        'winner': state.get('winner'),
-        'ui_log': state.get('ui_log', []),
-        'attack_pile': [state.get('attack_card')] if state.get('attack_card') else []
-    }
 
     # Persist move to DB for history/idempotency
     try:
@@ -1155,8 +1000,8 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
         print(f"[MULTIPLAYER] Failed to persist auto-play move: {exc}")
 
     # Advance the turn + refresh the deadline
-    next_actor = (state['defender'] if state.get('phase') == 'DEFENSE' or (state.get('phase') == 'RULE_8' and engine.state.trail_value is not None) else state['attacker'])
-    room.current_turn_player = room.player1_id if next_actor == 0 else room.player2_id
+    next_actor = state['turn_actor']
+    room.current_turn_player = (room.player1_id, room.player2_id)[next_actor] if next_actor is not None else None
     room.turn_deadline = datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds)
     db.session.commit()
 
@@ -1185,23 +1030,13 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
         handle_game_over(room, state, socketio)
         return
 
-    # Broadcast masked state to both players (mirrors handle_game_action)
-    p1_hand = state.get('hands', {}).get(0, [])
-    p2_hand = state.get('hands', {}).get(1, [])
-
-    transformed_p1 = dict(base_state)
-    transformed_p1['players'] = [{'hand': p1_hand}, {'hand_count': len(p2_hand)}]
-    transformed_p2 = dict(base_state)
-    transformed_p2['players'] = [{'hand_count': len(p1_hand)}, {'hand': p2_hand}]
-
-    for pid, transformed in [(room.player1_id, transformed_p1), (room.player2_id, transformed_p2)]:
+    for pidx, pid in enumerate((room.player1_id, room.player2_id)):
         if not pid:
             continue
-        pidx = 0 if pid == room.player1_id else 1
         is_my_turn = room.current_turn_player == pid
         print(f"[MULTIPLAYER] Broadcasting auto-play game_update to user_{pid} (player_index={pidx})")
         socketio.emit('game_update', {
-            'game_state': transformed,
+            'game_state': live_player_state(state, pidx),
             'player_index': pidx,
             'actor_index': player_index,
             'is_my_turn': is_my_turn,

@@ -43,9 +43,9 @@ But if the defender defended well e.g. with [7,5] the game would proceed normall
 When the attacker is left with winning cards i.e. any of [A,2,3] but they are more 3 lets with 5 cards [A,2,2,3,A].
 The attacker must drop each card until they reach 3. But during trail they attacker should pray that 
 defender must not have any of the cards they at a time, if the defender have the card dropped in their HAND, 
-they are allowed to crash the trail. The game will proceed normally after a successful crash.
+they are allowed to crash the trail. The defender takes the next attack after a successful crash.
 
-Note: DEALUXE WIN, CRAZY ESCAPE WIN, TRAIL WIN are triggered by defender_draw method and ESCAPE WIN is triggered by defence method.
+Note: TRAIL WIN is resolved when the defender passes the final Trail card.
 '''
 
 
@@ -71,11 +71,17 @@ class CardGameEngine:
             "phase": self.state.phase,
             "attacker": self.state.attacker,
             "defender": self.state.defender,
+            "turn_actor": self.turn_actor,
+            "trail_value": self.state.trail_value,
+            "can_draw_to_attack": self.can_draw_to_attack,
             "attack_card": str(self.state.attack_card) if self.state.attack_card else None,
             "attack_card_value": self.state.attack_card.value if self.state.attack_card else None,
             "hands": {i: [str(c) for c in p.hand] for i, p in enumerate(self.players)},
             "game_over": self.state.game_over,
             "winner": self.state.winner,
+            "win_type": "trail" if self.state.game_over and any(
+                message.endswith("wins by TRAIL WIN") for message in self.ui_log
+            ) else "normal",
             "ui_log": list(self.ui_log),
         }
 
@@ -102,6 +108,23 @@ class CardGameEngine:
     # ---------------------
     # TURN CONTROL
     # ---------------------
+
+    @property
+    def turn_actor(self):
+        if self.state.game_over:
+            return None
+        if self.state.phase == "DEFENSE" or (
+            self.state.phase == "RULE_8" and self.state.trail_value is not None
+        ):
+            return self.state.defender
+        return self.state.attacker
+
+    @property
+    def can_draw_to_attack(self):
+        if self.state.phase != "ATTACK" or self.state.game_over:
+            return False
+        hand_owner = self.players[self.state.attacker]
+        return len(hand_owner.hand) <= 3 and is_low_only(hand_owner)
 
     def reconcile_rule_8(self):
         """Enter Rule #8 whenever an attacker has an eligible trail hand.
@@ -133,13 +156,14 @@ class CardGameEngine:
         phase = self.state.phase
         if phase not in ('ATTACK', 'DEFENSE', 'RULE_8'):
             return {"error": "No active turn"}
-        # An unanswered attack/trail is a failed response. Its played cards
+        if phase == "RULE_8" and self.state.trail_value is not None:
+            self._log('[ENGINE] Trail response expired; no cards played or drawn')
+            return {"timeout": True, **self.rule_8_crash(self.state.defender, False)}
+        # An unanswered normal attack is a failed response. Its played cards
         # stay out of the hand; no penalty card is drawn on anyone's behalf.
-        response = phase == 'DEFENSE' or (
-            phase == 'RULE_8' and self.state.trail_value is not None
-        )
+        response = phase == 'DEFENSE'
         candidate = self.state.attacker
-        if is_winner(self.players[candidate]):
+        if response and is_winner(self.players[candidate]):
             self.state.game_over = True
             self.state.winner = candidate
             self.state.phase = 'GAME_OVER'
@@ -300,6 +324,8 @@ class CardGameEngine:
         if self.state.game_over:
             safe_print("[ENGINE] GAME WAS OVER - draw")
             return {"error": "Game is already over"}
+        if self.state.phase != "DEFENSE" or player_id != self.state.defender:
+            return {"error": "Only the active defender can draw during defense"}
          
         defender = self.players[player_id]
         safe_print(f"[ENGINE] Defender {player_id} has {len(defender.hand)} cards before draw")
@@ -373,11 +399,29 @@ class CardGameEngine:
 
 
     # ---------------------
-    # RULE 8 PHASE
+    # RULE 8 AND RETURN TO ATTACK
     # ---------------------
 
+    def attacker_draw(self, player_id):
+        """Give an attacker with no legal attack card a way to continue."""
+        if player_id != self.state.attacker or not self.can_draw_to_attack:
+            return {"error": "You can only draw to attack when you have no attack cards"}
+        card = self.players[player_id].draw_card(self.deck)
+        if card:
+            self._log("[ENGINE] Attacker draws to continue their turn")
+        else:
+            self._log("[ENGINE] Deck empty; attack passes to the other player")
+            self.state.attacker, self.state.defender = self.state.defender, self.state.attacker
+        self.reconcile_rule_8()
+        return {"drawn": str(card) if card else None, "drew_to_attack": True}
+
     def rule_8_drop(self, player_id, value):
-        assert self.state.phase == "RULE_8"
+        if self.state.phase != "RULE_8" or self.state.game_over or player_id != self.state.attacker:
+            return {"error": "Only the active attacker can drop a Trail card"}
+        if self.state.trail_value is not None:
+            return {"error": "Wait for the defender to answer the Trail card"}
+        if type(value) is not int or value not in (1, 2, 3):
+            return {"error": "Drop an Ace, 2 or 3"}
 
         attacker = self.players[player_id]
 
@@ -395,17 +439,26 @@ class CardGameEngine:
         return {"dropped": str(dropped)}
 
     def rule_8_crash(self, defender_id, crash):
-        assert self.state.phase == "RULE_8"
+        if self.state.phase != "RULE_8" or self.state.game_over or defender_id != self.state.defender:
+            return {"error": "Only the active defender can answer a Trail card"}
+        if self.state.trail_value is None:
+            return {"error": "Wait for the attacker to drop a Trail card"}
+        if type(crash) is not bool:
+            return {"error": "Choose whether to crash or pass"}
 
         defender = self.players[defender_id]
         attacker = self.players[self.state.attacker]
 
-        if crash and any(c.value == self.state.trail_value for c in defender.hand):
+        if crash and not any(c.value == self.state.trail_value for c in defender.hand):
+            return {"error": "You need a matching card to crash the Trail"}
+        self.state.trail_value = None
+
+        if crash:
             self._log("[ENGINE] Trail crashed")
             attacker.draw_card(self.deck)
-
+            self.state.attacker, self.state.defender = self.state.defender, self.state.attacker
             self.state.phase = "ATTACK"
-            self.state.trail_value = None
+            self.reconcile_rule_8()
             return {"crashed": True}
 
         # Defender didn't crash - check for TRAIL WIN
@@ -431,6 +484,9 @@ class CardGameEngine:
             "phase": self.state.phase,
             "attacker": self.state.attacker,
             "defender": self.state.defender,
+            "turn_actor": self.turn_actor,
+            "trail_value": self.state.trail_value,
+            "can_draw_to_attack": self.can_draw_to_attack,
             "game_over": self.state.game_over,
             "winner": self.state.winner,
             "hands": {

@@ -269,7 +269,9 @@ async function updateAgent(state) {
 
     if (phase === 'ATTACK') {
         if (attacker === localPlayerIndex) {
-            writeAgent(`It's your turn to attack. Choose a card to attack with (4-13).`);
+            writeAgent(state.can_draw_to_attack
+                ? 'You have no attack card. Draw to continue.'
+                : 'It’s your turn to attack. Choose a card with a value of 4–13.');
         } else {
             writeAgent(`Opponent is deciding their attack...`);
         }
@@ -280,7 +282,7 @@ async function updateAgent(state) {
             writeAgent(`Waiting for opponent to defend against ${attackCard}...`);
         }
     } else if (phase === 'RULE_8') {
-        writeAgent(`Rule 8: drop a trail value (1-3) if prompted.`);
+        writeAgent('Rule 8: follow the Trail controls.');
     } else if (phase === 'GAME_OVER') {
         writeAgent(`Game over. Check results in the leaderboard.`);
         console.log("[FRONTEND] Game over detected, showing modal");
@@ -301,7 +303,7 @@ async function updateAgent(state) {
             turnIndicator = span;
         }
         if (turnIndicator) {
-            const myTurn = (phase === 'ATTACK' && attacker === localPlayerIndex) || (phase === 'DEFENSE' && defender === localPlayerIndex) || (phase === 'RULE_8' && attacker === localPlayerIndex);
+            const myTurn = state.turn_actor === localPlayerIndex;
             setTurnIndicatorLabel(myTurn ? 'Your Turn' : 'Opponent Turn');
             turnIndicator.classList.toggle('your-turn', myTurn);
             turnIndicator.classList.toggle('opponent-turn', !myTurn);
@@ -669,23 +671,87 @@ function animateOpponentDrawGhost() {
     });
 }
 
-async function rule8Drop(value) {
-    await fetch(`/api/game/${gameId}/rule8/drop`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ value })
-    });
-    fetchState();
+let trailRequestPending = false;
+
+function updateTrailControls(state) {
+    const panel = document.getElementById('trail-controls');
+    if (!panel) return;
+    panel.hidden = state?.phase !== 'RULE_8';
+    if (panel.hidden) return;
+
+    const isMyTurn = state.turn_actor === localPlayerIndex;
+    const value = state.trail_value;
+    const responding = value != null;
+    const rank = value === 1 ? 'A' : String(value);
+    const hand = state.players?.[localPlayerIndex]?.hand ?? state.hands?.[localPlayerIndex] ?? [];
+    const ranks = new Set(hand.map(card => card.slice(0, -1)));
+    const canCrash = isMyTurn && responding && ranks.has(rank);
+    panel.querySelector('#trail-status').textContent = responding
+        ? (isMyTurn ? `Trail card: ${rank}. ${canCrash ? 'Crash with a matching card or let it pass.' : 'Let it pass to continue.'}`
+            : `Waiting for your opponent to respond to ${rank}.`)
+        : (isMyTurn ? 'Drop an Ace, 2 or 3 to trail.' : 'Waiting for your opponent to drop a Trail card.');
+
+    for (const button of panel.querySelectorAll('[data-trail-drop]')) {
+        const dropRank = button.dataset.trailDrop === '1' ? 'A' : button.dataset.trailDrop;
+        button.hidden = !isMyTurn || responding || !ranks.has(dropRank);
+        button.disabled = trailRequestPending;
+    }
+    const crash = panel.querySelector('#trail-crash');
+    const pass = panel.querySelector('#trail-pass');
+    crash.hidden = !canCrash;
+    pass.hidden = !isMyTurn || !responding;
+    crash.disabled = pass.disabled = trailRequestPending;
 }
 
-async function rule8Crash(crash) {
-    await fetch(`/api/game/${gameId}/rule8/crash`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ crash })
-    });
-    fetchState();
+async function submitTrailAction(action, data) {
+    if (trailRequestPending || currentState?.phase !== 'RULE_8'
+        || currentState.turn_actor !== localPlayerIndex) return;
+    const error = document.getElementById('trail-error');
+    error.hidden = true;
+    trailRequestPending = true;
+    updateTrailControls(currentState);
+    try {
+        const roomCode = getMultiplayerRoomCode();
+        if (roomCode) {
+            if (!window.socket?.connected) throw new Error('Connection lost. Reconnect to play your Trail turn.');
+            const result = await new Promise((resolve, reject) => {
+                window.socket.timeout(10000).emit('game_action', {
+                    room_code: roomCode, action, data,
+                    idempotency_key: window.crypto?.randomUUID?.()
+                }, (timeout, response) => timeout
+                    ? reject(new Error('The game server did not confirm the move. Check your connection.'))
+                    : resolve(response));
+            });
+            if (result?.error) throw new Error(result.error);
+        } else {
+            const path = action === 'rule8_drop' ? 'drop' : 'crash';
+            const res = await fetch(`/api/game/${gameId}/rule8/${path}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            const result = await res.json();
+            if (!res.ok || result.error) throw new Error(result.error || 'Trail move failed.');
+            if (result.ui_log) renderComments(result.ui_log);
+            await fetchState();
+        }
+    } catch (failure) {
+        error.textContent = failure.message;
+        error.hidden = false;
+    } finally {
+        trailRequestPending = false;
+        updateTrailControls(currentState);
+    }
 }
+
+document.getElementById('trail-actions')?.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled || button.hidden) return;
+    if (button.dataset.trailDrop) {
+        submitTrailAction('rule8_drop', { value: Number(button.dataset.trailDrop) });
+    } else {
+        submitTrailAction('rule8_crash', { crash: button.id === 'trail-crash' });
+    }
+});
 
 
 function animateUserDefense(values) {
@@ -882,6 +948,7 @@ function setOpponentStatus(text) {
 ----------------------------- */
 
 async function renderState(state) {
+    updateTrailControls(state);
     // document.getElementById("state").innerText =
     //     JSON.stringify(state, null, 2);
     let myHand = null;
@@ -925,8 +992,12 @@ async function renderState(state) {
             // If the user can defend or draw, show draw steady glow to suggest drawing is available
             updateHandHighlight('draw');
         } else if (phase === 'RULE_8') {
+            lowerRaisedCard();
+            clearDefenseSelections();
+            hideDefendButton();
+            hideAttackConfirmModal();
             setTrackingBadge('Rule 8', 'info');
-             updateHandHighlight('none');
+            updateHandHighlight('none');
         } else if (phase === 'GAME_OVER') {
             setTrackingBadge('Game Over', 'info');
             updateHandHighlight('none');
@@ -1016,7 +1087,10 @@ function showGameModal(){
     
     // Extract win type from UI log (last message usually contains win type)
     if (winType) {
-        if (currentState.ui_log && Array.isArray(currentState.ui_log) && currentState.ui_log.length > 0) {
+        if (currentState.win_type === 'trail') {
+            winType.textContent = 'Trail Win';
+            winType.className = 'win-type trail-win';
+        } else if (currentState.ui_log && Array.isArray(currentState.ui_log) && currentState.ui_log.length > 0) {
         const lastLog = currentState.ui_log[currentState.ui_log.length - 1];
         console.log("[FRONTEND] Last UI log message:", lastLog);
         console.log("[FRONTEND] Full UI log:", currentState.ui_log);
@@ -1757,7 +1831,8 @@ function updateDrawButton(state) {
             return;
         } 
     // Show only when it's DEFENSE phase and local player is defender (defender === 0)
-    const visible = state && state.phase === 'DEFENSE' && state.defender === localPlayerIndex;
+    const visible = state && state.turn_actor === localPlayerIndex
+        && (state.phase === 'DEFENSE' || state.can_draw_to_attack);
     btn.style.display = visible ? 'flex' : 'none';
     if (visible) {
         // flash when available

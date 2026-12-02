@@ -26,31 +26,18 @@ class SimpleAIController:
         while iters < max_iters:
             iters += 1
             state = self.engine.state
-            if state.game_over:
+            if self.engine.turn_actor != self.player_id:
                 return
 
-            acted = False
-
-            if state.phase == "ATTACK" and state.attacker == self.player_id:
-                print("[AI] It's my turn to attack:")
-                self._think()
+            self._think()
+            if state.phase == "ATTACK":
                 self.handle_attack()
-                acted = True
-
-            if state.phase == "DEFENSE" and state.defender == self.player_id:
-                self._think()
-                defence_results = self.handle_defense()
-                # Don't print defence_results as it may contain card objects with unicode
-                acted = True
-
-            if state.phase == "RULE_8" and state.attacker == self.player_id:
-                self._think()
+            elif state.phase == "DEFENSE":
+                self.handle_defense()
+            elif state.phase == "RULE_8":
                 self.handle_rule_8()
-                acted = True
-
-            # If no action was taken in this iteration, break out
-            if not acted:
-                break
+            else:
+                return
 
     # -----------------------------
     # ATTACK
@@ -66,7 +53,7 @@ class SimpleAIController:
         ]
 
         if not candidates:
-            print("[AI] No attack cards available")
+            self.engine.attacker_draw(self.player_id)
             return
 
         index, card = max(candidates, key=lambda x: x[1].value)
@@ -112,6 +99,11 @@ class SimpleAIController:
 
     def handle_rule_8(self):
         player = self.engine.players[self.player_id]
+        trail_value = self.engine.state.trail_value
+        if trail_value is not None:
+            can_crash = any(card.value == trail_value for card in player.hand)
+            self.engine.rule_8_crash(self.player_id, can_crash)
+            return
 
         # Drop highest low card first
         for value in (3, 2, 1):

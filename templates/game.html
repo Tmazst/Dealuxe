@@ -115,6 +115,17 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
                 <div class="game-comments"><span id="game-comments-text"></span></div>
                 <div class="tracking-badge">ACTIONS<span id="cards-ids"></span></div>
             </div>
+            <section id="trail-controls" class="trail-controls" aria-label="Rule 8 Trail" hidden>
+                <p id="trail-status" role="status"></p>
+                <div id="trail-actions">
+                    <button type="button" class="btn-glass" data-trail-drop="1">Drop Ace</button>
+                    <button type="button" class="btn-glass" data-trail-drop="2">Drop 2</button>
+                    <button type="button" class="btn-glass" data-trail-drop="3">Drop 3</button>
+                    <button type="button" class="btn-glass" id="trail-crash">Crash trail</button>
+                    <button type="button" class="btn-glass" id="trail-pass">Let it pass</button>
+                </div>
+                <p id="trail-error" role="alert" hidden></p>
+            </section>
             <div class="player-cards-box">
                 <div class="player-cards-scroll-wrapper">
                     <div id="player-cards" class="card-stack">
@@ -474,11 +485,11 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
 {% endif %}
 
 <script src="/static/js/hybrid-panel.js"></script>
-<script src="/static/js/game.js"></script>
+<script src="{{ static_asset_url('js/game.js') }}"></script>
 <script src="/static/js/game-start.js"></script>
 <!-- Multiplayer scripts: lobby + in-page client -->
 <script src="/static/js/multiplayer.js"></script>
-<script src="/static/js/multiplayer-client.js"></script>
+<script src="{{ static_asset_url('js/multiplayer-client.js') }}"></script>
 <!-- Embedded Lobby Modal (moved from templates/lobby.html) -->
 <div class="lobby-modal-overlay" id="lobbyModal">
     <div class="lobby-modal" style="max-width:1100px; width:95%;">

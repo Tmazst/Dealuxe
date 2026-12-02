@@ -60,6 +60,6 @@
     <noscript><p class="notice">Please enable JavaScript to watch live games. <a href="{{ bracket_url }}">Return to bracket</a>.</p></noscript>
 </main>
 <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/watch-game.js') }}" defer></script>
+<script src="{{ static_asset_url('js/watch-game.js') }}" defer></script>
 </body>
 </html>

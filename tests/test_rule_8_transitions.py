@@ -2,6 +2,7 @@ import unittest
 
 from game.engine import CardGameEngine
 from game.models import Card, Player
+from controllers.ai_controller import SimpleAIController
 
 
 def card(value, suit):
@@ -12,6 +13,76 @@ def card(value, suit):
 class RuleEightTransitionTests(unittest.TestCase):
     def make_engine(self):
         return CardGameEngine([Player('attacker'), Player('defender')], cards_per_player=0)
+
+    def trail_game(self, defender_values=(4, 8)):
+        engine = self.make_engine()
+        engine.players[0].hand = [card(value, '♠') for value in (1, 2, 2, 3, 1)]
+        engine.players[1].hand = [card(value, '♥') for value in defender_values]
+        engine.deck.cards = [card(8, '♦')]
+        self.assertTrue(engine.reconcile_rule_8())
+        return engine
+
+    def test_trail_requires_one_response_per_drop_and_resolves_final_pass(self):
+        engine = self.trail_game()
+        self.assertIn('error', engine.rule_8_crash(1, False))
+        self.assertIn('error', engine.rule_8_drop(1, 1))
+        self.assertIn('error', engine.rule_8_drop(0, True))
+        self.assertIn('error', engine.rule_8_drop(0, 4))
+        self.assertEqual(engine.rule_8_drop(0, 1)['dropped'], 'A♠')
+        self.assertEqual(engine.turn_actor, 1)
+        self.assertIn('error', engine.rule_8_drop(0, 2))
+        self.assertIn('error', engine.defender_draw(1))
+        self.assertIn('error', engine.rule_8_crash(1, True))
+        self.assertFalse(engine.rule_8_crash(1, False)['crashed'])
+        self.assertIsNone(engine.state.trail_value)
+        self.assertEqual(engine.turn_actor, 0)
+        engine.rule_8_drop(0, 2)
+        self.assertFalse(engine.state.game_over)
+        self.assertTrue(engine.rule_8_crash(1, False)['game_over'])
+        self.assertEqual(engine.state.winner, 0)
+        self.assertEqual(engine.get_state()['win_type'], 'trail')
+
+    def test_final_card_can_be_crashed_and_defender_takes_next_attack(self):
+        engine = self.trail_game((2, 8))
+        engine.rule_8_drop(0, 1)
+        engine.rule_8_crash(1, False)
+        engine.rule_8_drop(0, 2)
+        self.assertTrue(engine.rule_8_crash(1, True)['crashed'])
+        self.assertFalse(engine.state.game_over)
+        self.assertIsNone(engine.state.trail_value)
+        self.assertEqual(engine.turn_actor, 1)
+        self.assertEqual([c.value for c in engine.players[0].hand], [2, 3, 1, 8])
+        self.assertTrue(engine.attack(1, 1)['ok'])
+
+    def test_new_attacker_can_draw_when_their_hand_has_no_attack_card(self):
+        engine = self.trail_game((1, 2))
+        engine.deck.cards.append(card(4, '♦'))
+        engine.rule_8_drop(0, 1)
+        engine.rule_8_crash(1, True)
+        self.assertTrue(engine.can_draw_to_attack)
+        self.assertEqual(engine.attacker_draw(1)['drawn'], '8♦')
+        self.assertTrue(engine.attack(1, 2)['ok'])
+
+    def test_trail_response_timeout_is_a_pass_without_any_draw(self):
+        engine = self.trail_game()
+        engine.rule_8_drop(0, 1)
+        self.assertTrue(engine.expire_turn()['timeout'])
+        self.assertEqual(engine.turn_actor, 0)
+        self.assertIsNone(engine.state.trail_value)
+        engine.rule_8_drop(0, 2)
+        self.assertTrue(engine.expire_turn()['game_over'])
+        self.assertEqual(engine.get_state()['win_type'], 'trail')
+        self.assertEqual(len(engine.deck.cards), 1)
+
+    def test_practice_ai_plays_one_drop_then_waits_and_crashes_as_defender(self):
+        engine = self.trail_game((3, 8))
+        SimpleAIController(engine, 0, think_delay=0, jitter=0).play_if_needed()
+        self.assertEqual(len(engine.players[0].hand), 4)
+        self.assertEqual(engine.state.trail_value, 3)
+        SimpleAIController(engine, 1, think_delay=0, jitter=0).play_if_needed()
+        self.assertEqual(engine.state.attacker, 1)
+        self.assertEqual(engine.state.phase, 'DEFENSE')
+        self.assertEqual(engine.state.attack_card.value, 8)
 
     def test_failed_defense_enters_trail_when_attacker_has_four_low_cards(self):
         engine = self.make_engine()

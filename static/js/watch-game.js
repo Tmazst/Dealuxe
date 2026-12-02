@@ -135,9 +135,12 @@
         } else if (payload.status === 'paused') {
             turn.textContent = 'Match paused'; connection('Paused'); message('The players have paused this match. Updates will resume when they continue.');
         } else {
-            const actor = payload.phase === 'DEFENSE' ? payload.defender : payload.attacker;
+            const actor = payload.turn_actor ?? (payload.phase === 'DEFENSE' ? payload.defender : payload.attacker);
             const name = payload.players[actor]?.name;
-            turn.textContent = name ? `${name} ${payload.phase === 'DEFENSE' ? 'is defending' : payload.phase === 'RULE_8' ? 'is trailing · Rule 8' : 'is attacking'}` : 'Waiting for the next turn';
+            const action = payload.phase === 'RULE_8'
+                ? (payload.trail_value == null ? 'is trailing · Rule 8' : 'is responding to the Trail')
+                : (payload.phase === 'DEFENSE' ? 'is defending' : 'is attacking');
+            turn.textContent = name ? `${name} ${action}` : 'Waiting for the next turn';
             connection('Live', true); message('');
         }
         const moves = document.getElementById('public-moves');

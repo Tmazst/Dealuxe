@@ -55,10 +55,7 @@ function updateTurnIndicator(state, player_index) {
     try {
         var el = document.getElementById('turn-indicator');
         if (!el) return;
-        var phase = state && state.phase;
-        var attacker = state && state.attacker;
-        var defender = state && state.defender;
-        var isMyTurn = (phase === 'DEFENSE') ? (defender === player_index) : (attacker === player_index);
+        var isMyTurn = state && state.turn_actor === player_index;
         var oppName = (typeof window.opponentName === 'string' && window.opponentName.length > 0) ? window.opponentName : 'Opponent';
         var myName = (document.querySelector('header .controls span.btn-glass') || {}).textContent || 'You';
         var name = isMyTurn ? myName : oppName;
@@ -196,8 +193,7 @@ function renderMultiplayerCommentFromPayload(payload) {
             try {
                 if (!gs) return null;
                 var phase = gs.phase;
-                if (phase === 'DEFENSE') return names[gs.defender];
-                return names[gs.attacker];
+                return names[gs.turn_actor];
             } catch (e) { return null; }
         }
 
@@ -218,10 +214,19 @@ function renderMultiplayerCommentFromPayload(payload) {
             var atk2 = gs && gs.attack_card ? gs.attack_card : null;
             msg = '😬 ' + (actorName ? (actorName + ' failed to defend') : 'Failed to defend') + (atk2 ? (` against ${otherName}'s '${atk2}'`) : '') + ' and draws a card.';
             var tn3 = currentTurnName(); if (tn3) msg += ` It's ${tn3}'s turn again.`;
+            if (payload.result?.drew_to_attack) {
+                msg = (actorName || 'Attacker') + ' used the draw option to continue play.';
+            }
         } else if (action === 'rule8_drop') {
-            msg = '🧊 ' + (actorName ? (actorName + ' drops a trail card') : 'Drops a trail card');
+            if (payload.result?.dropped) {
+                msg = (actorName || 'Attacker') + ' dropped ' + payload.result.dropped + ' to Trail.';
+            }
         } else if (action === 'rule8_crash') {
-            msg = '💥 ' + (actorName ? (actorName + ' crashes the trail') : 'Crashes the trail');
+            if (typeof payload.result?.crashed === 'boolean') {
+                msg = (actorName || 'Defender') + (payload.result.crashed
+                    ? ' crashed the Trail and takes the next turn.'
+                    : ' let the Trail card pass.');
+            }
         } else if (action === 'start') {
             // initial frame
             var turnPhase = gs && gs.phase ? gs.phase : null;
@@ -294,14 +299,7 @@ if (socket) {
                     renderCards(me.hand);
                 }
 
-                // Build a minimal state for agent and UI helpers
-                var mini = {
-                    phase: data.state.phase,
-                    attacker: data.state.attacker,
-                    defender: data.state.defender,
-                    attack_card: data.state.attack_card,
-                    ui_log: data.state.ui_log || []
-                };
+                var mini = data.state;
                 if (typeof updateAgent === 'function') updateAgent(mini);
                 if (typeof renderComments === 'function') renderComments(mini.ui_log, { actor_index: null, player_index: data.your_player_index });
                 if (typeof updateDrawButton === 'function') updateDrawButton(mini);
@@ -342,6 +340,7 @@ if (socket) {
         // payload: { game_state, player_index, is_my_turn, action, result, turn_deadline }
         console.debug('[multiplayer-client] game_update', payload);
         if (isGamePage()) {
+            if (typeof setLocalPlayerIndex === 'function') setLocalPlayerIndex(payload.player_index);
             // Capture previous state before applying update to decide animations
             var prevState = null;
             try { prevState = (typeof currentState !== 'undefined') ? currentState : window.currentState; } catch (e) {}
@@ -354,13 +353,7 @@ if (socket) {
                     renderCards(me.hand);
                 }
 
-                var mini = {
-                    phase: payload.game_state.phase,
-                    attacker: payload.game_state.attacker,
-                    defender: payload.game_state.defender,
-                    attack_card: payload.game_state.attack_card,
-                    ui_log: payload.game_state.ui_log || []
-                };
+                var mini = payload.game_state;
                 if (typeof updateAgent === 'function') updateAgent(mini);
                 if (typeof renderComments === 'function') renderComments(mini.ui_log, { actor_index: payload.actor_index, player_index: payload.player_index });
                 if (typeof updateDrawButton === 'function') updateDrawButton(mini);
@@ -428,7 +421,6 @@ if (socket) {
             window.currentMultiplayer.your_turn = payload.is_my_turn;
             window.currentMultiplayer.turn_deadline = payload.turn_deadline;
             updateMatchupNames(payload.your_username, payload.opponent_username);
-            if (typeof setLocalPlayerIndex === 'function') setLocalPlayerIndex(payload.player_index);
             // Start/stop the turn countdown timer
             try {
                 if (typeof startTurnCountdown === 'function') startTurnCountdown(payload.turn_deadline, !!payload.is_my_turn);

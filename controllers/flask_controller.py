@@ -51,10 +51,10 @@ class FlaskGameController:
         return jsonify({**result, **self.engine.consume_ui_state()})
 
     def draw(self):
-        defender = self.engine.state.defender
-        print(f"[FLASK_CTRL] Draw request - Phase: {self.engine.state.phase}, Defender: {defender}")
-        
-        result = self.engine.defender_draw(defender)
+        if self.engine.state.phase == "ATTACK":
+            result = self.engine.attacker_draw(self.engine.state.attacker)
+        else:
+            result = self.engine.defender_draw(self.engine.state.defender)
         
         # Handle None result (shouldn't happen anymore, but safety check)
         if result is None:
@@ -73,12 +73,14 @@ class FlaskGameController:
     def rule_8_drop(self, value):
         attacker = self.engine.state.attacker
         result = self.engine.rule_8_drop(attacker, value)
+        if not result.get('error') and self._run_ai_enabled:
+            self._run_ai_if_needed()
         return jsonify({**result, **self.engine.consume_ui_state()})
 
     def rule_8_crash(self, crash):
         defender = self.engine.state.defender
         result = self.engine.rule_8_crash(defender, crash)
-        if self._run_ai_enabled:
+        if not result.get('error') and self._run_ai_enabled:
             self._run_ai_if_needed()
         return jsonify({**result, **self.engine.consume_ui_state()})
     

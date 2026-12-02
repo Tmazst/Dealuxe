@@ -54,6 +54,10 @@ class CLIController:
     def handle_attack(self):
         attacker = self.engine.state.attacker
         hand = self.engine.players[attacker].hand
+        if self.engine.can_draw_to_attack:
+            input("No attack card. Press Enter to draw: ")
+            self.engine.attacker_draw(attacker)
+            return
 
         print(f"{self.engine.players[attacker].name}: Choose an attack card (4–13):")
         for i, card in enumerate(hand):
@@ -114,6 +118,14 @@ class CLIController:
         attacker = self.engine.state.attacker
         defender = self.engine.state.defender
 
+        trail_value = self.engine.state.trail_value
+        if trail_value is not None:
+            defender_hand = self.engine.players[defender].hand
+            can_crash = any(card.value == trail_value for card in defender_hand)
+            crash = can_crash and input("Defender: crash trail? (y/n): ").strip().lower() == "y"
+            self.engine.rule_8_crash(defender, crash)
+            return
+
         print("RULE 8: Drop a value (1, 2, or 3):")
         choice = input("> ").strip()
 
@@ -126,11 +138,3 @@ class CLIController:
         if "error" in drop:
             print(drop["error"])
             return
-
-        # Defender may crash
-        defender_hand = self.engine.players[defender].hand
-        can_crash = any(c.value == int(choice) for c in defender_hand)
-
-        if can_crash:
-            crash = input("Defender: crash trail? (y/n): ").strip().lower()
-            self.engine.rule_8_crash(defender, crash == "y")

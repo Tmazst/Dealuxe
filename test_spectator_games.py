@@ -202,6 +202,66 @@ class SpectatorGamesTest(unittest.TestCase):
         html = self.guest.get(f'/spectators/tournaments/{self.tournament.id}').get_data(as_text=True)
         self.assertIn('live-fixtures', html)
 
+    def test_tournament_trail_keeps_the_correct_turn_after_reconnect_pass_and_crash(self):
+        engine = manager.get_game(self.game_id)
+        engine.players[0].hand = [
+            Card('A', '♠', 1), Card('2', '♠', 2), Card('2', '♦', 2),
+            Card('3', '♥', 3), Card('A', '♦', 1),
+        ]
+        engine.players[1].hand = [Card('2', '♥', 2), Card('8', '♣', 8)]
+        engine.deck.cards.append(Card('K', '♦', 13))
+        manager.update_game(self.game_id, engine)
+        attacker = self.socket(self.users[0])
+        defender = self.socket(self.users[1])
+
+        def move(client, action, **data):
+            return client.emit('game_action', {
+                'room_code': 'WATCH1', 'action': action, 'data': data,
+            }, callback=True)
+
+        self.assertTrue(move(attacker, 'rule8_drop', value=1)['ok'])
+        self.assertEqual(move(attacker, 'rule8_drop', value=2)['error'], 'Not your turn')
+        for seat, client in enumerate((attacker, defender)):
+            client.get_received()
+            client.emit('reconnect_to_room', {'room_code': 'WATCH1'})
+            update = [p['args'][0] for p in client.get_received() if p['name'] == 'game_update'][-1]
+            self.assertEqual(update['is_my_turn'], seat == 1)
+            self.assertEqual(update['game_state']['trail_value'], 1)
+            self.assertNotIn('hand', update['game_state']['players'][1 - seat])
+
+        self.assertTrue(move(defender, 'rule8_crash', crash=False)['ok'])
+        db.session.refresh(self.room)
+        self.assertEqual(self.room.current_turn_player, self.users[0].id)
+        self.assertIsNone(manager.get_game(self.game_id).state.trail_value)
+        self.assertTrue(move(attacker, 'rule8_drop', value=2)['ok'])
+        self.assertTrue(move(defender, 'rule8_crash', crash=True)['ok'])
+        db.session.refresh(self.room)
+        self.assertEqual(self.room.current_turn_player, self.users[1].id)
+        self.assertTrue(move(defender, 'attack', index=1)['ok'])
+
+    def test_final_trail_response_timeout_records_a_trail_win(self):
+        engine = manager.get_game(self.game_id)
+        engine.players[0].hand = [Card('A', '♠', 1), Card('2', '♠', 2), Card('2', '♦', 2), Card('3', '♥', 3)]
+        self.assertTrue(engine.reconcile_rule_8())
+        engine.rule_8_drop(0, 1)
+        manager.update_game(self.game_id, engine)
+        defender = self.socket(self.users[1])
+        defender.emit('reconnect_to_room', {'room_code': 'WATCH1'})
+        defender.get_received()
+        cutoff = datetime.utcnow()
+        self.room.turn_deadline = cutoff - timedelta(seconds=1)
+        db.session.commit()
+
+        with patch('controllers.tournament_controller.record_tournament_match_result', return_value=(None, None)) as record:
+            _auto_play_expired_room(socketio, manager, self.room, cutoff)
+        self.assertEqual(record.call_args.kwargs['win_type'], 'trail')
+        packets = defender.get_received()
+        timeout = next(p['args'][0] for p in packets if p['name'] == 'turn_timeout')
+        game_over = next(p['args'][0] for p in packets if p['name'] == 'game_over')
+        self.assertEqual(timeout['player_index'], 1)
+        self.assertEqual(game_over['winner_index'], 0)
+        self.assertEqual(game_over['state']['win_type'], 'trail')
+
     def test_drawn_card_is_private_and_public_history_is_bounded(self):
         viewer = self.socket(); viewer.emit('watch_game', {'room_code':'WATCH1'}); viewer.get_received()
         attacker = self.socket(self.users[0])

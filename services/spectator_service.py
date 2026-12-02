@@ -84,8 +84,12 @@ def masked_player_state(state, player_index=None):
     hands = state.get('hands', {})
     payload = {key: state.get(key) for key in (
         'phase', 'attacker', 'defender', 'attack_card', 'attack_card_value',
-        'game_over', 'winner',
+        'game_over', 'winner', 'win_type', 'turn_actor', 'trail_value',
     )}
+    payload['can_draw_to_attack'] = bool(
+        player_index is not None and payload['turn_actor'] == player_index
+        and state.get('can_draw_to_attack')
+    )
     payload['players'] = []
     payload['hands'] = {}
     for index in range(2):
@@ -115,6 +119,7 @@ def public_action_result(result):
         return None
     return {key: data[key] for key in (
         'ok', 'success', 'game_over', 'winner', 'phase', 'used_cards', 'used_count',
+        'dropped', 'crashed', 'drew_to_attack',
     ) if key in data}
 
 
@@ -187,7 +192,7 @@ def _update_exchange(payload, action, actor_index, played_cards, before_state, t
         exchange = dict(exchange)
         exchange['trail_cards'] = (exchange.get('trail_cards', []) + list(played_cards))[-12:]
         exchange['outcome'] = 'trailing'
-    elif action == 'rule8_crash' and exchange and exchange.get('kind') == 'trail':
+    elif (action == 'rule8_crash' or (action == 'turn_expired' and trail_crashed is False)) and exchange and exchange.get('kind') == 'trail':
         exchange = dict(exchange)
         exchange['outcome'] = 'crashed' if trail_crashed else 'continued'
     payload['exchange'] = exchange
@@ -259,6 +264,8 @@ def _snapshot(room, manager, previous, state=None):
         'phase': state.get('phase') if state else None,
         'attacker': state.get('attacker') if state else None,
         'defender': state.get('defender') if state else None,
+        'turn_actor': state.get('turn_actor') if state else None,
+        'trail_value': state.get('trail_value') if state else None,
         'attack_card': state.get('attack_card') if state else None,
         'attack_card_value': state.get('attack_card_value') if state else None,
         'last_play': previous.get('last_play', []),
