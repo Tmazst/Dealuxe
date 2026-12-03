@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>uMshova Dealuxe Live | Tournament advert</title>
+    {% include '_security_head.html' %}
+    <link rel="stylesheet" href="{{ stylesheet_url('css/live-advert.css') }}">
+</head>
+<body>
+    <main class="advert" aria-label="uMshova Dealuxe tournaments">
+        <img class="advert-logo" src="{{ url_for('static', filename='pwa/icon-192.png') }}" alt="uMshova Dealuxe">
+        <div class="advert-content">
+            <nav class="advert-actions" aria-label="Tournament actions">
+                <a class="advert-join" href="/tournaments#tournaments" target="_blank" rel="noopener">Join tournament</a>
+                <a class="advert-create" href="/tournaments?create=1" target="_blank" rel="noopener">Create tournament</a>
+            </nav>
+            <p class="advert-address">{{ address }}/tournaments</p>
+        </div>
+    </main>
+</body>
+</html>

@@ -312,5 +312,13 @@ def publish_spectator_update(socketio, room, state=None, action=None, actor_inde
             return payload
         payload = _save(room, manager, build)
         socketio.emit('spectator_update', payload, room=spectator_channel(room.room_code))
+        # The broadcast shares this public event stream. Private hands, when an
+        # administrator explicitly enables them, are retained separately and
+        # can only leave through the delayed Live endpoint.
+        from services.live_broadcast_service import LIVE_CHANNEL, record_private_frame
+        record_private_frame(room, state)
+        socketio.emit('live_refresh', {
+            'room_code': room.room_code, 'version': payload['version'],
+        }, room=LIVE_CHANNEL)
     except Exception:
         current_app.logger.exception('Spectator update failed room_id=%s', room.id)

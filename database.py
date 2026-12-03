@@ -1593,6 +1593,29 @@ class TournamentBroadcast(db.Model):
     tournament = db.relationship('Tournament', backref='broadcasts')
 
 
+class LiveBroadcastSettings(db.Model):
+    """Singleton control plane for the public esports broadcast output."""
+    __tablename__ = 'live_broadcast_settings'
+
+    id = db.Column(db.Integer, primary_key=True, default=1)
+    mode = db.Column(db.String(12), nullable=False, default='automatic')
+    tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), nullable=True)
+    match_id = db.Column(db.Integer, db.ForeignKey('tournament_matches.id'), nullable=True)
+    match_locked = db.Column(db.Boolean, nullable=False, default=False)
+    prioritize_playoffs = db.Column(db.Boolean, nullable=False, default=True)
+    prioritize_final = db.Column(db.Boolean, nullable=False, default=True)
+    show_hands = db.Column(db.Boolean, nullable=False, default=False)
+    delay_seconds = db.Column(db.Integer, nullable=False, default=90)
+    animations_enabled = db.Column(db.Boolean, nullable=False, default=True)
+    sound_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    auto_transition = db.Column(db.Boolean, nullable=False, default=True)
+    sponsor_name = db.Column(db.String(80), nullable=False, default='')
+    sponsor_logo_url = db.Column(db.String(500), nullable=False, default='')
+    updated_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    updated_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+                           nullable=False)
+
+
 class WalletNotification(db.Model):
     """Durable direct WhatsApp notifications for wallet activity."""
     __tablename__ = 'wallet_notifications'

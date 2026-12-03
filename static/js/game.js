@@ -1903,6 +1903,17 @@ function getHandCards() {
     return Array.from(container.querySelectorAll('.card'));
 }
 
+// Broadcast selection telemetry is deliberately positional. The server
+// authenticates the player and never receives card faces through this event.
+function publishLiveCardSelection(positions) {
+    const roomCode = getMultiplayerRoomCode();
+    if (!roomCode || !window.socket) return;
+    window.socket.emit('live_card_selection', {
+        room_code: roomCode,
+        positions: Array.isArray(positions) ? positions.slice(0, 3) : []
+    });
+}
+
 // Interaction logic for card clicks 
 
 function onCardClick(index) {
@@ -1919,6 +1930,7 @@ function onCardClick(index) {
         if (selIndex >= 0) {
             cards[index].classList.remove('defense-first', 'defense-second', 'defense-third');
             defenseSelected.splice(selIndex, 1);
+            publishLiveCardSelection(defenseSelected);
             hideDefendButtonIfNeeded();
             return;
         }
@@ -1930,6 +1942,7 @@ function onCardClick(index) {
 
         // Select the card with the correct visual class (1st/2nd/3rd)
         defenseSelected.push(index);
+        publishLiveCardSelection(defenseSelected);
         cards[index].classList.add(defenseSelected.length === 1 ? 'defense-first'
                                       : defenseSelected.length === 2 ? 'defense-second'
                                       : 'defense-third');
@@ -1966,6 +1979,7 @@ function raiseCard(index) {
     
     raisedCardIndex = index;
     cards[index].classList.add('raised');
+    publishLiveCardSelection([index]);
     showPushButton();
     
     // Add click listener to document to lower card when clicking elsewhere
@@ -1983,6 +1997,7 @@ function lowerRaisedCard() {
     }
     
     raisedCardIndex = null;
+    publishLiveCardSelection([]);
     hidePushButton();
     
     // Remove document click listener
@@ -2151,6 +2166,7 @@ function clearDefenseSelections() {
         if (cards[i]) cards[i].classList.remove('defense-first', 'defense-second', 'defense-third');
     });
     defenseSelected = [];
+    publishLiveCardSelection([]);
 }
 
 function animateCardToAttackPile(cardEl) {

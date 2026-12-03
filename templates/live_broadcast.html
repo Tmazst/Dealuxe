@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="uMshova Dealuxe Live tournament broadcast">
+    <meta name="theme-color" content="#1a0836">
+    <title>uMshova Dealuxe Live</title>
+    {% include '_security_head.html' %}
+    <link rel="stylesheet" href="{{ stylesheet_url('css/live-broadcast.css') }}">
+</head>
+<body>
+<main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}' aria-live="polite">
+    <div class="broadcast-frame">
+        <div class="arena-glow" aria-hidden="true"></div>
+        <header class="broadcast-header">
+            <div class="brand-lockup">
+                <img class="brand-mark" src="{{ url_for('static', filename='pwa/icon-192.png') }}" alt="">
+                <div><strong>uMshova</strong><span>DEALUXE LIVE</span></div>
+            </div>
+            <div class="live-pill"><i></i> LIVE</div>
+        </header>
+
+        <section class="tournament-strip">
+            <span id="live-tournament">Tournament broadcast</span>
+            <strong id="live-round">STANDBY</strong>
+        </section>
+
+        <section class="player-zone player-top" id="player-zone-0">
+            <div class="player-panel">
+                <span class="avatar" id="avatar-0">A</span>
+                <div class="player-copy"><small>PLAYER A</small><strong id="player-name-0">Challenger</strong><span id="player-cards-0">— cards</span></div>
+                <div class="score"><small>SCORE</small><strong id="player-score-0">0</strong></div>
+            </div>
+            <div class="hand hand-top" id="hand-0" aria-label="Player A hand"></div>
+        </section>
+
+        <section class="play-zone">
+            <div class="turn-banner" id="turn-banner">Waiting for the next match</div>
+            <div class="table-meta"><span id="phase-label">STANDBY</span><time id="turn-clock">--:--</time></div>
+            <div class="table-surface">
+                <div class="draw-stack" id="draw-stack" aria-label="Draw pile"><div class="card-back"></div><small>DRAW</small></div>
+                <div class="played-area">
+                    <small>PLAYED CARDS</small>
+                    <div class="played-cards" id="played-cards"></div>
+                    <div class="effect-burst" id="effect-burst" aria-hidden="true"></div>
+                </div>
+            </div>
+            <div class="activity"><span class="activity-dot"></span><p id="activity-text">Preparing the arena…</p></div>
+        </section>
+
+        <section class="player-zone player-bottom" id="player-zone-1">
+            <div class="hand hand-bottom" id="hand-1" aria-label="Player B hand"></div>
+            <div class="player-panel">
+                <span class="avatar" id="avatar-1">B</span>
+                <div class="player-copy"><small>PLAYER B</small><strong id="player-name-1">Challenger</strong><span id="player-cards-1">— cards</span></div>
+                <div class="score"><small>SCORE</small><strong id="player-score-1">0</strong></div>
+            </div>
+        </section>
+
+        <footer class="sponsor-strip"><span>PRESENTED BY</span><img id="sponsor-logo" alt="" hidden><strong id="sponsor-name">uMshova Dealuxe</strong></footer>
+
+        <section class="scene scene-standby active" id="scene-standby">
+            <img class="scene-logo" src="{{ url_for('static', filename='pwa/icon-512.png') }}" alt="">
+            <p>uMshova Dealuxe Live</p><h1>ON STANDBY</h1><span>No open tournament right now</span>
+        </section>
+        <section class="scene scene-upcoming" id="scene-upcoming" aria-labelledby="upcoming-name">
+            <img class="scene-logo" src="{{ url_for('static', filename='pwa/icon-512.png') }}" alt="">
+            <p>Upcoming tournament</p>
+            <h1 id="upcoming-name"></h1>
+            <span class="upcoming-host">Hosted by <strong id="upcoming-host"></strong></span>
+            <div class="upcoming-seats">
+                <div><strong id="upcoming-joined"></strong><small>Players joined</small></div>
+                <div><strong id="upcoming-left"></strong><small>Seats left</small></div>
+            </div>
+            <progress id="upcoming-progress" aria-label="Tournament seats filled"></progress>
+            <span id="upcoming-status"></span>
+        </section>
+        <section class="scene scene-intro" id="scene-intro">
+            <p>MATCH UP</p><div class="versus"><strong id="intro-player-0">PLAYER A</strong><i>VS</i><strong id="intro-player-1">PLAYER B</strong></div><span id="intro-round">TOURNAMENT MATCH</span>
+        </section>
+        <section class="scene scene-winner" id="scene-winner">
+            <div class="trophy">♛</div><p>MATCH WINNER</p><h1 id="winner-name">WINNER</h1><span>VICTORY CONFIRMED</span>
+        </section>
+        <section class="scene scene-championship" id="scene-championship">
+            <div class="champion-rings"></div><p>TOURNAMENT CHAMPION</p><h1 id="champion-name">CHAMPION</h1><span id="championship-name">uMSHOVA DEALUXE</span>
+        </section>
+        <div class="connection-state" id="connection-state">CONNECTING</div>
+    </div>
+</main>
+<script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/live-broadcast.js') }}"></script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 from uuid import uuid4
+import json
 from functools import wraps
 
 from flask import Blueprint, current_app, jsonify, request, session, render_template
@@ -51,6 +52,11 @@ from admin.service import (
     update_cup_allocations,
 )
 from database import User, db
+from services.live_broadcast_service import (
+    LIVE_CHANNEL, get_live_settings, list_live_options, settings_dict,
+    update_live_settings,
+)
+from admin.service import log_admin_action
 from hybrid.match_chat_push import push_enabled, send_broadcast_push, send_user_push
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin', template_folder='templates')
@@ -105,6 +111,40 @@ def get_payment_activity():
 @admin_required
 def admin():
     return render_template("admin.html")
+
+
+@admin_bp.get('/live')
+@admin_required
+def get_live_console():
+    response = jsonify({
+        'settings': settings_dict(get_live_settings()),
+        **list_live_options(),
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@admin_bp.patch('/live')
+@admin_required
+def update_live_console():
+    data = request.get_json(silent=True)
+    try:
+        settings = update_live_settings(data, session['user_id'])
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    payload = settings_dict(settings)
+    log_admin_action(
+        session['user_id'], 'live_broadcast.update', entity_type='live_broadcast',
+        entity_id=settings.id, summary='Updated uMshova Dealuxe Live controls',
+        details=json.dumps({
+            key: value for key, value in payload.items() if key != 'sponsor_logo_url'
+        }, sort_keys=True),
+    )
+    db.session.commit()
+    current_app.extensions['socketio'].emit(
+        'live_refresh', {'settings_changed': True}, room=LIVE_CHANNEL,
+    )
+    return jsonify({'settings': payload})
 
 
 @admin_bp.post('/notifications')

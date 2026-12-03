@@ -26,6 +26,10 @@
         #pushRecipient[hidden] { display: none; }
         .form-grid input, .form-grid textarea { width: 100%; padding: 8px 10px; border: 1px solid #cfd6e3; border-radius: 7px; }
         .form-grid .full-width { grid-column: 1 / -1; }
+        .live-console { display:grid; grid-template-columns:minmax(320px,1fr) 300px; gap:20px; align-items:start; }
+        .live-preview { width:270px; height:480px; border:8px solid #111827; border-radius:14px; background:#020307; box-shadow:0 12px 30px rgba(0,0,0,.25); }
+        .switch-grid { display:grid; grid-template-columns:repeat(2,minmax(180px,1fr)); gap:10px; margin:14px 0; }
+        .switch-grid label { display:flex; align-items:center; gap:8px; padding:9px; border:1px solid #e0e5ee; border-radius:8px; }
         *, *::before, *::after { box-sizing: border-box; }
         .skip-link { position: fixed; top: 8px; left: 8px; z-index: 10000; padding: 10px 14px; border-radius: 8px; background: #111827; color: white; font-weight: 700; transform: translateY(-160%); }
         .skip-link:focus { transform: translateY(0); outline: 3px solid #EF4036; outline-offset: 2px; }
@@ -44,6 +48,8 @@
             .summary-grid { grid-template-columns: 1fr; }
             .form-grid { grid-template-columns: 1fr; }
             .form-grid .full-width { grid-column: auto; }
+            .live-console { grid-template-columns:1fr; }
+            .switch-grid { grid-template-columns:1fr; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
@@ -128,6 +134,53 @@
             </thead>
             <tbody></tbody>
         </table>
+    </div>
+
+    <div class="panel" id="liveBroadcastPanel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">uMshova Dealuxe Live</h2>
+            <span class="pill">TikTok 9:16</span>
+            <button type="button" id="reloadLiveSettings">Reload</button>
+            <button type="button" id="openLiveWindow">Open clean broadcast window</button>
+            <a href="{{ url_for('spectator.live_advert') }}" target="_blank" rel="noopener">Open advert overlay</a>
+        </div>
+        <div class="live-console">
+            <div>
+                <p class="status">Control the active tournament broadcast. Changes are pushed to the clean output immediately.</p>
+                <div class="form-grid">
+                    <label>Broadcast mode
+                        <select id="liveMode"><option value="automatic">Automatic</option><option value="manual">Manual</option></select>
+                    </label>
+                    <label>Tournament
+                        <select id="liveTournament"><option value="">All active tournaments</option></select>
+                    </label>
+                    <label>Match
+                        <select id="liveMatch"><option value="">Automatic selection</option></select>
+                    </label>
+                    <label>Secure delay (seconds)
+                        <input id="liveDelay" type="number" min="30" max="900" step="5" value="90">
+                    </label>
+                    <label>Sponsor name
+                        <input id="liveSponsorName" maxlength="80" placeholder="Sponsor name">
+                    </label>
+                    <label>Sponsor logo URL
+                        <input id="liveSponsorLogo" maxlength="500" placeholder="https://… or /static/…">
+                    </label>
+                </div>
+                <div class="switch-grid">
+                    <label><input id="liveMatchLocked" type="checkbox"> Lock selected match</label>
+                    <label><input id="livePrioritizePlayoffs" type="checkbox"> Prioritise playoffs</label>
+                    <label><input id="livePrioritizeFinal" type="checkbox"> Prioritise final</label>
+                    <label><input id="liveShowHands" type="checkbox"> Delayed hand visibility</label>
+                    <label><input id="liveAnimations" type="checkbox"> Card animations</label>
+                    <label><input id="liveSound" type="checkbox"> Broadcast sounds</label>
+                    <label><input id="liveAutoTransition" type="checkbox"> Automatic transitions</label>
+                </div>
+                <div class="controls"><button type="button" id="saveLiveSettings">Save Live controls</button></div>
+                <p id="liveSettingsStatus" class="status" role="status" aria-live="polite">Loading Live controls…</p>
+            </div>
+            <div><iframe class="live-preview" id="livePreview" title="uMshova Dealuxe Live preview" src="/live"></iframe></div>
+        </div>
     </div>
 
     <div class="panel">
@@ -642,6 +695,55 @@
         const summaryGrid = document.getElementById('summaryGrid');
         let currentAuditUserId = null;
         let currentCupPlacements = null;
+        let liveConsoleData = null;
+
+        function setLiveSelectOptions(select, rows, placeholder, label) {
+            const selected = select.value;
+            select.replaceChildren(new Option(placeholder, ''));
+            rows.forEach(row => select.appendChild(new Option(label(row), String(row.id))));
+            if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
+        }
+
+        function applyLiveSettings(data) {
+            liveConsoleData = data;
+            const settings = data.settings || {};
+            setLiveSelectOptions(document.getElementById('liveTournament'), data.tournaments || [], 'All active tournaments', row => `#${row.id} · ${row.name} (${row.status})`);
+            const tournamentId = settings.tournament_id == null ? '' : String(settings.tournament_id);
+            document.getElementById('liveTournament').value = tournamentId;
+            const filtered = (data.matches || []).filter(row => !tournamentId || String(row.tournament_id) === tournamentId);
+            setLiveSelectOptions(document.getElementById('liveMatch'), filtered, 'Automatic selection', row => `#${row.id} · ${row.round_name} · ${row.players.join(' vs ')} (${row.status})`);
+            document.getElementById('liveMatch').value = settings.match_id == null ? '' : String(settings.match_id);
+            document.getElementById('liveMode').value = settings.mode || 'automatic';
+            document.getElementById('liveDelay').value = settings.delay_seconds || 90;
+            document.getElementById('liveSponsorName').value = settings.sponsor_name || '';
+            document.getElementById('liveSponsorLogo').value = settings.sponsor_logo_url || '';
+            for (const [id,key] of [['liveMatchLocked','match_locked'],['livePrioritizePlayoffs','prioritize_playoffs'],['livePrioritizeFinal','prioritize_final'],['liveShowHands','show_hands'],['liveAnimations','animations_enabled'],['liveSound','sound_enabled'],['liveAutoTransition','auto_transition']]) document.getElementById(id).checked = !!settings[key];
+            document.getElementById('liveSettingsStatus').textContent = settings.match_id ? `Broadcasting match #${settings.match_id}.` : 'No eligible active match is selected; the standby scene is live.';
+        }
+
+        async function fetchLiveSettings() {
+            const response = await fetch('/api/admin/live', {credentials:'same-origin', cache:'no-store'});
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not load Live controls');
+            applyLiveSettings(data);
+        }
+
+        async function saveLiveSettings() {
+            const value = id => document.getElementById(id).value;
+            const checked = id => document.getElementById(id).checked;
+            const payload = {
+                mode:value('liveMode'), tournament_id:value('liveTournament') ? Number(value('liveTournament')) : null,
+                match_id:value('liveMatch') ? Number(value('liveMatch')) : null,
+                match_locked:checked('liveMatchLocked'), prioritize_playoffs:checked('livePrioritizePlayoffs'),
+                prioritize_final:checked('livePrioritizeFinal'), show_hands:checked('liveShowHands'),
+                delay_seconds:Number(value('liveDelay')), animations_enabled:checked('liveAnimations'),
+                sound_enabled:checked('liveSound'), auto_transition:checked('liveAutoTransition'),
+                sponsor_name:value('liveSponsorName').trim(), sponsor_logo_url:value('liveSponsorLogo').trim(),
+            };
+            const data = await sendJson('/api/admin/live', {method:'PATCH', body:payload});
+            document.getElementById('liveSettingsStatus').textContent = 'Live controls saved and pushed to the broadcast.';
+            if (liveConsoleData) applyLiveSettings({...liveConsoleData, settings:data.settings});
+        }
 
         async function fetchDashboard() {
             const response = await fetch('/api/admin/dashboard', { credentials: 'same-origin' });
@@ -2043,6 +2145,19 @@
         document.getElementById('reloadHybridReports').addEventListener('click', fetchHybridReports);
         document.getElementById('reloadHybridMatchAudits').addEventListener('click', fetchHybridMatchAudits);
         document.getElementById('reloadHybridPilotMetrics').addEventListener('click', fetchHybridPilotMetrics);
+        document.getElementById('reloadLiveSettings').addEventListener('click', () => fetchLiveSettings().catch(error => {
+            document.getElementById('liveSettingsStatus').textContent = error.message;
+        }));
+        document.getElementById('saveLiveSettings').addEventListener('click', () => saveLiveSettings().catch(error => {
+            document.getElementById('liveSettingsStatus').textContent = 'Save failed: ' + error.message;
+        }));
+        document.getElementById('openLiveWindow').addEventListener('click', () => window.open('/live', 'umshova-dealuxe-live', 'popup,width=1080,height=1920'));
+        document.getElementById('liveTournament').addEventListener('change', event => {
+            if (!liveConsoleData) return;
+            const tournamentId = event.target.value;
+            const matches = (liveConsoleData.matches || []).filter(row => !tournamentId || String(row.tournament_id) === tournamentId);
+            setLiveSelectOptions(document.getElementById('liveMatch'), matches, 'Automatic selection', row => `#${row.id} · ${row.round_name} · ${row.players.join(' vs ')} (${row.status})`);
+        });
 
         fetchDashboard();
         fetchUsers();
@@ -2056,6 +2171,7 @@
         fetchHybridReports();
         fetchHybridMatchAudits();
         fetchHybridPilotMetrics();
+        fetchLiveSettings().catch(error => { document.getElementById('liveSettingsStatus').textContent = error.message; });
         let olderPaymentCursor = null;
         async function fetchPayments(cursor) {
             const status = document.getElementById('paymentActivityStatus');

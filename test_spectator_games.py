@@ -5,12 +5,14 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from app import app, socketio, manager
-from database import db, User, Player, Tournament, TournamentBracket, TournamentMatch, GameRoom
+from database import db, User, Player, Tournament, TournamentBracket, TournamentMatch, GameRoom, LiveBroadcastSettings
+from database import TournamentParticipant
 from game.models import Card
 from controllers.multiplayer_controller import handle_game_over, _auto_play_expired_room
 from services.spectator_service import (
     _cache, get_public_snapshot, publish_spectator_update, player_action_result,
 )
+from services.live_broadcast_service import _private_frames, record_private_frame
 
 
 class SpectatorGamesTest(unittest.TestCase):
@@ -46,7 +48,7 @@ class SpectatorGamesTest(unittest.TestCase):
         for client in self.clients:
             if client.is_connected(): client.disconnect()
         manager.delete_game(self.game_id)
-        _cache.clear(); db.session.remove(); db.drop_all()
+        _cache.clear(); _private_frames.clear(); db.session.remove(); db.drop_all()
         app.config['TESTING'] = self.old_testing; self.ctx.pop()
 
     def client(self, user=None):
@@ -395,3 +397,107 @@ class SpectatorGamesTest(unittest.TestCase):
         before = {'attack_card':'J♥','attack_card_value':11,'attacker':0,'defender':1}
         _update_exchange(payload, 'defend', 1, ['A♣','10♦'], before, None)
         self.assertIn('1 + 10 = 11', _exchange_event(payload, 'defend', 1, ''))
+
+    def test_live_output_defaults_to_masked_hands_and_portrait_page(self):
+        response = self.guest.get('/live')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'uMshova Dealuxe Live', response.data)
+        payload = self.guest.get('/api/live').get_json()
+        self.assertEqual(payload['scene'], 'gameplay')
+        self.assertFalse(payload['hands_visible'])
+        self.assertEqual(payload['hands'], [[], []])
+        for card in ('Kâ™¥', 'Qâ™¥', '2â™£', '3â™£', 'Jâ™ '):
+            self.assertNotIn(card, json.dumps(payload, ensure_ascii=False))
+
+    def test_live_advert_links_to_existing_tournament_flows(self):
+        with patch.dict(app.config, {'PUBLIC_APP_URL': 'https://games.example.test'}):
+            response = self.guest.get('/live/advert')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'href="/tournaments#tournaments"', response.data)
+        self.assertIn(b'href="/tournaments?create=1"', response.data)
+        self.assertIn(b'games.example.test/tournaments', response.data)
+
+    def test_upcoming_tournament_updates_seats_then_switches_to_gameplay(self):
+        self.tournament.status = 'open'
+        self.match.status = 'scheduled'
+        self.room.status = 'waiting'
+        participants = [
+            TournamentParticipant(tournament_id=self.tournament.id, user_id=user.id,
+                                  status='registered' if index == 0 else 'pending')
+            for index, user in enumerate(self.users)
+        ]
+        fourth = User(username='Fourth', email='fourth@example.test', password_hash='unused')
+        db.session.add(fourth)
+        db.session.flush()
+        participants.append(TournamentParticipant(
+            tournament_id=self.tournament.id, user_id=fourth.id, status='pending',
+        ))
+        db.session.add_all(participants)
+        db.session.commit()
+
+        payload = self.guest.get('/api/live').get_json()
+        self.assertEqual(payload['scene'], 'upcoming')
+        self.assertEqual(payload['upcoming_tournament'], {
+            'name': self.tournament.tournament_name, 'host': self.users[0].username,
+            'joined': 1, 'capacity': 4, 'seats_left': 3, 'started': False,
+        })
+
+        for participant in participants:
+            participant.status = 'registered'
+        db.session.commit()
+        payload = self.guest.get('/api/live').get_json()
+        self.assertEqual(payload['scene'], 'upcoming')
+        self.assertEqual(payload['upcoming_tournament']['seats_left'], 0)
+
+        self.tournament.status = 'in_progress'
+        db.session.commit()
+        payload = self.guest.get('/api/live').get_json()
+        self.assertTrue(payload['upcoming_tournament']['started'])
+
+        self.match.status = self.room.status = 'in_progress'
+        db.session.commit()
+        payload = self.guest.get('/api/live').get_json()
+        self.assertEqual(payload['scene'], 'gameplay')
+        self.assertEqual(payload['match_id'], self.match.id)
+        self.assertIsNone(payload['settings']['tournament_id'])
+
+    def test_live_selection_accepts_only_safe_positions_from_a_player(self):
+        live = self.socket(); live.emit('watch_live'); live.get_received()
+        outsider = self.socket(self.users[2])
+        self.assertFalse(outsider.emit('live_card_selection', {
+            'room_code': 'WATCH1', 'positions': [0],
+        }, callback=True)['ok'])
+        player = self.socket(self.users[0])
+        self.assertTrue(player.emit('live_card_selection', {
+            'room_code': 'WATCH1', 'positions': [2, 0, 2],
+        }, callback=True)['ok'])
+        packet = next(item['args'][0] for item in live.get_received() if item['name'] == 'live_selection')
+        self.assertEqual(packet, {'room_code': 'WATCH1', 'seat': 0, 'positions': [0, 2], 'count': 2})
+        self.assertNotIn('card', json.dumps(packet).lower())
+
+    def test_hand_visibility_uses_only_frames_older_than_secure_delay(self):
+        settings = LiveBroadcastSettings(id=1, show_hands=True, delay_seconds=30)
+        db.session.add(settings); db.session.commit()
+        with patch('services.live_broadcast_service.time.time', return_value=100):
+            record_private_frame(self.room, self.engine.get_state())
+        with patch('services.live_broadcast_service.time.time', return_value=129):
+            early = self.guest.get('/api/live').get_json()
+        self.assertFalse(early['hands_visible'])
+        self.assertNotIn('Kâ™¥', json.dumps(early, ensure_ascii=False))
+        with patch('services.live_broadcast_service.time.time', return_value=131):
+            delayed = self.guest.get('/api/live').get_json()
+        self.assertTrue(delayed['hands_visible'])
+        self.assertEqual(delayed['hands'][0], self.engine.get_state()['hands'][0])
+
+    def test_live_admin_controls_require_admin_and_push_validated_settings(self):
+        self.assertEqual(self.guest.get('/api/admin/live').status_code, 401)
+        admin = self.users[2]; admin.is_admin = True; db.session.commit()
+        client = self.client(admin)
+        response = client.patch('/api/admin/live', json={
+            'mode': 'manual', 'tournament_id': self.tournament.id, 'match_id': self.match.id,
+            'match_locked': True, 'show_hands': False, 'delay_seconds': 45,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()['settings']['match_locked'])
+        bad = client.patch('/api/admin/live', json={'show_hands': True, 'delay_seconds': 0})
+        self.assertEqual(bad.status_code, 400)

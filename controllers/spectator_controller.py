@@ -1,10 +1,43 @@
 """Guest-accessible, read-only tournament spectating."""
-from flask import Blueprint, abort, current_app, jsonify, render_template, session
+from flask import Blueprint, abort, current_app, jsonify, render_template, request, session
 from flask_socketio import emit, join_room, leave_room, rooms
 from database import GameRoom
 from services.spectator_service import get_public_snapshot, public_match, spectator_channel
+from services.live_broadcast_service import LIVE_CHANNEL, get_live_payload
 
 spectator_bp = Blueprint('spectator', __name__)
+
+
+@spectator_bp.get('/live')
+def live_broadcast():
+    response = current_app.make_response(render_template('live_broadcast.html'))
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
+
+
+@spectator_bp.get('/api/live')
+def live_broadcast_state():
+    try:
+        payload = get_live_payload(current_app.extensions['game_manager'])
+    except Exception:
+        current_app.logger.exception('Live broadcast state unavailable')
+        return jsonify({'error': 'Live broadcast is temporarily unavailable'}), 503
+    response = jsonify(payload)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@spectator_bp.get('/live/advert')
+def live_advert():
+    public_url = current_app.config.get('PUBLIC_APP_URL') or request.url_root
+    address = public_url.removeprefix('https://').removeprefix('http://').rstrip('/')
+    response = current_app.make_response(render_template('live_advert.html', address=address))
+    response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
+
+
+live_broadcast_state._rate_limit_category = 'socket_event'
 
 
 def _find_public_room(code):
@@ -50,6 +83,43 @@ watch_state._rate_limit_category = 'socket_event'
 
 
 def init_spectator_events(socketio, manager):
+    @socketio.on('watch_live')
+    def watch_live(data=None):
+        join_room(LIVE_CHANNEL)
+        emit('live_refresh', {'ready': True})
+        return {'ok': True}
+
+    @socketio.on('leave_live')
+    def leave_live(data=None):
+        leave_room(LIVE_CHANNEL)
+        return {'ok': True}
+
+    @socketio.on('live_card_selection')
+    def live_card_selection(data=None):
+        """Publish only validated hand positions from an authenticated player."""
+        user_id = session.get('user_id')
+        if not user_id or not isinstance(data, dict):
+            return {'ok': False}
+        code = data.get('room_code')
+        room = _find_public_room(code)
+        if room is None or user_id not in (room.player1_id, room.player2_id):
+            return {'ok': False}
+        positions = data.get('positions', [])
+        if (not isinstance(positions, list) or len(positions) > 3
+                or any(isinstance(value, bool) or not isinstance(value, int)
+                       or value < 0 or value > 63 for value in positions)):
+            return {'ok': False}
+        # De-duplicate and sort so this opaque UI signal carries no card value
+        # or click-order side channel.
+        positions = sorted(set(positions))
+        socketio.emit('live_selection', {
+            'room_code': room.room_code,
+            'seat': 0 if user_id == room.player1_id else 1,
+            'positions': positions,
+            'count': len(positions),
+        }, room=LIVE_CHANNEL)
+        return {'ok': True}
+
     @socketio.on('watch_game')
     def watch(data=None):
         code = data.get('room_code') if isinstance(data, dict) else None
