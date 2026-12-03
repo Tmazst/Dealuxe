@@ -241,6 +241,7 @@ def build_openwa_scaffold_config(environ=None):
         'OPENWA_WALLET_NOTIFICATIONS_ENABLED': wallet_notifications,
         'OPENWA_BROADCAST_GROUP_ID': environ.get('OPENWA_BROADCAST_GROUP_ID', ''),
         'PUBLIC_APP_URL': environ.get('PUBLIC_APP_URL', '').rstrip('/'),
+        'TIKTOK_LIVE_URL': environ.get('TIKTOK_LIVE_URL', '').strip(),
         'UMSHOVA_MEMBERSHIP_FORM_URL': str(environ.get(
             'UMSHOVA_MEMBERSHIP_FORM_URL',
             'https://forms.gle/yuxQBCETYpkawwUKA',

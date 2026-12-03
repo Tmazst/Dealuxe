@@ -241,12 +241,6 @@ def clear_private_frames(match_id=None):
         client.delete(_frame_key(room))
 
 
-def _wins(tournament_id, user_id):
-    return TournamentMatch.query.filter_by(
-        tournament_id=tournament_id, winner_id=user_id, status='completed'
-    ).count()
-
-
 def _scene(match, room, tournament):
     if match.status == 'completed' or room.status == 'completed':
         bracket = _bracket(match)
@@ -284,9 +278,10 @@ def get_live_payload(manager):
     payload['tournament_id'] = tournament.id
     payload['tournament_type'] = tournament.tournament_type
     payload['is_championship'] = payload['scene'] == 'championship'
-    for index, user_id in enumerate((match.player1_id, match.player2_id)):
-        payload['players'][index]['score'] = _wins(tournament.id, user_id)
-        payload['players'][index]['seat'] = index
+    for seat, player in enumerate(payload['players']):
+        count, peak = player['hand_count'], player['peak_hand_count']
+        player['score'] = None if count is None else ((peak - count) * 100 + peak // 2) // peak
+        player['seat'] = seat
 
     payload['hands_visible'] = False
     payload['hands'] = [[], []]

@@ -30,12 +30,30 @@ body { display:grid; place-items:center; }
 .score { text-align:center; border-left:1px solid #ffffff20; }
 .score strong { display:block; font-size:clamp(22px,6.5vw,68px); color:var(--brand-gold); font-style:italic; line-height:1; }
 .hand { position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center; }
-.broadcast-card { position:absolute; width:15%; aspect-ratio:2.5/3.5; border-radius:7%; background:#f7f4e9; color:#171923; border:2px solid #fff; box-shadow:0 6px 12px #0009; display:grid; place-items:center; transition:transform .22s ease,filter .22s ease; transform-origin:50% 110%; overflow:hidden; }
+.broadcast-card {
+    position:absolute; width:15%; aspect-ratio:2.5/3.5; border-radius:7%;
+    background:var(--face-art, none) center / cover no-repeat, linear-gradient(135deg,#fffef9,#f3ead8);
+    color:#191923; border:1px solid #fff; box-shadow:0 6px 12px #0009;
+    display:grid; place-items:center; container-type:inline-size; overflow:hidden;
+}
+.broadcast-card.face-j { --face-art:url("../images/card-j-bg.png"); }
+.broadcast-card.face-q { --face-art:url("../images/card-q-bg.png"); }
+.broadcast-card.face-k { --face-art:url("../images/card-k-bg.png"); }
 .broadcast-card.hidden { background:repeating-linear-gradient(45deg,#1a0836 0 8px,#3e1962 8px 12px); border-color:#936ed1; }
-.broadcast-card .rank { position:absolute; inset:7% auto auto 10%; font-size:clamp(10px,3vw,32px); font-weight:950; }
-.broadcast-card .suit { font-size:clamp(18px,6vw,62px); }
+.card-corner { position:absolute; font-size:20cqi; font-weight:900; line-height:1; text-shadow:0 0 2px #fff,0 0 4px #fff; }
+.corner-top { top:7%; left:8%; }
+.corner-bottom { bottom:7%; right:8%; transform:rotate(180deg); }
+.card-pip { font-size:48cqi; line-height:1; }
+:is(.face-j,.face-q,.face-k) .card-pip { visibility:hidden; }
 .broadcast-card.red { color:#d51f32; }
-.broadcast-card.selected { transform:translateY(-28%) rotate(var(--card-rotation)) !important; filter:drop-shadow(0 0 8px var(--brand-gold)); }
+.hand .broadcast-card {
+    left:calc(42.5% + var(--hand-offset)); transform:rotate(var(--card-rotation));
+    transform-origin:50% 90%; transition:transform .22s ease, filter .22s ease;
+}
+.hand .broadcast-card.selected {
+    z-index:1; transform:translateY(-24%) rotate(var(--card-rotation));
+    filter:drop-shadow(0 0 8px var(--brand-gold));
+}
 .play-zone { height:28.2%; margin:0 5%; position:relative; border:1px solid #ffffff20; border-radius:4%/7%; background:radial-gradient(ellipse at center,#512780bb 0,#291047ee 56%,#16082e 100%); box-shadow:inset 0 0 45px #0008,0 0 25px #2e0b4f; padding:4% 5%; }
 .turn-banner { position:absolute; top:-5%; left:50%; transform:translateX(-50%); width:66%; padding:2% 3%; background:linear-gradient(90deg,#291047,#4d2779,#291047); border:1px solid #936ed1; border-radius:999px; text-align:center; font-size:clamp(7px,1.7vw,18px); font-weight:900; text-transform:uppercase; letter-spacing:.08em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .table-meta { display:flex; justify-content:space-between; color:#aab8d5; font-size:clamp(7px,1.5vw,16px); font-weight:900; letter-spacing:.12em; }
@@ -46,17 +64,23 @@ body { display:grid; place-items:center; }
 .draw-stack::before,.draw-stack::after { content:""; position:absolute; left:31%; top:1%; width:39%; aspect-ratio:2.5/3.5; border-radius:6%; background:#1a0836; border:1px solid #7455aa; transform:translate(8%,-6%); }
 .draw-stack::after { transform:translate(4%,-3%); }
 .card-back { position:relative; z-index:2; width:39%; margin:0 auto 5%; aspect-ratio:2.5/3.5; border-radius:6%; background:repeating-linear-gradient(45deg,#1a0836 0 6px,#3e1962 6px 10px); border:2px solid #ab8ae2; display:grid; place-items:center; box-shadow:0 6px 15px #000b; }
-.card-back::before, .broadcast-card.hidden::before, .draw-flight::before { content:""; display:block; width:78%; aspect-ratio:1; border-radius:18%; background:var(--brand-logo) center / contain no-repeat; }
-.played-area { height:100%; display:grid; align-content:center; text-align:center; position:relative; }
+.card-back::before, .broadcast-card.hidden::before { content:""; display:block; width:78%; aspect-ratio:1; border-radius:18%; background:var(--brand-logo) center / contain no-repeat; }
+.played-area { height:100%; display:grid; grid-template-rows:auto minmax(0,1fr); align-content:center; text-align:center; position:relative; }
 .played-area>small { color:#7f8ba2; font-size:clamp(6px,1.2vw,13px); letter-spacing:.15em; }
-.played-cards { height:75%; display:flex; align-items:center; justify-content:center; gap:2%; }
-.played-cards .broadcast-card { position:relative; width:28%; animation:cardLand .42s cubic-bezier(.2,.8,.2,1); }
+.played-cards { display:flex; align-items:center; justify-content:center; gap:8%; }
+.played-attack { position:relative; width:26%; }
+.played-stack { display:grid; place-items:center; width:29%; aspect-ratio:2.5/3.5; }
+.played-stack .broadcast-card {
+    grid-area:1/1; position:relative; width:90%; transform:rotate(var(--stack-rotation));
+}
+.played-stack .broadcast-card:nth-child(2) { left:12%; }
+.played-stack .broadcast-card:nth-child(3) { left:24%; }
+.broadcast-card.in-flight { visibility:hidden; }
+.broadcast-card.card-flight { position:fixed; z-index:25; margin:0; transform-origin:center; pointer-events:none; visibility:visible; }
 .effect-burst { position:absolute; inset:20%; pointer-events:none; border-radius:50%; }
 .effect-burst.active { animation:burst .7s ease-out; }
 .effect-burst.active.trail { animation-name:trailBurst; }
 .effect-burst.active.defense { animation-name:defenseBurst; }
-.draw-flight { position:absolute; display:grid; place-items:center; z-index:12; width:8%; aspect-ratio:2.5/3.5; border-radius:7%; background:repeating-linear-gradient(45deg,#1a0836 0 7px,#3e1962 7px 11px); border:2px solid #ab8ae2; pointer-events:none; animation:drawToBottom .55s cubic-bezier(.15,.75,.2,1) forwards; }
-.draw-flight.to-top { animation-name:drawToTop; }
 .activity { height:16%; display:flex; gap:2%; align-items:center; padding:0 3%; background:#16082ecc; border-left:2px solid var(--brand-gold); }
 .activity-dot { width:1.8%; aspect-ratio:1; border-radius:50%; background:var(--brand-gold); box-shadow:0 0 10px var(--brand-gold); }
 .activity p { margin:0; font-size:clamp(7px,1.5vw,16px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -90,11 +114,8 @@ body { display:grid; place-items:center; }
 .connection-state.online { color:var(--brand-success); }
 .animations-off *, .animations-off *::before, .animations-off *::after { animation:none!important; transition:none!important; }
 @keyframes blink { 50%{opacity:.3} } @keyframes arenaPulse {50%{opacity:.55;transform:scale(1.05)}}
-@keyframes cardLand { from{opacity:0;transform:translateY(-70%) scale(.75) rotate(-8deg)} }
 @keyframes burst {0%{box-shadow:0 0 0 0 #ffe46bcc}100%{box-shadow:0 0 0 90px transparent}}
 @keyframes trailBurst {0%{box-shadow:0 0 0 0 #ef4036dd;transform:rotate(0)}100%{box-shadow:0 0 0 100px transparent;transform:rotate(25deg)}}
 @keyframes defenseBurst {0%{box-shadow:0 0 0 0 #8b5cf6dd}100%{box-shadow:0 0 0 90px transparent}}
-@keyframes drawToBottom {from{left:34%;top:48%;opacity:.9;transform:scale(.7) rotate(-10deg)}to{left:48%;top:77%;opacity:0;transform:scale(1.2) rotate(8deg)}}
-@keyframes drawToTop {from{left:34%;top:48%;opacity:.9;transform:scale(.7) rotate(10deg)}to{left:48%;top:20%;opacity:0;transform:scale(1.2) rotate(-8deg)}}
 @keyframes sceneIn {from{opacity:0;transform:scale(1.04)}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}

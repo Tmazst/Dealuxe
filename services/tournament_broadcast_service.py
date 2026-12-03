@@ -36,6 +36,22 @@ def _group_id():
     return value if value.endswith('@g.us') else f'{value}@g.us'
 
 
+def _tiktok_live_url():
+    url = str(current_app.config.get('TIKTOK_LIVE_URL') or '').strip()
+    if not url:
+        return None
+    try:
+        parsed = urlsplit(url)
+        allowed_hosts = {'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'}
+        if (parsed.scheme == 'https' and parsed.netloc.lower() in allowed_hosts
+                and parsed.path.strip('/') and not any(char.isspace() for char in url)):
+            return url
+    except ValueError:
+        pass
+    current_app.logger.warning('Ignoring invalid TIKTOK_LIVE_URL for tournament announcements')
+    return None
+
+
 def _queue(tournament, event_type, message):
     allowed_types = START_BROADCAST_TYPES if event_type == 'started' else ORDINARY_TYPES
     if not _enabled() or tournament.tournament_type not in allowed_types:
@@ -117,12 +133,11 @@ def queue_tournament_started(tournament):
     if tournament.tournament_type in ORDINARY_TYPES:
         credit_entry = tournament_entry_balance_type(tournament) == 'promotional'
         lines.append(f'Entry was {_amount(tournament.entry_fee, credit_entry)} per player.')
-    lines.extend([
-        'Follow and watch games live:',
-        f'{public_url}/tournaments/{tournament.id}/bracket',
-        '',
-        'Everyone can watch — no login required.',
-    ])
+    lines.extend(['', f'Watch on uMshova Dealuxe Live (no login required): {public_url}/live'])
+    tiktok_url = _tiktok_live_url()
+    if tiktok_url:
+        lines.append(f'Watch on TikTok (when we are on air): {tiktok_url}')
+    lines.append(f'Follow this tournament bracket: {public_url}/tournaments/{tournament.id}/bracket')
     return _queue(tournament, 'started', '\n'.join(lines))
 
 

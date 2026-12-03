@@ -232,13 +232,21 @@ def _snapshot(room, manager, previous, state=None):
     players = []
     for index, user_id in enumerate((room.player1_id, room.player2_id)):
         user = db.session.get(User, user_id)
+        prior_players = previous.get('players', [])
+        prior = prior_players[index] if index < len(prior_players) else {}
         count = None
         if state is not None:
             hands = state.get('hands', {})
             count = len(hands.get(index, hands.get(str(index), [])))
-        elif previous.get('players') and index < len(previous['players']):
-            count = previous['players'][index]['hand_count']
-        players.append({'name': user.username if user else f'Player {index + 1}', 'hand_count': count})
+        else:
+            count = prior.get('hand_count')
+        # Match the player's scoreboard and keep the denominator across refreshes.
+        peak = max(1, room.card_count or 0, prior.get('peak_hand_count') or 0, count or 0)
+        players.append({
+            'name': user.username if user else f'Player {index + 1}',
+            'hand_count': count,
+            'peak_hand_count': peak,
+        })
     winner_index = None
     if room.winner_id in (room.player1_id, room.player2_id):
         winner_index = 0 if room.winner_id == room.player1_id else 1
@@ -270,6 +278,7 @@ def _snapshot(room, manager, previous, state=None):
         'attack_card_value': state.get('attack_card_value') if state else None,
         'last_play': previous.get('last_play', []),
         'exchange': exchange,
+        'table_move': previous.get('table_move'),
         'winner_index': winner_index,
         'turn_deadline': _utc(room.turn_deadline) if room.status == 'in_progress' and available else None,
         'events': previous.get('events', [])[-12:],
@@ -296,6 +305,11 @@ def publish_spectator_update(socketio, room, state=None, action=None, actor_inde
             elif action == 'attack' and payload['attack_card']:
                 payload['last_play'] = [payload['attack_card']]
             _update_exchange(payload, action, actor_index, played_cards, before_state, trail_crashed)
+            if actor_index in (0, 1) and action in {'attack', 'defend', 'draw', 'rule8_drop', 'rule8_crash'}:
+                # Only the public action and seat are needed to animate the table.
+                payload['table_move'] = {
+                    'id': payload['version'], 'action': action, 'seat': actor_index,
+                }
             labels = {
                 'attack': 'played a card', 'defend': 'defended', 'draw': 'drew a card',
                 'rule8_drop': 'played a trail card', 'rule8_crash': 'made a trail decision',

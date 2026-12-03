@@ -409,6 +409,38 @@ class SpectatorGamesTest(unittest.TestCase):
         for card in ('Kâ™¥', 'Qâ™¥', '2â™£', '3â™£', 'Jâ™ '):
             self.assertNotIn(card, json.dumps(payload, ensure_ascii=False))
 
+    def test_live_progress_and_card_motion_metadata_follow_the_table(self):
+        self.room.card_count = 3
+        db.session.commit()
+        self.assertEqual([p['score'] for p in self.guest.get('/api/live').get_json()['players']], [0, 0])
+
+        actor = self.socket(self.users[0])
+        actor.emit('game_action', {'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0}})
+        attack = self.guest.get('/api/live').get_json()
+        self.assertEqual([p['score'] for p in attack['players']], [33, 0])
+        self.assertEqual(attack['table_move']['action'], 'attack')
+        self.assertEqual(attack['table_move']['seat'], 0)
+        self.assertEqual(self.guest.get('/api/live').get_json()['table_move'], attack['table_move'])
+
+        defender = self.socket(self.users[1])
+        defender.emit('game_action', {'room_code': 'WATCH1', 'action': 'draw', 'data': {}})
+        draw = self.guest.get('/api/live').get_json()
+        self.assertEqual(draw['players'][1]['peak_hand_count'], 4)
+        self.assertEqual(draw['players'][1]['score'], 0)
+        self.assertEqual(draw['table_move']['action'], 'draw')
+        self.assertEqual(draw['table_move']['seat'], 1)
+        self.assertEqual(set(draw['table_move']), {'id', 'action', 'seat'})
+        self.assertEqual(draw['hands'], [[], []])
+        self.assertNotEqual(draw['table_move']['id'], attack['table_move']['id'])
+
+        engine = manager.get_game(self.game_id)
+        engine.players[1].hand.pop()
+        manager.update_game(self.game_id, engine)
+        publish_spectator_update(socketio, self.room, engine.get_state(), action='resumed')
+        later = self.guest.get('/api/live').get_json()
+        self.assertEqual(later['players'][1]['score'], 25)
+        self.assertEqual(later['table_move'], draw['table_move'])
+
     def test_live_advert_links_to_existing_tournament_flows(self):
         with patch.dict(app.config, {'PUBLIC_APP_URL': 'https://games.example.test'}):
             response = self.guest.get('/live/advert')

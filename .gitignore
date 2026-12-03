@@ -202,3 +202,5 @@ tests/test_rule_8_transitions.py
 test_spectator_games.py
 test_spectator_games.py
 test_spectator_games.py
+test_spectator_games.py
+test_tournament_start_broadcast.py

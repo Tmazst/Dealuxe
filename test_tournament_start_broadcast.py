@@ -14,9 +14,11 @@ class TournamentStartBroadcastTest(unittest.TestCase):
         self.ctx = app.app_context(); self.ctx.push()
         self.flags = {key:app.config.get(key) for key in (
             'TESTING','OPENWA_TOURNAMENT_BROADCASTS_ENABLED','OPENWA_BROADCAST_GROUP_ID','PUBLIC_APP_URL',
+            'TIKTOK_LIVE_URL',
         )}
         app.config.update(TESTING=True,OPENWA_TOURNAMENT_BROADCASTS_ENABLED=True,
-                          OPENWA_BROADCAST_GROUP_ID='test-group',PUBLIC_APP_URL='https://games.example.test/')
+                          OPENWA_BROADCAST_GROUP_ID='test-group',PUBLIC_APP_URL='https://games.example.test/',
+                          TIKTOK_LIVE_URL='https://www.tiktok.com/@example/live')
         db.drop_all(); db.create_all()
         users = [User(username=f'watcher{i}',email=f'watcher{i}@example.test',password_hash='unused-test-hash') for i in range(16)]
         db.session.add_all(users); db.session.flush()
@@ -43,6 +45,8 @@ class TournamentStartBroadcastTest(unittest.TestCase):
         row = TournamentBroadcast.query.one()
         self.assertEqual(row.event_type,'started')
         self.assertIn('All 4 seats are filled',row.message_body)
+        self.assertIn('https://games.example.test/live', row.message_body)
+        self.assertIn('https://www.tiktok.com/@example/live', row.message_body)
         self.assertIn(f'https://games.example.test/tournaments/{self.tournament.id}/bracket',row.message_body)
         self.assertIn('no login required',row.message_body)
         self.assertNotIn('example.test//',row.message_body)
@@ -50,6 +54,12 @@ class TournamentStartBroadcastTest(unittest.TestCase):
         self.assertEqual(queue_tournament_started(self.tournament).id,row.id)
         db.session.commit()
         self.assertEqual(TournamentBroadcast.query.count(),1)
+
+    def test_invalid_tiktok_url_does_not_remove_website_watch_link(self):
+        app.config['TIKTOK_LIVE_URL'] = 'https://www.tiktok.com.example.test/@example/live'
+        row = self.start()
+        self.assertIn('https://games.example.test/live', row.message_body)
+        self.assertNotIn('Watch on TikTok', row.message_body)
 
     def test_full_open_bracket_does_not_announce_before_start(self):
         self.assertIsNone(queue_tournament_started(self.tournament))
