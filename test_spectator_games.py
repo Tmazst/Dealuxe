@@ -2,17 +2,20 @@
 import json
 import unittest
 from datetime import datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import call, patch
+from urllib.error import HTTPError
 
 from app import app, socketio, manager
 from database import db, User, Player, Tournament, TournamentBracket, TournamentMatch, GameRoom, LiveBroadcastSettings
-from database import TournamentParticipant
+from database import TournamentBroadcast, TournamentParticipant
 from game.models import Card
 from controllers.multiplayer_controller import handle_game_over, _auto_play_expired_room
 from services.spectator_service import (
     _cache, get_public_snapshot, publish_spectator_update, player_action_result,
 )
 from services.live_broadcast_service import _private_frames, record_private_frame
+from services.tournament_broadcast_service import process_tournament_broadcasts
+from services.tournament_live_status import process_tournament_live_status
 
 
 class SpectatorGamesTest(unittest.TestCase):
@@ -440,6 +443,84 @@ class SpectatorGamesTest(unittest.TestCase):
         later = self.guest.get('/api/live').get_json()
         self.assertEqual(later['players'][1]['score'], 25)
         self.assertEqual(later['table_move'], draw['table_move'])
+
+    def live_status_config(self, **extra):
+        return patch.dict(app.config, {
+            'OPENWA_LIVE_STATUS_ENABLED': True, 'OPENWA_LIVE_STATUS_RECIPIENTS': '12345@c.us, 67890@lid',
+            'OPENWA_API_URL': 'https://openwa.example.test', 'OPENWA_SESSION_ID': 'test',
+            'OPENWA_API_KEY': 'test-key', 'PUBLIC_APP_URL': 'https://games.example.test',
+            **extra,
+        })
+
+    def test_whatsapp_status_posts_only_when_match_goes_live_and_removes_on_finish(self):
+        self.match.status = 'scheduled'
+        self.room.status = 'waiting'
+        db.session.commit()
+        with self.live_status_config(), patch('services.tournament_live_status._status_request') as request:
+            request.side_effect = [{'valid': True, 'engineType': 'baileys'}, {'statusId': 'false_status@broadcast_123'}, None]
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            request.assert_not_called()
+
+            self.match.status = self.room.status = 'in_progress'
+            db.session.commit()
+            self.assertEqual(process_tournament_live_status(), (1, 0))
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            request.assert_has_calls([
+                call('POST', '/api/auth/validate'),
+                call('POST', '/api/sessions/test/status/send-text', {
+                    'text': f'🔴 {self.tournament.tournament_name} is live!\nWatch uMshova Dealuxe Live: https://games.example.test/live',
+                    'recipients': ['12345@c.us', '67890@lid'], 'backgroundColor': '#1a0836',
+                }),
+            ])
+            self.assertEqual(request.call_count, 2)
+
+            self.match.status = self.room.status = 'completed'
+            db.session.commit()
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            self.tournament.status = 'completed'
+            db.session.commit()
+            self.assertEqual(process_tournament_live_status(), (0, 1))
+            request.assert_called_with('DELETE', '/api/sessions/test/status/false_status%40broadcast_123')
+            self.assertEqual(TournamentBroadcast.query.one().status, 'removed')
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            self.assertEqual(request.call_count, 3)
+
+    def test_whatsapp_status_does_not_publish_to_an_unverified_audience(self):
+        with self.live_status_config(), patch('services.tournament_live_status._status_request') as request:
+            request.return_value = {'valid': True, 'engineType': 'whatsapp-web.js'}
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            request.assert_called_once_with('POST', '/api/auth/validate')
+            self.assertEqual(TournamentBroadcast.query.one().status, 'post_failed')
+
+    def test_whatsapp_status_failed_delete_on_cancel_is_recorded_without_reposting(self):
+        with self.live_status_config(), patch('services.tournament_live_status._status_request') as request:
+            request.side_effect = [
+                {'valid': True, 'engineType': 'baileys'}, {'statusId': 'false_status@broadcast_123'},
+                HTTPError('https://openwa.example.test', 403, 'Unknown audience', None, None),
+            ]
+            self.assertEqual(process_tournament_live_status(), (1, 0))
+            self.tournament.status = 'cancelled'
+            db.session.commit()
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            row = TournamentBroadcast.query.one()
+            self.assertEqual((row.status, row.last_error), ('delete_failed', 'HTTP 403'))
+
+            row.status = 'status_retry'
+            db.session.commit()
+            with patch.dict(app.config, {'OPENWA_TOURNAMENT_BROADCASTS_ENABLED': True, 'OPENWA_BROADCAST_GROUP_ID': 'group'}):
+                self.assertEqual(process_tournament_broadcasts(), 0)
+            self.assertEqual(request.call_count, 3)
+
+    def test_whatsapp_status_defaults_off_and_does_not_repeat_an_ambiguous_post(self):
+        with self.live_status_config(OPENWA_LIVE_STATUS_ENABLED=False), patch('services.tournament_live_status._status_request') as request:
+            request.side_effect = [{'valid': True, 'engineType': 'baileys'}, TimeoutError()]
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            request.assert_not_called()
+            app.config['OPENWA_LIVE_STATUS_ENABLED'] = True
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            self.assertEqual(TournamentBroadcast.query.one().status, 'delivery_unknown')
+            self.assertEqual(process_tournament_live_status(), (0, 0))
+            self.assertEqual(request.call_count, 2)
 
     def test_live_advert_links_to_existing_tournament_flows(self):
         with patch.dict(app.config, {'PUBLIC_APP_URL': 'https://games.example.test'}):

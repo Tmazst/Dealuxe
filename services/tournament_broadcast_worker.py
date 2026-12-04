@@ -5,6 +5,7 @@ import time
 from app import app
 from database import db
 from services.tournament_broadcast_service import process_tournament_broadcasts
+from services.tournament_live_status import process_tournament_live_status
 from services.wallet_notification_service import process_wallet_notifications
 
 
@@ -25,6 +26,7 @@ def main():
             with app.app_context():
                 process_tournament_broadcasts()
                 process_wallet_notifications()
+                process_tournament_live_status()
                 db.session.remove()
         except Exception as exc:
             print(f'[BROADCAST] Worker cycle failed: {type(exc).__name__}')

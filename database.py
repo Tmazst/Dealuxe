@@ -1569,7 +1569,7 @@ class TournamentPrizePool(db.Model):
 
 
 class TournamentBroadcast(db.Model):
-    """Durable, idempotent WhatsApp announcements for ordinary tournaments."""
+    """Durable outbox for WhatsApp group announcements and tournament Status posts."""
     __tablename__ = 'tournament_broadcasts'
     __table_args__ = (
         db.UniqueConstraint('event_key', name='uq_tournament_broadcast_event_key'),

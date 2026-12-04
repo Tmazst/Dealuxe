@@ -16,6 +16,7 @@ from services.tournament_prize_service import prize_preview
 ORDINARY_TYPES = {'standard', 'premium', 'deluxe'}
 START_BROADCAST_TYPES = ORDINARY_TYPES | {'cup'}
 MAX_ATTEMPTS = 5
+LIVE_STATUS_EVENT = 'live_status'
 PLACEMENT_LABELS = {1: '1st', 2: '2nd', 3: '3rd', 4: '4th'}
 
 
@@ -178,15 +179,20 @@ def queue_tournament_results(tournament):
     return _queue(tournament, 'results', '\n'.join(lines))
 
 
-def _deliver(row):
+def openwa_connection():
     base = str(current_app.config.get('OPENWA_API_URL') or '').strip().replace('\\:', ':').replace('\\/', '/').rstrip('/\\')
     session_id = str(current_app.config.get('OPENWA_SESSION_ID') or '').strip()
     key = str(current_app.config.get('OPENWA_API_KEY') or '').strip()
     parsed = urlsplit(base)
     if not base or not session_id or not key or parsed.scheme not in {'http', 'https'} or not parsed.hostname:
         raise RuntimeError('OpenWA broadcast configuration is incomplete')
+    return base, quote(session_id, safe=''), key
+
+
+def _deliver(row):
+    base, session, key = openwa_connection()
     request = Request(
-        base + '/api/sessions/' + quote(session_id, safe='') + '/messages/send-text',
+        base + '/api/sessions/' + session + '/messages/send-text',
         data=json.dumps({'chatId': _group_id(), 'text': row.message_body}).encode(),
         headers={'Content-Type': 'application/json', 'X-API-Key': key}, method='POST',
     )
@@ -224,6 +230,7 @@ def process_tournament_broadcasts(limit=10):
         # spam the group. Therefore only explicit pending/retry events are sent
         # automatically; a stranded ``sending`` row is visible for review.
         row = TournamentBroadcast.query.filter(
+            TournamentBroadcast.event_type != LIVE_STATUS_EVENT,
             TournamentBroadcast.status.in_(('pending', 'retry')),
             (TournamentBroadcast.next_attempt_at.is_(None)) | (TournamentBroadcast.next_attempt_at <= now),
         ).order_by(TournamentBroadcast.created_at).with_for_update(skip_locked=True).first()

@@ -238,6 +238,8 @@ def build_openwa_scaffold_config(environ=None):
         'OPENWA_IMPLEMENTATION_STATUS': 'registration_codes_only' if registration_codes else 'scaffold_only',
         'OPENWA_REGISTRATION_CODES_ENABLED': registration_codes,
         'OPENWA_TOURNAMENT_BROADCASTS_ENABLED': tournament_broadcasts,
+        'OPENWA_LIVE_STATUS_ENABLED': _env_bool(environ, 'OPENWA_LIVE_STATUS_ENABLED', default=False),
+        'OPENWA_LIVE_STATUS_RECIPIENTS': environ.get('OPENWA_LIVE_STATUS_RECIPIENTS', ''),
         'OPENWA_WALLET_NOTIFICATIONS_ENABLED': wallet_notifications,
         'OPENWA_BROADCAST_GROUP_ID': environ.get('OPENWA_BROADCAST_GROUP_ID', ''),
         'PUBLIC_APP_URL': environ.get('PUBLIC_APP_URL', '').rstrip('/'),
