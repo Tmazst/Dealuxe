@@ -137,7 +137,6 @@ def queue_tournament_started(tournament):
     tiktok_url = _tiktok_live_url()
     if tiktok_url:
         lines.append(f'Watch on TikTok (when we are on air): {tiktok_url}')
-    lines.append(f'Follow this tournament bracket: {public_url}/tournaments/{tournament.id}/bracket')
     return _queue(tournament, 'started', '\n'.join(lines))
 
 

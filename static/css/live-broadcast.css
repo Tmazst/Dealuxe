@@ -112,6 +112,13 @@ body { display:grid; place-items:center; }
 .champion-rings { width:36%; aspect-ratio:1; border:4px solid var(--brand-gold); border-radius:50%; box-shadow:0 0 0 10px #ffe46b22,0 0 55px #ffe46b77; }
 .connection-state { position:absolute; right:2%; bottom:1.2%; z-index:30; font-size:clamp(5px,1vw,11px); color:#788397; letter-spacing:.1em; }
 .connection-state.online { color:var(--brand-success); }
+.live-audio-unlock {
+    position:absolute; left:5%; bottom:1%; z-index:30;
+    padding:.3em .65em; border:1px solid var(--brand-gold); border-radius:5px;
+    background:var(--brand-deep); color:var(--brand-gold); font:inherit;
+    font-size:clamp(10px,1.5vw,16px); cursor:pointer;
+}
+.live-audio-unlock:focus-visible { outline:2px solid #fff; outline-offset:2px; }
 .animations-off *, .animations-off *::before, .animations-off *::after { animation:none!important; transition:none!important; }
 @keyframes blink { 50%{opacity:.3} } @keyframes arenaPulse {50%{opacity:.55;transform:scale(1.05)}}
 @keyframes burst {0%{box-shadow:0 0 0 0 #ffe46bcc}100%{box-shadow:0 0 0 90px transparent}}

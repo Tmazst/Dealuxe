@@ -122,12 +122,104 @@
         animation.finished.then(cleanup, cleanup);
     }
 
-    function sound(enabled) {
-        if (!enabled) return;
-        try { const C=window.AudioContext||window.webkitAudioContext, ctx=new C(), osc=ctx.createOscillator(), gain=ctx.createGain(); osc.frequency.value=180; gain.gain.setValueAtTime(.035,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.12); osc.connect(gain).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime+.12); } catch (_) {}
+    // [waveform, start frequency, end frequency, offset, duration, gain]
+    const audioCues = {
+        pick: [['triangle', 1100, 680, 0, 0.055, 0.055]],
+        attack: [
+            ['square', 220, 118, 0, 0.22, 0.075],
+            ['triangle', 1200, 460, 0, 0.095, 0.055],
+        ],
+        defend: [
+            ['triangle', 540, 420, 0, 0.15, 0.06],
+            ['triangle', 810, 710, 0.095, 0.18, 0.05],
+        ],
+        draw: [['triangle', 360, 720, 0, 0.18, 0.065]],
+        start: [
+            ['sine', 620, 620, 0, 0.25, 0.09],
+            ['triangle', 930, 930, 0.105, 0.36, 0.07],
+        ],
+        end: [
+            ['sine', 523, 523, 0, 0.35, 0.11],
+            ['sine', 659, 659, 0.18, 0.35, 0.10],
+            ['sine', 784, 784, 0.36, 0.48, 0.10],
+        ],
+    };
+    const audioButton = $('live-audio-unlock');
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    let audioContext;
+
+    function syncAudioButton() {
+        audioButton.hidden = !state.payload?.settings.sound_enabled
+            || !audioContext || audioContext.state === 'running';
     }
 
-    function showScene(name) {
+    function prepareAudio() {
+        if (!audioContext && Audio && state.payload?.settings.sound_enabled) {
+            try {
+                audioContext = new Audio();
+                audioContext.addEventListener('statechange', syncAudioButton);
+            } catch (_) {
+                // The visual broadcast can continue if audio is unavailable.
+            }
+        }
+        syncAudioButton();
+    }
+
+    function playSound(cue) {
+        if (!state.payload?.settings.sound_enabled || audioContext?.state !== 'running') return;
+        const now = audioContext.currentTime;
+        for (const [waveform, from, to, offset, duration, volume] of audioCues[cue]) {
+            const start = now + offset;
+            const stop = start + duration;
+            const oscillator = audioContext.createOscillator();
+            const envelope = audioContext.createGain();
+            oscillator.type = waveform;
+            oscillator.frequency.setValueAtTime(from, start);
+            oscillator.frequency.exponentialRampToValueAtTime(to, stop);
+            envelope.gain.setValueAtTime(0.001, start);
+            envelope.gain.exponentialRampToValueAtTime(volume, start + 0.008);
+            envelope.gain.exponentialRampToValueAtTime(0.001, stop);
+            oscillator.connect(envelope);
+            envelope.connect(audioContext.destination);
+            oscillator.addEventListener('ended', () => {
+                oscillator.disconnect();
+                envelope.disconnect();
+            }, {once:true});
+            oscillator.start(start);
+            oscillator.stop(stop);
+        }
+    }
+
+    audioButton.addEventListener('click', async () => {
+        try {
+            await audioContext?.resume();
+            syncAudioButton();
+            playSound('pick');
+        } catch (_) {
+            syncAudioButton();
+        }
+    });
+
+    function drewCard(move, previous, payload) {
+        const before = previous.players[move.seat].hand_count;
+        const after = payload.players[move.seat].hand_count;
+        return before != null && after > before;
+    }
+
+    function playMoveSound(move, previous, payload) {
+        if (move.action === 'attack' || move.action === 'rule8_drop') playSound('attack');
+        if (move.action === 'defend') playSound('defend');
+        if (move.action === 'draw' && drewCard(move, previous, payload)) playSound('draw');
+    }
+
+    let visibleScene = 'standby';
+    function isResultScene(name) {
+        return name === 'winner' || name === 'championship';
+    }
+
+    function showScene(name, sameMatch) {
+        if (sameMatch && isResultScene(name) && !isResultScene(visibleScene)) playSound('end');
+        visibleScene = name;
         document.querySelectorAll('.scene').forEach(el=>el.classList.toggle('active',el.id===`scene-${name}`));
     }
 
@@ -140,9 +232,7 @@
 
     function animateMove(move, sources, area, previous, payload) {
         if (move.action === 'draw') {
-            const before = previous.players[move.seat].hand_count;
-            const after = payload.players[move.seat].hand_count;
-            if (before != null && after > before) {
+            if (drewCard(move, previous, payload)) {
                 const pile = $('draw-stack').querySelector('.card-back');
                 flyCard(pile.getBoundingClientRect(), $('hand-' + move.seat).lastElementChild, false);
             }
@@ -207,6 +297,9 @@
         if (newMove) state.selections = [[], []];
         if (animate) state.sceneAfter = Date.now() + 750;
         state.payload = payload;
+        prepareAudio();
+        if ((!sameMatch && payload.scene === 'intro')
+                || (previous && !sameMatch && payload.scene === 'gameplay')) playSound('start');
         if (payload.upcoming_tournament) renderUpcoming(payload.upcoming_tournament);
         const players=payload.players || [{name:'Challenger'},{name:'Challenger'}];
         text('live-tournament',payload.tournament_name || 'uMshova Dealuxe Live');
@@ -224,7 +317,7 @@
         const event=(payload.events||[]).at(-1); text('activity-text',event?event.text:'The live table is ready.');
         const area = renderPlayed(payload);
         if (animate) animateMove(move, sources, area, previous, payload);
-        if (newMove) sound(payload.settings.sound_enabled);
+        if (newMove) playMoveSound(move, previous, payload);
         updateClock();
         const sponsor=payload.settings||{}; text('sponsor-name',sponsor.sponsor_name||'uMshova Dealuxe');
         const logo=$('sponsor-logo'); if(sponsor.sponsor_logo_url){logo.src=sponsor.sponsor_logo_url;logo.hidden=false}else{logo.hidden=true;logo.removeAttribute('src')}
@@ -232,13 +325,13 @@
         text('intro-player-0',players[0].name); text('intro-player-1',players[1].name); text('intro-round',payload.round_name||'TOURNAMENT MATCH');
         const winner=payload.winner_index==null?null:players[payload.winner_index]; text('winner-name',winner&&winner.name); text('champion-name',winner&&winner.name); text('championship-name',payload.tournament_name);
         const remaining = state.sceneAfter - Date.now();
-        if (remaining > 0 && ['winner', 'championship'].includes(payload.scene)) {
+        if (remaining > 0 && isResultScene(payload.scene) && !isResultScene(visibleScene)) {
             showScene('gameplay');
             setTimeout(() => {
-                if (state.payload === payload) showScene(payload.scene);
+                if (state.payload === payload) showScene(payload.scene, sameMatch);
             }, remaining);
         } else {
-            showScene(payload.scene || 'standby');
+            showScene(payload.scene || 'standby', sameMatch);
         }
     }
 
@@ -259,7 +352,11 @@
     }
     if(socket){ socket.on('connect',()=>{ $('connection-state').textContent='LIVE LINK'; $('connection-state').classList.add('online'); socket.emit('watch_live'); refresh(); }); socket.on('disconnect',()=>{$('connection-state').textContent='RECONNECTING';$('connection-state').classList.remove('online')}); socket.on('live_refresh',()=>setTimeout(refresh,100)); socket.on('live_selection',data=>{
         if (data.room_code !== state.payload?.room_code || ![0, 1].includes(data.seat)) return;
-        state.selections[data.seat] = data.positions || [];
+        const positions = data.positions || [];
+        if (!isResultScene(visibleScene) && positions.some(position => !state.selections[data.seat].includes(position))) {
+            playSound('pick');
+        }
+        state.selections[data.seat] = positions;
         applySelections(data.seat);
     }); }
     refresh();
