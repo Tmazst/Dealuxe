@@ -2,11 +2,12 @@
 import json
 import time
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
 from threading import Lock
 
 from flask import current_app
+from sqlalchemy import and_, case, or_
 
 from database import (
     db, GameRoom, LiveBroadcastSettings, Tournament, TournamentBracket,
@@ -254,31 +255,59 @@ def _scene(match, room, tournament):
     return 'gameplay'
 
 
-def _arena_player_seat(match, room, user_id):
-    if (user_id is None or not match or match.game_room_id != room.id
-            or not room.is_tournament_game or match.tournament_id != room.tournament_id
-            or match.status not in {'in_progress', 'paused'}
-            or room.status not in {'in_progress', 'paused'}
-            or (match.player1_id, match.player2_id) != (room.player1_id, room.player2_id)):
-        return None
-    if user_id == room.player1_id:
-        return 0
-    if user_id == room.player2_id:
-        return 1
-    return None
+def _assigned_matches(user_id):
+    return TournamentMatch.query.join(Tournament, Tournament.id == TournamentMatch.tournament_id).filter(
+        or_(TournamentMatch.player1_id == user_id, TournamentMatch.player2_id == user_id),
+        TournamentMatch.player1_id.isnot(None), TournamentMatch.player2_id.isnot(None),
+        Tournament.status != 'cancelled',
+    )
 
 
-def featured_player_seat(room, user_id):
-    """Recheck the broadcast assignment without changing its selection."""
-    settings = get_live_settings(create=False)
-    if (not settings or not settings.match_id
-            or (settings.tournament_id and settings.tournament_id != room.tournament_id)):
+def _select_player_match(user_id, *, include_result=False):
+    if user_id is None:
         return None
-    match = db.session.get(TournamentMatch, settings.match_id)
-    seat = _arena_player_seat(match, room, user_id)
-    if seat is None or not _eligible(match):
+    active = and_(TournamentMatch.status.in_(('in_progress', 'paused')),
+                  GameRoom.status.in_(('in_progress', 'paused')))
+    eligible = active
+    if include_result:
+        eligible = or_(active, and_(
+            TournamentMatch.status == 'completed', GameRoom.status == 'completed',
+            GameRoom.completed_at >= datetime.utcnow() - timedelta(seconds=10),
+        ))
+    return _assigned_matches(user_id).join(GameRoom, GameRoom.id == TournamentMatch.game_room_id).filter(
+        eligible, GameRoom.is_tournament_game.is_(True), GameRoom.game_id.isnot(None),
+        GameRoom.tournament_id == TournamentMatch.tournament_id,
+        GameRoom.player1_id == TournamentMatch.player1_id, GameRoom.player2_id == TournamentMatch.player2_id,
+    ).order_by(
+        case((and_(TournamentMatch.status == 'in_progress', GameRoom.status == 'in_progress'), 0),
+             (active, 1), else_=2),
+        TournamentMatch.id,
+    ).first()
+
+
+def assigned_arena_player_seat(room, user_id):
+    """Authorize arena actions against the player's match, independent of the broadcast."""
+    match = _select_player_match(user_id)
+    if not match or match.game_room_id != room.id:
         return None
-    return seat
+    return 0 if match.player1_id == user_id else 1
+
+
+def _scheduled_assignment(user_id):
+    match = _assigned_matches(user_id).filter(
+        TournamentMatch.status == 'scheduled',
+        Tournament.status.in_(('locked', 'in_progress')),
+    ).order_by(TournamentMatch.scheduled_for, TournamentMatch.id).first()
+    if match is None:
+        return None
+    tournament = db.session.get(Tournament, match.tournament_id)
+    opponent_id = match.player2_id if match.player1_id == user_id else match.player1_id
+    opponent = db.session.get(User, opponent_id)
+    return {
+        'name': tournament.tournament_name,
+        'opponent': opponent.username if opponent else 'Opponent',
+        'bracket_url': f'/tournaments/{tournament.id}/bracket',
+    }
 
 
 def arena_hand(state, seat):
@@ -296,13 +325,18 @@ def live_turn_token(room, state, seat):
 
 def get_live_payload(manager, *, player_id=None):
     settings = get_live_settings()
-    match = select_live_match(settings)
     base = {
         'feature': 'uMshova Dealuxe Live',
         'scene': 'standby',
         'settings': settings_dict(settings),
         'generated_at': datetime.utcnow().isoformat() + 'Z',
     }
+    personal_match = _select_player_match(player_id, include_result=True)
+    if personal_match is None and player_id is not None:
+        assignment = _scheduled_assignment(player_id)
+        if assignment:
+            return {**base, 'scene': 'assigned', 'assignment': assignment}
+    match = personal_match or select_live_match(settings)
     if match is None:
         upcoming = _upcoming_tournament(settings)
         if upcoming:
@@ -312,7 +346,7 @@ def get_live_payload(manager, *, player_id=None):
     tournament = db.session.get(Tournament, match.tournament_id)
     if room is None or tournament is None:
         return base
-    viewer_seat = _arena_player_seat(match, room, player_id)
+    viewer_seat = None if personal_match is None else (0 if match.player1_id == player_id else 1)
     player_state = None
     if viewer_seat is not None:
         try:
@@ -334,7 +368,8 @@ def get_live_payload(manager, *, player_id=None):
     payload['hands_visible'] = False
     payload['hands'] = [[], []]
     if viewer_seat is not None:
-        if player_state and not player_state['game_over']:
+        payload['player_seat'] = viewer_seat
+        if room.status in {'in_progress', 'paused'} and player_state and not player_state['game_over']:
             can_play = (room.status == match.status == 'in_progress'
                         and player_state['turn_actor'] == viewer_seat)
             payload['player'] = {
@@ -345,17 +380,17 @@ def get_live_payload(manager, *, player_id=None):
                     player_state['phase'] == 'DEFENSE' or player_state['can_draw_to_attack']
                 ),
             }
-    elif room.status == 'completed':
+    if room.status == 'completed':
         winner = payload['winner_index']
         if winner in (0, 1):
             try:
-                state = manager.get_game(room.game_id).get_state()
+                state = player_state or manager.get_game(room.game_id).get_state()
             except KeyError:
                 state = None
             if state and state.get('game_over') and state.get('winner') == winner:
                 hands = state['hands']
                 payload['winner_hand'] = hands.get(winner, hands.get(str(winner), []))
-    elif settings.show_hands:
+    elif viewer_seat is None and settings.show_hands:
         try:
             state = manager.get_game(room.game_id).get_state()
             record_private_frame(room, state)

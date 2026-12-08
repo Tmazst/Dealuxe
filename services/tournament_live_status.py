@@ -95,7 +95,7 @@ def _claim_status(tournament, now):
         parsed = urlsplit(base_url)
         if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
             return None
-        body = f'🔴 {tournament.tournament_name} is live!\nWatch uMshova Dealuxe Live: {base_url}/live'
+        body = f'🔴 {tournament.tournament_name} is live!\nWatch uMshova Dealuxe Live: {base_url}/arena'
         row = TournamentBroadcast(
             tournament_id=tournament.id, event_key=event_key, event_type=LIVE_STATUS_EVENT,
             message_body=body, attempt_count=0,

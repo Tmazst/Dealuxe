@@ -412,36 +412,40 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertIn('1 + 10 = 11', _exchange_event(payload, 'defend', 1, ''))
 
     def test_live_output_defaults_to_masked_hands_and_portrait_page(self):
-        response = self.guest.get('/live')
+        self.assertEqual(self.guest.get('/live').location, '/arena')
+        self.assertEqual(self.guest.get('/live?view=broadcast').location, '/arena?view=broadcast')
+        response = self.guest.get('/arena')
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'uMshova Dealuxe Live', response.data)
-        payload = self.guest.get('/api/live').get_json()
+        payload = self.guest.get('/api/arena').get_json()
         self.assertEqual(payload['scene'], 'gameplay')
         self.assertFalse(payload['hands_visible'])
         self.assertEqual(payload['hands'], [[], []])
         self.assertNotIn('winner_hand', payload)
-        for card in ('Kâ™¥', 'Qâ™¥', '2â™£', '3â™£', 'Jâ™ '):
+        for card in ('K♥', 'Q♥', '2♣', '3♣', 'J♠'):
             self.assertNotIn(card, json.dumps(payload, ensure_ascii=False))
 
-    def test_featured_player_view_is_private_and_bound_to_the_assigned_seat(self):
-        private_url = '/api/live/player'
+    def test_arena_player_view_is_private_and_bound_to_the_assigned_seat(self):
+        private_url = '/api/arena/player'
         self.assertEqual(self.guest.get(private_url).status_code, 401)
         self.assertNotIn('player', self.client(self.users[2]).get(private_url).get_json())
-        guest_page = self.guest.get('/live').data
+        guest_page = self.guest.get('/arena').data
         self.assertNotIn(b'id="live-player-controls"', guest_page)
         self.assertNotIn(b'id="live-draw-tap"', guest_page)
         hands = self.engine.get_state()['hands']
         for seat, user in enumerate(self.users[:2]):
             client = self.client(user)
-            page = client.get('/live').data
+            page = client.get('/arena').data
             self.assertIn(b'id="live-player-controls"', page)
             self.assertIn(b'id="live-draw-tap" aria-label="Draw a card" hidden disabled', page)
+            self.assertNotIn(b'id="live-player-controls"', client.get('/arena?view=broadcast').data)
             self.assertNotIn('player', client.get('/api/live').get_json())
             response = client.get(private_url)
             self.assertEqual(response.headers['Cache-Control'], 'private, no-store')
             self.assertIn('Cookie', response.vary)
             payload = response.get_json()
             self.assertEqual(payload['player']['seat'], seat)
+            self.assertEqual(payload['player_seat'], seat)
             self.assertEqual(payload['player']['hand'], hands[seat])
             self.assertEqual(bool(payload['player']['turn_token']), seat == 0)
             self.assertEqual(payload['hands'], [[], []])
@@ -456,7 +460,56 @@ class SpectatorGamesTest(unittest.TestCase):
 
         self.match.status = 'scheduled'
         db.session.commit()
-        self.assertNotIn('player', self.client(self.users[0]).get(private_url).get_json())
+        scheduled = self.client(self.users[0]).get(private_url).get_json()
+        self.assertNotIn('player', scheduled)
+        self.assertEqual(scheduled['scene'], 'assigned')
+        self.assertEqual(scheduled['assignment']['bracket_url'], f'/tournaments/{self.tournament.id}/bracket')
+
+    def test_arena_follows_the_players_match_while_the_broadcast_stays_locked(self):
+        featured = Tournament(tournament_code='FEATURED', tournament_name='Featured tournament',
+                              tournament_type='standard', creator_id=self.users[2].id,
+                              max_players=4, status='in_progress')
+        fourth = User(username='Fourth', email='fourth@example.test', password_hash='unused')
+        db.session.add_all([featured, fourth]); db.session.flush()
+        bracket = TournamentBracket(tournament_id=featured.id, round_number=1, round_name='Final',
+                                    match_number=1, player1_id=self.users[2].id, player2_id=fourth.id)
+        db.session.add(bracket); db.session.flush()
+        game_id, _ = manager.create_game('local')
+        self.addCleanup(manager.delete_game, game_id)
+        room = GameRoom(room_code='FEATURED', tournament_id=featured.id, is_tournament_game=True,
+                        status='in_progress', game_id=game_id, player1_id=self.users[2].id,
+                        player2_id=fourth.id)
+        db.session.add(room); db.session.flush()
+        match = TournamentMatch(tournament_id=featured.id, bracket_id=bracket.id, game_room_id=room.id,
+                                player1_id=room.player1_id, player2_id=room.player2_id, status='in_progress')
+        db.session.add(match); db.session.flush()
+        settings = LiveBroadcastSettings(id=1, mode='manual', tournament_id=featured.id,
+                                         match_id=match.id, match_locked=True)
+        db.session.add(settings)
+        self.match.status, self.room.status = 'scheduled', 'waiting'
+        db.session.commit()
+
+        client = self.client(self.users[0])
+        self.assertEqual(client.get('/api/arena/player').get_json()['scene'], 'assigned')
+        self.assertEqual(self.guest.get('/api/arena').get_json()['room_code'], 'FEATURED')
+        self.match.status = self.room.status = 'in_progress'
+        db.session.commit()
+
+        payload = client.get('/api/arena/player').get_json()
+        self.assertEqual(payload['room_code'], self.room.room_code)
+        self.assertEqual(payload['player']['hand'], self.engine.get_state()['hands'][0])
+        self.assertEqual(payload['hands'], [[], []])
+        player = self.socket(self.users[0])
+        self.assertTrue(player.emit('reconnect_to_room', {
+            'room_code': self.room.room_code, 'live_arena': True,
+        }, callback=True)['ok'])
+        self.assertTrue(player.emit('game_action', {
+            'room_code': self.room.room_code, 'live_turn_token': payload['player']['turn_token'],
+            'action': 'attack', 'data': {'index': 0},
+        }, callback=True)['ok'])
+        self.assertEqual(client.get('/api/arena/player').get_json()['attack_card'], '7♥')
+        self.assertEqual(client.get('/api/arena').get_json()['room_code'], 'FEATURED')
+        self.assertEqual(db.session.get(LiveBroadcastSettings, 1).match_id, match.id)
 
     def test_live_controls_play_through_the_existing_socket_and_reject_stale_moves(self):
         self.engine.players[1].hand = [Card('2', '♣', 2), Card('5', '♣', 5), Card('J', '♠', 11)]
@@ -530,6 +583,10 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertEqual(payload['winner_hand'], ['A\u2660', '2\u2665'])
         self.assertEqual(payload['hands'], [[], []])
         self.assertNotIn('winner_hand', self.guest.get('/api/watch/WATCH1').get_json())
+        personal_result = self.client(self.users[0]).get('/api/arena/player').get_json()
+        self.assertEqual(personal_result['scene'], 'championship')
+        self.assertEqual(personal_result['player_seat'], 0)
+        self.assertNotIn('player', personal_result)
 
         self.bracket.round_name = 'Semi-Final'
         db.session.commit()
@@ -557,7 +614,8 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertEqual(draw['players'][1]['score'], 0)
         self.assertEqual(draw['table_move']['action'], 'draw')
         self.assertEqual(draw['table_move']['seat'], 1)
-        self.assertEqual(set(draw['table_move']), {'id', 'action', 'seat'})
+        self.assertEqual(set(draw['table_move']), {'id', 'action', 'seat', 'drew_card'})
+        self.assertTrue(draw['table_move']['drew_card'])
         self.assertEqual(draw['hands'], [[], []])
         self.assertNotEqual(draw['table_move']['id'], attack['table_move']['id'])
 
@@ -593,7 +651,7 @@ class SpectatorGamesTest(unittest.TestCase):
             request.assert_has_calls([
                 call('POST', '/api/auth/validate'),
                 call('POST', '/api/sessions/test/status/send-text', {
-                    'text': f'🔴 {self.tournament.tournament_name} is live!\nWatch uMshova Dealuxe Live: https://games.example.test/live',
+                    'text': f'🔴 {self.tournament.tournament_name} is live!\nWatch uMshova Dealuxe Live: https://games.example.test/arena',
                     'recipients': ['12345@c.us', '67890@lid'], 'backgroundColor': '#1a0836',
                 }),
             ])
@@ -648,8 +706,9 @@ class SpectatorGamesTest(unittest.TestCase):
             self.assertEqual(request.call_count, 2)
 
     def test_live_advert_links_to_existing_tournament_flows(self):
+        self.assertEqual(self.guest.get('/live/advert').location, '/arena/advert')
         with patch.dict(app.config, {'PUBLIC_APP_URL': 'https://games.example.test'}):
-            response = self.guest.get('/live/advert')
+            response = self.guest.get('/arena/advert')
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'href="/tournaments#tournaments"', response.data)
         self.assertIn(b'href="/tournaments?create=1"', response.data)

@@ -9,6 +9,9 @@ instance/*.sqlite3
 .venv
 # Local tests and test-runner files
 tests/
+!/tests/
+/tests/*
+!/tests/arena_ui.mjs
 test_*
 !test_tournament_prize_schedules.py
 *_test.py
@@ -211,3 +214,5 @@ test_spectator_games.py
 test_spectator_games.py
 test_tournament_prize_schedules.py
 test_spectator_games.py
+test_spectator_games.py
+test_tournament_prize_schedules.py

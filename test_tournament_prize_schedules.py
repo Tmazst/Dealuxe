@@ -94,6 +94,33 @@ def create(client, fee, **options):
     return client.post('/api/tournaments/create', json={'entry_fee': fee, **options})
 
 
+def test_tournament_creation_retry_returns_original_and_charges_once(paid_app):
+    headers = {'Idempotency-Key': 'a' * 32}
+    payload = {'entry_fee': 5, 'tournament_name': 'Friday match'}
+    client = paid_app.test_client()
+    retry_client = paid_app.test_client()
+    login(client, 1)
+    login(retry_client, 1)
+
+    original = client.post('/api/tournaments/create', json=payload, headers=headers)
+    retry = retry_client.post('/api/tournaments/create', json=payload, headers=headers)
+    assert original.status_code == retry.status_code == 200
+    tournament_id = original.json['tournament']['id']
+    assert retry.json['tournament']['id'] == tournament_id
+    assert Tournament.query.count() == 1
+    assert TournamentParticipant.query.filter_by(tournament_id=tournament_id).count() == 1
+    assert Transaction.query.filter_by(transaction_type=TX_ENTRY_FEE).count() == 1
+    assert TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='created').count() == 1
+    assert db.session.get(Player, 1).real_balance == 45
+
+    # A key belongs to the account that submitted it.
+    login(retry_client, 2)
+    other_player = retry_client.post('/api/tournaments/create', json=payload, headers=headers)
+    assert other_player.status_code == 200
+    assert other_player.json['tournament']['id'] != tournament_id
+    assert db.session.get(Player, 2).real_balance == 45
+
+
 def test_festive_popup_is_paused_by_default_and_can_be_reenabled():
     paused = build_pilot_economy_config({'FESTIVE_E2_CAMPAIGN_ENABLED': 'true'})
     enabled = build_pilot_economy_config({

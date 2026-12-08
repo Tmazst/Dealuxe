@@ -1,5 +1,5 @@
-"""Guest-accessible, read-only tournament spectating."""
-from flask import Blueprint, abort, current_app, jsonify, render_template, request, session
+"""Tournament arena and public spectating routes."""
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, session, url_for
 from flask_socketio import emit, join_room, leave_room, rooms
 from database import GameRoom, User, db
 from security.session_security import authenticated_session_is_valid
@@ -10,9 +10,18 @@ spectator_bp = Blueprint('spectator', __name__)
 
 
 @spectator_bp.get('/live')
+def legacy_live_broadcast():
+    if request.args.get('view') == 'broadcast':
+        return redirect(url_for('spectator.live_broadcast', view='broadcast'))
+    return redirect(url_for('spectator.live_broadcast'))
+
+
+@spectator_bp.get('/arena')
 def live_broadcast():
+    broadcast_only = request.args.get('view') == 'broadcast'
     response = current_app.make_response(render_template(
-        'live_broadcast.html', signed_in=bool(session.get('user_id')),
+        'live_broadcast.html', signed_in=bool(session.get('user_id')) and not broadcast_only,
+        broadcast_only=broadcast_only,
     ))
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Robots-Tag'] = 'noindex, nofollow'
@@ -20,11 +29,13 @@ def live_broadcast():
 
 
 @spectator_bp.get('/api/live')
+@spectator_bp.get('/api/arena')
 def live_broadcast_state():
     return _live_response()
 
 
 @spectator_bp.get('/api/live/player')
+@spectator_bp.get('/api/arena/player')
 def live_player_state():
     user_id = session.get('user_id')
     if not user_id or not authenticated_session_is_valid(db.session.get(User, user_id)):
@@ -49,6 +60,11 @@ def _live_response(player_id=None):
 
 
 @spectator_bp.get('/live/advert')
+def legacy_live_advert():
+    return redirect(url_for('spectator.live_advert'))
+
+
+@spectator_bp.get('/arena/advert')
 def live_advert():
     public_url = current_app.config.get('PUBLIC_APP_URL') or request.url_root
     address = public_url.removeprefix('https://').removeprefix('http://').rstrip('/')

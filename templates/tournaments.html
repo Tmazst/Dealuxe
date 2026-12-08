@@ -91,6 +91,9 @@
         .checkbox-field span { color: var(--muted); font-size: .84rem; }
         .modal-actions { display: flex; gap: 12px; margin-top: 20px; }
         .modal-actions .button { flex: 1; justify-content: center; }
+        #createSubmitBtn[aria-busy="true"] { cursor: progress; }
+        #createSubmitStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+        @media (prefers-reduced-motion: reduce) { #createSubmitLoading .fa-spin { animation: none; } }
         .schedule-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
         .schedule-option { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.045); border-radius: 9px; padding: 10px 12px; cursor: pointer; transition: .2s; font-size: .84rem; color: var(--muted); }
         .schedule-option:hover { border-color: var(--accent-1); }
@@ -416,8 +419,12 @@
                 </div>
                 <div class="modal-actions">
                     <button class="button button-secondary" type="button" id="createCancelBtn">Cancel</button>
-                    <button class="button button-primary button-create" type="button" id="createSubmitBtn"><i class="fa-solid fa-bolt"></i> {% if config.PILOT_MODE %}Create with 10 credits{% else %}Create &amp; pay E10.00{% endif %}</button>
+                    <button class="button button-primary button-create" type="button" id="createSubmitBtn">
+                        <span id="createSubmitReady"><i class="fa-solid fa-bolt" aria-hidden="true"></i> <span id="createSubmitLabel">{% if config.PILOT_MODE %}Create with 10 credits{% else %}Create &amp; pay E10.00{% endif %}</span></span>
+                        <span id="createSubmitLoading" hidden><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Creating tournament…</span>
+                    </button>
                 </div>
+                <span id="createSubmitStatus" role="status"></span>
             </div>
         </div>
         <dialog id="walletTopupDialog" aria-labelledby="walletTopupTitle" aria-describedby="walletTopupMessage">
@@ -816,10 +823,45 @@
         // ---------- Create tournament (hero CTA) ----------
         const createModal = document.getElementById('createModal');
         const createTournamentBtn = document.getElementById('createTournamentBtn');
+        const createSubmitBtn = document.getElementById('createSubmitBtn');
+        const createAttemptStorageKey = 'umshova:tournament-create-attempt';
         let selectedType = 'standard';
+        let createPending = false;
+        let createNavigating = false;
+        let createAttempt = null;
 
         function openCreateModal() { createModal.classList.add('visible'); createModal.setAttribute('aria-hidden', 'false'); }
-        function closeCreateModal() { createModal.classList.remove('visible'); createModal.setAttribute('aria-hidden', 'true'); }
+        function closeCreateModal() {
+            if (createPending) return;
+            createModal.classList.remove('visible');
+            createModal.setAttribute('aria-hidden', 'true');
+        }
+
+        function setCreatePending(pending) {
+            createPending = pending;
+            createSubmitBtn.disabled = pending;
+            createSubmitBtn.setAttribute('aria-busy', String(pending));
+            document.getElementById('createSubmitReady').hidden = pending;
+            document.getElementById('createSubmitLoading').hidden = !pending;
+            document.getElementById('createSubmitStatus').textContent = pending ? 'Creating tournament…' : '';
+            document.getElementById('createModalClose').disabled = pending;
+            document.getElementById('createCancelBtn').disabled = pending;
+        }
+
+        function tournamentCreateKey(body) {
+            if (createAttempt === null) {
+                try { createAttempt = JSON.parse(sessionStorage.getItem(createAttemptStorageKey)); }
+                catch (_) { /* The same page can still retry using the in-memory key. */ }
+            }
+            if (createAttempt?.body !== body || !/^[0-9a-f]{32}$/.test(createAttempt.key)) {
+                const bytes = crypto.getRandomValues(new Uint8Array(16));
+                const key = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+                createAttempt = {body, key};
+                try { sessionStorage.setItem(createAttemptStorageKey, JSON.stringify(createAttempt)); }
+                catch (_) { /* Storage is optional. */ }
+            }
+            return createAttempt.key;
+        }
 
         function formatCreateBalance(value, prefix = '') {
             if (value == null || value === '' || !Number.isFinite(Number(value))) return 'Unavailable';
@@ -882,7 +924,7 @@
                 const cashHint = document.getElementById('cashEntryHint');
                 if (cashHint) cashHint.hidden = creditEntry;
             }
-            document.getElementById('createSubmitBtn').textContent = promotional
+            document.getElementById('createSubmitLabel').textContent = promotional
                 ? 'Create promotional tournament (host only)'
                 : creditEntry ? 'Create with 10 promotional credits'
                 : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}(
@@ -897,9 +939,9 @@
         });
         paidEntryFee?.addEventListener('change', updateEntryChoice);
 
-        document.getElementById('createSubmitBtn').addEventListener('click', async (event) => {
-            const btn = event.currentTarget;
-            btn.disabled = true;
+        async function submitCreateTournament() {
+            if (createPending) return;
+            setCreatePending(true);
             try {
                 const name = document.getElementById('tournamentName').value.trim();
                 const startOption = document.querySelector('#scheduleGrid input[name="start_option"]:checked').value;
@@ -909,31 +951,48 @@
                 const autoLock = startOption === 'seats_filled' || document.getElementById('autoLock').checked;
                 const customTimeStr = startOption === 'custom' ? (customTimeInput.value || '') : null;
                 const entryChoice = paidEntryFee && !paidEntryFee.disabled ? paidEntryFee.value : null;
+                const body = JSON.stringify({
+                    is_promotional: document.getElementById('promotionalTournament')?.checked || false,
+                    tournament_type: selectedType,
+                    entry_balance_type: entryChoice ? (entryChoice === 'promotional' ? 'promotional' : 'real') : undefined,
+                    entry_fee: entryChoice && entryChoice !== 'promotional' ? Number(entryChoice) : undefined,
+                    card_count: Number(document.getElementById('startingCardCount').value),
+                    turn_duration_seconds: Number(document.getElementById('turnDuration').value),
+                    tournament_name: name || undefined,
+                    is_auto_lock: autoLock,
+                    start_option: startOption,
+                    custom_time_str: customTimeStr,
+                });
                 const res = await fetch('/api/tournaments/create', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        is_promotional: document.getElementById('promotionalTournament')?.checked || false,
-                        tournament_type: selectedType,
-                        entry_balance_type: entryChoice ? (entryChoice === 'promotional' ? 'promotional' : 'real') : undefined,
-                        entry_fee: entryChoice && entryChoice !== 'promotional' ? Number(entryChoice) : undefined,
-                        card_count: Number(document.getElementById('startingCardCount').value),
-                        turn_duration_seconds: Number(document.getElementById('turnDuration').value),
-                        tournament_name: name || undefined,
-                        is_auto_lock: autoLock,
-                        start_option: startOption,
-                        custom_time_str: customTimeStr,
-                    }),
+                    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': tournamentCreateKey(body) },
+                    body,
                 });
+                if (res.status === 401) {
+                    createNavigating = true;
+                    window.location.href = '/login?next=' + encodeURIComponent('/tournaments');
+                    return;
+                }
                 const result = await res.json();
-                if (res.status === 401) { window.location.href = '/login?next=' + encodeURIComponent('/tournaments'); return; }
                 if (!res.ok) { showTournamentEntryError(result, 'Unable to create tournament'); return; }
+                createAttempt = null;
+                try { sessionStorage.removeItem(createAttemptStorageKey); }
+                catch (_) { /* Storage is optional. */ }
                 const tournamentId = result.tournament && result.tournament.id;
+                createNavigating = true;
                 window.location.href = tournamentId ? `/tournaments/${tournamentId}` : '/tournaments';
-            } catch (err) {
-                alert('Unable to create tournament: ' + err.message);
+            } catch (_) {
+                alert('We couldn’t confirm the tournament. Retry with the same settings to check the original request.');
             } finally {
-                btn.disabled = false;
+                if (!createNavigating) setCreatePending(false);
+            }
+        }
+        createSubmitBtn.addEventListener('click', submitCreateTournament);
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted && createNavigating) {
+                createNavigating = false;
+                setCreatePending(false);
+                closeCreateModal();
             }
         });
 

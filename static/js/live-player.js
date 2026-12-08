@@ -20,6 +20,7 @@
         let joining = false;
         let joinAttempt = 0;
         let cursor = 0;
+        let cursorTimer = null;
         let selected = [];
         let selectedOption = null;
         let pending = null;
@@ -124,6 +125,19 @@
             }
         }
 
+        function hideCursor() {
+            clearTimeout(cursorTimer);
+            cursorTimer = null;
+        }
+
+        function showCursor() {
+            hideCursor();
+            cursorTimer = setTimeout(() => {
+                cursorTimer = null;
+                paint();
+            }, 2500);
+        }
+
         function submit(move) {
             if (!move) {
                 notice = payload.phase === 'DEFENSE' ? 'Select two or three cards to defend.' : 'Select a card or action first.';
@@ -149,13 +163,18 @@
                 if (!total) return false;
                 notice = '';
                 cursor = (cursor + (action === 'left' ? -1 : 1) + total) % total;
+                showCursor();
             } else {
                 if (!canPlay()) return false;
                 notice = '';
-                if (action === 'select') select();
+                if (action === 'select') {
+                    select();
+                    showCursor();
+                }
                 if (action === 'play') submit(selectedMove());
                 if (action === 'draw' && view.can_draw) submit({action:'draw', data:{}});
                 if (action === 'clear') {
+                    hideCursor();
                     selected = [];
                     selectedOption = null;
                     publishSelection();
@@ -204,6 +223,7 @@
             const nextView = next?.player || null;
             const nextRoom = nextView ? next.room_code : null;
             if (room !== nextRoom) {
+                hideCursor();
                 if (room && socket?.connected) socket.emit('leave_live_player', {room_code:room});
                 room = nextRoom;
                 joinAttempt++;
@@ -212,6 +232,7 @@
                 cursor = 0;
             }
             if (view?.turn_token !== nextView?.turn_token || view?.seat !== nextView?.seat) {
+                hideCursor();
                 selected = [];
                 selectedOption = null;
                 notice = '';
@@ -252,13 +273,17 @@
             pending = null;
             paint();
         });
-        window.addEventListener('blur', () => { pads.clear(); });
+        window.addEventListener('blur', () => {
+            pads.clear();
+            hideCursor();
+            paint();
+        });
 
         return {
             sync,
             get view() { return view; },
             get selection() { return selected; },
-            get focusedCard() { return choices()[cursor]?.index; },
+            get focusedCard() { return cursorTimer === null ? null : choices()[cursor]?.index; },
         };
     };
 }());

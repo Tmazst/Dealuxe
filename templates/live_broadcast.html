@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{{ stylesheet_url('css/live-broadcast.css') }}">
 </head>
 <body>
-<main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}' aria-live="polite">
+<main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}'{% if broadcast_only %} data-broadcast-only{% endif %} aria-live="polite">
     <div class="broadcast-frame">
         <div class="arena-glow" aria-hidden="true"></div>
         <header class="broadcast-header">
@@ -29,7 +29,7 @@
         <section class="player-zone player-top" id="player-zone-0">
             <div class="player-panel">
                 <span class="avatar" id="avatar-0">A</span>
-                <div class="player-copy"><small>PLAYER A</small><strong id="player-name-0">Challenger</strong><span id="player-cards-0">— cards</span></div>
+                <div class="player-copy"><small id="player-label-0">PLAYER A</small><strong id="player-name-0">Challenger</strong><span id="player-cards-0">— cards</span></div>
                 <div class="score"><small>SCORE</small><strong id="player-score-0">0</strong></div>
             </div>
             <div class="hand hand-top" id="hand-0" aria-label="Player A hand"></div>
@@ -53,13 +53,14 @@
                 </div>
             </div>
             <div class="activity"><span class="activity-dot"></span><p id="activity-text">Preparing the arena…</p></div>
+            <p class="draw-feedback" id="draw-feedback" role="status" hidden></p>
         </section>
 
         <section class="player-zone player-bottom" id="player-zone-1">
             <div class="hand hand-bottom" id="hand-1" aria-label="Player B hand"></div>
             <div class="player-panel">
                 <span class="avatar" id="avatar-1">B</span>
-                <div class="player-copy"><small>PLAYER B</small><strong id="player-name-1">Challenger</strong><span id="player-cards-1">— cards</span></div>
+                <div class="player-copy"><small id="player-label-1">PLAYER B</small><strong id="player-name-1">Challenger</strong><span id="player-cards-1">— cards</span></div>
                 <div class="score"><small>SCORE</small><strong id="player-score-1">0</strong></div>
             </div>
         </section>
@@ -94,6 +95,12 @@
             </div>
             <progress id="upcoming-progress" aria-label="Tournament seats filled"></progress>
             <span id="upcoming-status"></span>
+        </section>
+        <section class="scene scene-assigned" id="scene-assigned" aria-labelledby="assigned-name">
+            <p>Your match is scheduled</p>
+            <h1 id="assigned-name"></h1>
+            <span id="assigned-opponent"></span>
+            <a id="assigned-bracket" class="assigned-bracket" href="/tournaments">Open bracket</a>
         </section>
         <section class="scene scene-intro" id="scene-intro">
             <p>MATCH UP</p><div class="versus"><strong id="intro-player-0">PLAYER A</strong><i>VS</i><strong id="intro-player-1">PLAYER B</strong></div><span id="intro-round">TOURNAMENT MATCH</span>

@@ -19,7 +19,7 @@ from services.spectator_service import (
     masked_player_state, public_action_result, player_action_result, action_result_data,
     public_played_cards, publish_spectator_update,
 )
-from services.live_broadcast_service import featured_player_seat, live_turn_token
+from services.live_broadcast_service import assigned_arena_player_seat, live_turn_token
 
 
 # In-memory room cache for fast access
@@ -604,8 +604,8 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         if 'live_turn_token' in data and (
                 room_code not in rooms()
                 or not authenticated_session_is_valid(db.session.get(User, user_id))
-                or featured_player_seat(room, user_id) is None):
-            return {'error': 'This match is no longer available for play in Live.'}
+                or assigned_arena_player_seat(room, user_id) is None):
+            return {'error': 'This match is no longer assigned to you in the arena.'}
         
         # Get game state to validate turn
         game_id = room.game_id
@@ -740,6 +740,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 socketio, room, state, action=action_type, actor_index=actor_index,
                 played_cards=public_played_cards(result, action_type),
                 before_state=public_before_state, trail_crashed=result_data.get('crashed'),
+                drew_card=bool(result_data.get('drawn')) if action_type == 'draw' else None,
             )
 
         # Check if game over
@@ -890,8 +891,8 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             live_arena = data.get('live_arena') is True
             if live_arena and (
                     not authenticated_session_is_valid(db.session.get(User, user_id))
-                    or featured_player_seat(room, user_id) is None):
-                return {'error': 'This match is no longer available for play in Live.'}
+                    or assigned_arena_player_seat(room, user_id) is None):
+                return {'error': 'This match is no longer assigned to you in the arena.'}
             
             # Update connection status
             if room.player1_id == user_id:

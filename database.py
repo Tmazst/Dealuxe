@@ -1881,16 +1881,15 @@ def log_transaction(player_id, transaction_type, amount, balance_type, balance_b
     return transaction
 
 
-def create_tournament_record(creator_id, tournament_type, tournament_name=None, entry_fee=10.0, max_players=None, is_auto_lock=False, locked_player_count=None):
+def create_tournament_record(creator_id, tournament_type, tournament_name=None, entry_fee=10.0, max_players=None, is_auto_lock=False, locked_player_count=None, *, tournament_code=None):
     """Create a basic tournament record and return it."""
     if max_players is None:
         max_players = {
             'standard': 4, 'premium': 8, 'deluxe': 16, 'cup': 64,
         }.get(tournament_type, 4)
 
-    # A UUID-backed code avoids collisions when two tournaments are created in
-    # the same second (common in tests, admin tools and future pilot traffic).
-    code = f"TMT-{uuid.uuid4().hex[:16].upper()}"
+    # API retries can supply a stable code. Other callers get a random code.
+    code = tournament_code or f"TMT-{uuid.uuid4().hex[:16].upper()}"
     tournament = Tournament(
         tournament_code=code,
         tournament_name=tournament_name or f"{tournament_type.title()} Tournament",

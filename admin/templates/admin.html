@@ -180,7 +180,7 @@
                 <div class="controls"><button type="button" id="saveLiveSettings">Save Live controls</button></div>
                 <p id="liveSettingsStatus" class="status" role="status" aria-live="polite">Loading Live controls…</p>
             </div>
-            <div><iframe class="live-preview" id="livePreview" title="uMshova Dealuxe Live preview" src="/live"></iframe></div>
+            <div><iframe class="live-preview" id="livePreview" title="uMshova Dealuxe Live preview" src="{{ url_for('spectator.live_broadcast', view='broadcast') }}"></iframe></div>
         </div>
     </div>
 
@@ -2152,7 +2152,7 @@
         document.getElementById('saveLiveSettings').addEventListener('click', () => saveLiveSettings().catch(error => {
             document.getElementById('liveSettingsStatus').textContent = 'Save failed: ' + error.message;
         }));
-        document.getElementById('openLiveWindow').addEventListener('click', () => window.open('/live', 'umshova-dealuxe-live', 'popup,width=1080,height=1920'));
+        document.getElementById('openLiveWindow').addEventListener('click', () => window.open({{ url_for('spectator.live_broadcast', view='broadcast')|tojson }}, 'umshova-dealuxe-live', 'popup,width=1080,height=1920'));
         document.getElementById('liveTournament').addEventListener('change', event => {
             if (!liveConsoleData) return;
             const tournamentId = event.target.value;

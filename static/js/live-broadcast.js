@@ -2,8 +2,9 @@
     'use strict';
     const root = document.getElementById('live-broadcast');
     const transports = JSON.parse(root.dataset.transports || '["polling","websocket"]');
+    const broadcastOnly = root.hasAttribute('data-broadcast-only');
     const state = {
-        payload: null, selections: [[], []], tableKey: null, sceneAfter: 0,
+        payload: null, playerSeat: null, selections: [[], []], tableKey: null, sceneAfter: 0,
     };
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const socket = window.io ? io({transports, reconnection:true, reconnectionAttempts:Infinity}) : null;
@@ -11,6 +12,9 @@
     const playerControls = window.createLiveArenaPlayer?.({root, socket, refresh, applySelections});
     const text = (id, value) => { const el=$(id); if(el) el.textContent=value == null ? '' : value; };
     const initials = name => String(name || 'P').split(/\s+/).slice(0,2).map(p=>p[0]).join('').toUpperCase();
+    // Keep game and transport seats intact. Only the screen positions change.
+    const displaySlot = seat => state.playerSeat === 0 ? 1 - seat : seat;
+    const handForSeat = seat => $('hand-' + displaySlot(seat));
     function cardElement(card) {
         const el = document.createElement('div');
         el.className = 'broadcast-card';
@@ -54,7 +58,7 @@
     }
 
     function renderHand(seat, player, payload) {
-        const hand = $('hand-' + seat);
+        const hand = handForSeat(seat);
         const view = playerControls?.view;
         const mine = view?.seat === seat;
         const broadcastVisible = !view && payload.hands_visible && Array.isArray(payload.hands?.[seat]);
@@ -80,7 +84,7 @@
         const mine = playerControls?.view?.seat === seat;
         const positions = mine ? playerControls.selection : state.selections[seat];
         const focusedCard = mine ? playerControls.focusedCard : null;
-        Array.from($('hand-' + seat).children).forEach((card, position) => {
+        Array.from(handForSeat(seat).children).forEach((card, position) => {
             card.classList.toggle('selected', positions.includes(position));
             card.classList.toggle('live-cursor', position === focusedCard);
         });
@@ -158,7 +162,10 @@
             ['triangle', 540, 420, 0, 0.15, 0.06],
             ['triangle', 810, 710, 0.095, 0.18, 0.05],
         ],
-        draw: [['triangle', 360, 720, 0, 0.18, 0.065]],
+        draw: [
+            ['triangle', 420, 640, 0, 0.13, 0.10],
+            ['sine', 690, 980, 0.065, 0.24, 0.14],
+        ],
         start: [
             ['sine', 620, 620, 0, 0.25, 0.09],
             ['triangle', 930, 930, 0.105, 0.36, 0.07],
@@ -171,27 +178,40 @@
     };
     const audioButton = $('live-audio-unlock');
     const Audio = window.AudioContext || window.webkitAudioContext;
-    let audioContext;
+    const audioPreference = broadcastOnly ? 'umshova:broadcast-muted' : 'umshova:arena-muted';
+    const soundAvailable = () => !broadcastOnly || state.payload?.settings.sound_enabled;
+    let audioContext, audioOutput;
+    let muted = false;
+    try { muted = localStorage.getItem(audioPreference) === '1'; }
+    catch (_) { /* Keep the toggle usable without storage. */ }
 
     function syncAudioButton() {
-        audioButton.hidden = !state.payload?.settings.sound_enabled
-            || !audioContext || audioContext.state === 'running';
+        const available = Boolean(Audio && soundAvailable());
+        audioButton.hidden = !available;
+        if (audioOutput) audioOutput.gain.value = available && !muted ? 2.5 : 0;
+        const label = muted ? 'Unmute sound' : audioContext?.state === 'running' ? 'Mute sound' : 'Enable audio';
+        if (audioButton.textContent !== label) audioButton.textContent = label;
     }
 
-    function prepareAudio() {
-        if (!audioContext && Audio && state.payload?.settings.sound_enabled) {
-            try {
+    async function resumeAudio() {
+        if (!Audio || !soundAvailable() || muted || audioContext?.state === 'running') return;
+        try {
+            if (!audioContext) {
                 audioContext = new Audio();
+                audioOutput = audioContext.createGain();
+                audioOutput.connect(audioContext.destination);
                 audioContext.addEventListener('statechange', syncAudioButton);
-            } catch (_) {
-                // The visual broadcast can continue if audio is unavailable.
             }
+            syncAudioButton();
+            await audioContext.resume();
+        } catch (_) {
+            // The visual arena can continue if audio is unavailable.
         }
         syncAudioButton();
     }
 
     function playSound(cue) {
-        if (!state.payload?.settings.sound_enabled || audioContext?.state !== 'running') return;
+        if (muted || !soundAvailable() || audioContext?.state !== 'running') return;
         const now = audioContext.currentTime;
         for (const [waveform, from, to, offset, duration, volume] of audioCues[cue]) {
             const start = now + offset;
@@ -205,7 +225,7 @@
             envelope.gain.exponentialRampToValueAtTime(volume, start + 0.008);
             envelope.gain.exponentialRampToValueAtTime(0.001, stop);
             oscillator.connect(envelope);
-            envelope.connect(audioContext.destination);
+            envelope.connect(audioOutput);
             oscillator.addEventListener('ended', () => {
                 oscillator.disconnect();
                 envelope.disconnect();
@@ -215,17 +235,27 @@
         }
     }
 
-    audioButton.addEventListener('click', async () => {
-        try {
-            await audioContext?.resume();
-            syncAudioButton();
+    function unlockOnInteraction(event) {
+        if (event.target !== audioButton) resumeAudio();
+    }
+
+    document.addEventListener('keydown', unlockOnInteraction, true);
+    document.addEventListener('click', unlockOnInteraction, true);
+    audioButton.addEventListener('click', async (event) => {
+        muted = !muted && audioContext?.state === 'running';
+        try { localStorage.setItem(audioPreference, muted ? '1' : '0'); }
+        catch (_) { /* The preference still applies for this page. */ }
+        syncAudioButton();
+        if (event.detail > 0 && playerControls?.view) audioButton.blur();
+        if (!muted) {
+            await resumeAudio();
             playSound('pick');
-        } catch (_) {
-            syncAudioButton();
         }
     });
 
     function drewCard(move, previous, payload) {
+        if (typeof move.drew_card === 'boolean') return move.drew_card;
+        // Compatibility with a draw already recorded before this update.
         const before = previous.players[move.seat].hand_count;
         const after = payload.players[move.seat].hand_count;
         return before != null && after > before;
@@ -249,20 +279,13 @@
     }
 
     function moveSources(move) {
-        const hand = $('hand-' + move.seat);
+        const hand = handForSeat(move.seat);
         const selected = Array.from(hand.querySelectorAll('.selected'));
         const cards = selected.length ? selected : Array.from(hand.children).slice(-3);
         return cards.map(card => card.getBoundingClientRect());
     }
 
-    function animateMove(move, sources, area, previous, payload) {
-        if (move.action === 'draw') {
-            if (drewCard(move, previous, payload)) {
-                const pile = $('draw-stack').querySelector('.card-back');
-                flyCard(pile.getBoundingClientRect(), $('hand-' + move.seat).lastElementChild, false);
-            }
-            return;
-        }
+    function animateMove(move, sources, area) {
         let targets = [];
         if (move.action === 'attack') targets = area.querySelectorAll('.played-attack');
         if (move.action === 'defend') targets = area.querySelectorAll('.played-stack .broadcast-card');
@@ -281,6 +304,31 @@
             void effect.offsetWidth;
             effect.classList.add('active');
         }, targets.length ? 500 : 0);
+    }
+
+    let drawFeedbackTimer = null;
+    let drawnCard = null;
+    function clearDrawFeedback() {
+        clearTimeout(drawFeedbackTimer);
+        $('draw-stack').classList.remove('draw-feedback-active');
+        $('draw-feedback').hidden = true;
+        drawnCard?.classList.remove('just-drawn');
+        drawnCard = null;
+    }
+
+    function showDrawFeedback(move, payload, animate) {
+        clearDrawFeedback();
+        const pile = $('draw-stack');
+        const notice = $('draw-feedback');
+        const name = payload.players[move.seat].name;
+        notice.hidden = false;
+        notice.textContent = state.playerSeat === move.seat ? 'You drew a card' : name + ' drew a card';
+        void pile.offsetWidth;
+        pile.classList.add('draw-feedback-active');
+        drawnCard = handForSeat(move.seat).lastElementChild;
+        drawnCard?.classList.add('just-drawn');
+        if (animate) flyCard(pile.querySelector('.card-back').getBoundingClientRect(), drawnCard, false);
+        drawFeedbackTimer = setTimeout(clearDrawFeedback, 1450);
     }
 
     function renderUpcoming(tournament) {
@@ -307,50 +355,67 @@
         clock.textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`; clock.classList.toggle('danger',left<=15);
     }
 
-    function render({player, ...payload}) {
+    function render({player, player_seat: playerSeat = player?.seat ?? null, ...payload}) {
         const previous = state.payload;
         const sameMatch = !!payload.match_id && previous?.match_id === payload.match_id;
         if (!sameMatch) {
             state.selections = [[], []];
             state.sceneAfter = 0;
+            clearDrawFeedback();
         }
         const move = payload.table_move;
         const newMove = sameMatch && move && previous.table_move?.id !== move.id;
-        const animate = newMove && visibleScene === 'gameplay'
+        const animate = newMove && visibleScene === 'gameplay' && state.playerSeat === playerSeat
             && payload.settings.animations_enabled && !reducedMotion.matches;
-        const sources = animate ? moveSources(move) : [];
+        const sources = animate && move.action !== 'draw' ? moveSources(move) : [];
         if (newMove) state.selections = [[], []];
         if (animate) state.sceneAfter = Date.now() + 750;
+        state.playerSeat = playerSeat;
         state.payload = payload;
         playerControls?.sync(player ? {player, room_code:payload.room_code, phase:payload.phase,
             trail_value:payload.trail_value, status:payload.status} : null);
-        prepareAudio();
+        document.body.classList.toggle('animations-off', payload.settings.animations_enabled === false);
+        syncAudioButton();
         if ((!sameMatch && payload.scene === 'intro')
                 || (previous && !sameMatch && payload.scene === 'gameplay')) playSound('start');
         if (payload.upcoming_tournament) renderUpcoming(payload.upcoming_tournament);
+        if (payload.assignment) {
+            text('assigned-name', payload.assignment.name);
+            text('assigned-opponent', 'Opponent: ' + payload.assignment.opponent);
+            $('assigned-bracket').href = payload.assignment.bracket_url;
+        }
         const players=payload.players || [{name:'Challenger'},{name:'Challenger'}];
         text('live-tournament',payload.tournament_name || 'uMshova Dealuxe Live');
         text('live-round',payload.round_name ? `${payload.round_name} · MATCH ${payload.match_number}` : 'STANDBY');
-        players.forEach((player, seat) => {
-            text('player-name-' + seat, player.name);
-            text('player-cards-' + seat, player.hand_count == null ? 'HAND HIDDEN' : player.hand_count + ' CARDS REMAINING');
-            text('player-score-' + seat, player.score ?? '—');
-            text('avatar-' + seat, initials(player.name));
-            renderHand(seat, player, payload);
+        players.forEach((entrant, seat) => {
+            const slot = displaySlot(seat);
+            text('player-label-' + slot, playerSeat === null ? (seat === 0 ? 'PLAYER A' : 'PLAYER B')
+                : seat === playerSeat ? 'YOU' : 'OPPONENT');
+            text('player-name-' + slot, entrant.name);
+            text('player-cards-' + slot, entrant.hand_count == null ? 'HAND HIDDEN' : entrant.hand_count + ' CARDS REMAINING');
+            text('player-score-' + slot, entrant.score ?? '—');
+            text('avatar-' + slot, initials(entrant.name));
+            const zone = $('player-zone-' + slot);
+            zone.classList.toggle('active', payload.turn_actor === seat);
+            zone.classList.toggle('local-seat', playerSeat === seat);
+            renderHand(seat, entrant, payload);
         });
-        document.querySelectorAll('.player-zone').forEach((el,seat)=>el.classList.toggle('active',payload.turn_actor===seat));
         const yourTurn = player && payload.turn_actor === player.seat && payload.status === 'in_progress';
         text('turn-banner', yourTurn ? 'YOUR TURN' : payload.turn_actor === 0 ? `${players[0].name} TO PLAY`
             : payload.turn_actor === 1 ? `${players[1].name} TO PLAY` : 'MATCH CONTROL');
         text('phase-label',String(payload.phase||payload.status||'standby').replaceAll('_',' ').toUpperCase());
         const event=(payload.events||[]).at(-1); text('activity-text',event?event.text:'The live table is ready.');
         const area = renderPlayed(payload);
-        if (animate) animateMove(move, sources, area, previous, payload);
+        if (newMove && move.action === 'draw' && drewCard(move, previous, payload)) {
+            showDrawFeedback(move, payload, animate);
+            state.sceneAfter = Date.now() + 1000;
+        } else if (animate && move.action !== 'draw') {
+            animateMove(move, sources, area);
+        }
         if (newMove) playMoveSound(move, previous, payload);
         updateClock();
         const sponsor=payload.settings||{}; text('sponsor-name',sponsor.sponsor_name||'uMshova Dealuxe');
         const logo=$('sponsor-logo'); if(sponsor.sponsor_logo_url){logo.src=sponsor.sponsor_logo_url;logo.hidden=false}else{logo.hidden=true;logo.removeAttribute('src')}
-        document.body.classList.toggle('animations-off',sponsor.animations_enabled===false);
         text('intro-player-0',players[0].name); text('intro-player-1',players[1].name); text('intro-round',payload.round_name||'TOURNAMENT MATCH');
         const winner=payload.winner_index==null?null:players[payload.winner_index]; text('winner-name',winner&&winner.name); text('champion-name',winner&&winner.name); text('championship-name',payload.tournament_name);
         renderResultHand($('winner-hand'), payload.scene === 'winner' ? payload.winner_hand : null);
@@ -375,18 +440,22 @@
         const privateRequest = playerEndpoint;
         try {
             const options = {cache:'no-store', credentials:'same-origin'};
-            let response = await fetch(privateRequest ? '/api/live/player' : '/api/live', options);
+            let response = await fetch(privateRequest ? '/api/arena/player' : '/api/arena', options);
             if (privateRequest && response.status === 401) {
                 if (!active || request < latestRendered) return;
                 latestRendered = request;
                 playerEndpoint = false;
                 hidePrivateHand();
-                response = await fetch('/api/live', options);
+                response = await fetch('/api/arena', options);
             }
             if (!response.ok) throw new Error('Live table unavailable');
             const payload = await response.json();
             if (!active || request < latestRendered) return;
-            if (!playerEndpoint) delete payload.player;
+            if (!playerEndpoint) {
+                delete payload.player;
+                delete payload.player_seat;
+                delete payload.assignment;
+            }
             latestRendered = request;
             render(payload);
         } catch (_) {

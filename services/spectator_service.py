@@ -297,7 +297,7 @@ def get_public_snapshot(room, manager, state=None):
 
 
 def publish_spectator_update(socketio, room, state=None, action=None, actor_index=None, played_cards=None,
-                             before_state=None, trail_crashed=None):
+                             before_state=None, trail_crashed=None, drew_card=None):
     """Best effort: spectators must never interrupt a committed player move."""
     try:
         if public_match(room) is None:
@@ -315,6 +315,8 @@ def publish_spectator_update(socketio, room, state=None, action=None, actor_inde
                 payload['table_move'] = {
                     'id': payload['version'], 'action': action, 'seat': actor_index,
                 }
+                if action == 'draw' and drew_card is not None:
+                    payload['table_move']['drew_card'] = drew_card
             labels = {
                 'attack': 'played a card', 'defend': 'defended', 'draw': 'drew a card',
                 'rule8_drop': 'played a trail card', 'rule8_crash': 'made a trail decision',

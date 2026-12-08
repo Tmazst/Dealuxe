@@ -134,7 +134,7 @@ def queue_tournament_started(tournament):
     if tournament.tournament_type in ORDINARY_TYPES:
         credit_entry = tournament_entry_balance_type(tournament) == 'promotional'
         lines.append(f'Entry was {_amount(tournament.entry_fee, credit_entry)} per player.')
-    lines.extend(['', f'Watch on uMshova Dealuxe Live (no login required): {public_url}/live'])
+    lines.extend(['', f'Watch on uMshova Dealuxe Live (no login required): {public_url}/arena'])
     tiktok_url = _tiktok_live_url()
     if tiktok_url:
         lines.append(f'Watch on TikTok (when we are on air): {tiktok_url}')

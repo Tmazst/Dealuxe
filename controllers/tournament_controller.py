@@ -1,10 +1,13 @@
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 import random
+import re
 
 from flask import Blueprint, abort, request, jsonify, session, current_app, send_from_directory
 from flask_socketio import emit, join_room, leave_room
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 
 from database import (
     db,
@@ -1641,6 +1644,19 @@ def create_tournament():
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
 
+    # The unique tournament code lets a retry find the original creation
+    # even if the request reached another worker or its response was lost.
+    tournament_code = None
+    attempt_key = request.headers.get('Idempotency-Key')
+    if attempt_key is not None:
+        if not re.fullmatch(r'[0-9a-f]{32}', attempt_key):
+            return jsonify({'error': 'Invalid tournament creation key'}), 400
+        digest = sha256(f'tournament-create:{user_id}:{attempt_key}'.encode()).hexdigest()
+        tournament_code = f'TMT-{digest[:28].upper()}'
+        existing = Tournament.query.filter_by(creator_id=user_id, tournament_code=tournament_code).first()
+        if existing:
+            return jsonify({'tournament': _serialize_tournament(existing), 'message': 'Tournament already created'})
+
     data = request.get_json(silent=True) or {}
     card_count = data.get('card_count', 6)
     turn_duration_seconds = data.get('turn_duration_seconds', 300)
@@ -1712,15 +1728,26 @@ def create_tournament():
             scheduled_start_at = datetime.utcnow() + timedelta(hours=current_app.config['TOURNAMENT_FILL_HOURS'])
     max_players = MAX_PLAYERS_BY_TYPE.get(tournament_type, 4)
 
-    tournament = create_tournament_record(
-        creator_id=user_id,
-        tournament_type=tournament_type,
-        tournament_name=tournament_name,
-        entry_fee=entry_fee,
-        max_players=max_players,
-        is_auto_lock=data.get('is_auto_lock', False),
-        locked_player_count=data.get('locked_player_count'),
-    )
+    try:
+        tournament = create_tournament_record(
+            creator_id=user_id,
+            tournament_type=tournament_type,
+            tournament_name=tournament_name,
+            entry_fee=entry_fee,
+            max_players=max_players,
+            is_auto_lock=data.get('is_auto_lock', False),
+            locked_player_count=data.get('locked_player_count'),
+            tournament_code=tournament_code,
+        )
+    except IntegrityError:
+        # A concurrent request can win the insert after our initial lookup.
+        # The unique constraint is checked before any wallet debit.
+        db.session.rollback()
+        if tournament_code:
+            existing = Tournament.query.filter_by(creator_id=user_id, tournament_code=tournament_code).first()
+            if existing:
+                return jsonify({'tournament': _serialize_tournament(existing), 'message': 'Tournament already created'})
+        raise
     tournament.card_count = card_count
     tournament.entry_balance_type = entry_balance_type
     tournament.prize_schedule = prize_schedule
