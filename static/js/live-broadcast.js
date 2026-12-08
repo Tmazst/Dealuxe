@@ -8,6 +8,7 @@
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const socket = window.io ? io({transports, reconnection:true, reconnectionAttempts:Infinity}) : null;
     const $ = id => document.getElementById(id);
+    const playerControls = window.createLiveArenaPlayer?.({root, socket, refresh, applySelections});
     const text = (id, value) => { const el=$(id); if(el) el.textContent=value == null ? '' : value; };
     const initials = name => String(name || 'P').split(/\s+/).slice(0,2).map(p=>p[0]).join('').toUpperCase();
     function cardElement(card) {
@@ -54,8 +55,13 @@
 
     function renderHand(seat, player, payload) {
         const hand = $('hand-' + seat);
-        const visible = payload.hands_visible && Array.isArray(payload.hands?.[seat]);
-        const cards = visible ? payload.hands[seat] : Array(Math.min(player.hand_count || 0, 52)).fill(null);
+        const view = playerControls?.view;
+        const mine = view?.seat === seat;
+        const broadcastVisible = !view && payload.hands_visible && Array.isArray(payload.hands?.[seat]);
+        const cards = mine ? view.hand
+            : broadcastVisible ? payload.hands[seat]
+            : Array(Math.min(player.hand_count || 0, 52)).fill(null);
+        hand.setAttribute('aria-label', mine ? 'Your hand' : seat === 0 ? 'Player A hand' : 'Player B hand');
         const key = JSON.stringify(cards);
         if (hand.dataset.cards !== key) {
             hand.dataset.cards = key;
@@ -71,8 +77,12 @@
     }
 
     function applySelections(seat) {
+        const mine = playerControls?.view?.seat === seat;
+        const positions = mine ? playerControls.selection : state.selections[seat];
+        const focusedCard = mine ? playerControls.focusedCard : null;
         Array.from($('hand-' + seat).children).forEach((card, position) => {
-            card.classList.toggle('selected', state.selections[seat].includes(position));
+            card.classList.toggle('selected', positions.includes(position));
+            card.classList.toggle('live-cursor', position === focusedCard);
         });
     }
 
@@ -297,7 +307,7 @@
         clock.textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`; clock.classList.toggle('danger',left<=15);
     }
 
-    function render(payload) {
+    function render({player, ...payload}) {
         const previous = state.payload;
         const sameMatch = !!payload.match_id && previous?.match_id === payload.match_id;
         if (!sameMatch) {
@@ -306,12 +316,14 @@
         }
         const move = payload.table_move;
         const newMove = sameMatch && move && previous.table_move?.id !== move.id;
-        const animate = newMove && previous.scene === 'gameplay'
+        const animate = newMove && visibleScene === 'gameplay'
             && payload.settings.animations_enabled && !reducedMotion.matches;
         const sources = animate ? moveSources(move) : [];
         if (newMove) state.selections = [[], []];
         if (animate) state.sceneAfter = Date.now() + 750;
         state.payload = payload;
+        playerControls?.sync(player ? {player, room_code:payload.room_code, phase:payload.phase,
+            trail_value:payload.trail_value, status:payload.status} : null);
         prepareAudio();
         if ((!sameMatch && payload.scene === 'intro')
                 || (previous && !sameMatch && payload.scene === 'gameplay')) playSound('start');
@@ -327,7 +339,9 @@
             renderHand(seat, player, payload);
         });
         document.querySelectorAll('.player-zone').forEach((el,seat)=>el.classList.toggle('active',payload.turn_actor===seat));
-        text('turn-banner',payload.turn_actor===0?`${players[0].name} TO PLAY`:payload.turn_actor===1?`${players[1].name} TO PLAY`:'MATCH CONTROL');
+        const yourTurn = player && payload.turn_actor === player.seat && payload.status === 'in_progress';
+        text('turn-banner', yourTurn ? 'YOUR TURN' : payload.turn_actor === 0 ? `${players[0].name} TO PLAY`
+            : payload.turn_actor === 1 ? `${players[1].name} TO PLAY` : 'MATCH CONTROL');
         text('phase-label',String(payload.phase||payload.status||'standby').replaceAll('_',' ').toUpperCase());
         const event=(payload.events||[]).at(-1); text('activity-text',event?event.text:'The live table is ready.');
         const area = renderPlayed(payload);
@@ -348,24 +362,44 @@
                 if (state.payload === payload) showScene(payload.scene, sameMatch);
             }, remaining);
         } else {
-            showScene(payload.scene || 'standby', sameMatch);
+            showScene(player && payload.scene === 'intro' ? 'gameplay' : (payload.scene || 'standby'), sameMatch);
         }
     }
 
     let requestNumber = 0;
     let latestRendered = 0;
+    let active = true;
+    let playerEndpoint = !!playerControls;
     async function refresh() {
         const request = ++requestNumber;
+        const privateRequest = playerEndpoint;
         try {
-            const response = await fetch('/api/live', {cache:'no-store', credentials:'same-origin'});
+            const options = {cache:'no-store', credentials:'same-origin'};
+            let response = await fetch(privateRequest ? '/api/live/player' : '/api/live', options);
+            if (privateRequest && response.status === 401) {
+                if (!active || request < latestRendered) return;
+                latestRendered = request;
+                playerEndpoint = false;
+                hidePrivateHand();
+                response = await fetch('/api/live', options);
+            }
             if (!response.ok) throw new Error('Live table unavailable');
             const payload = await response.json();
-            if (request < latestRendered) return;
+            if (!active || request < latestRendered) return;
+            if (!playerEndpoint) delete payload.player;
             latestRendered = request;
             render(payload);
         } catch (_) {
-            if (request >= latestRendered) text('activity-text', 'Reconnecting to the live table…');
+            if (!active || request < latestRendered) return;
+            latestRendered = request;
+            hidePrivateHand();
+            text('activity-text', 'Reconnecting to the live table…');
         }
+    }
+    function hidePrivateHand() {
+        if (!playerControls?.view) return;
+        playerControls.sync(null);
+        state.payload.players.forEach((player, seat) => renderHand(seat, player, state.payload));
     }
     if(socket){ socket.on('connect',()=>{ $('connection-state').textContent='LIVE LINK'; $('connection-state').classList.add('online'); socket.emit('watch_live'); refresh(); }); socket.on('disconnect',()=>{$('connection-state').textContent='RECONNECTING';$('connection-state').classList.remove('online')}); socket.on('live_refresh',()=>setTimeout(refresh,100)); socket.on('live_selection',data=>{
         if (data.room_code !== state.payload?.room_code || ![0, 1].includes(data.seat)) return;
@@ -380,8 +414,11 @@
     const polling = setInterval(refresh, 5000);
     const clock = setInterval(updateClock, 250);
     window.addEventListener('pagehide', () => {
+        active = false;
+        hidePrivateHand();
         if (socket) { socket.emit('leave_live'); socket.disconnect(); }
         clearInterval(polling);
         clearInterval(clock);
     });
+    window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 }());

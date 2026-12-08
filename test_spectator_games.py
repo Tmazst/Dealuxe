@@ -423,6 +423,93 @@ class SpectatorGamesTest(unittest.TestCase):
         for card in ('Kâ™¥', 'Qâ™¥', '2â™£', '3â™£', 'Jâ™ '):
             self.assertNotIn(card, json.dumps(payload, ensure_ascii=False))
 
+    def test_featured_player_view_is_private_and_bound_to_the_assigned_seat(self):
+        private_url = '/api/live/player'
+        self.assertEqual(self.guest.get(private_url).status_code, 401)
+        self.assertNotIn('player', self.client(self.users[2]).get(private_url).get_json())
+        guest_page = self.guest.get('/live').data
+        self.assertNotIn(b'id="live-player-controls"', guest_page)
+        self.assertNotIn(b'id="live-draw-tap"', guest_page)
+        hands = self.engine.get_state()['hands']
+        for seat, user in enumerate(self.users[:2]):
+            client = self.client(user)
+            page = client.get('/live').data
+            self.assertIn(b'id="live-player-controls"', page)
+            self.assertIn(b'id="live-draw-tap" aria-label="Draw a card" hidden disabled', page)
+            self.assertNotIn('player', client.get('/api/live').get_json())
+            response = client.get(private_url)
+            self.assertEqual(response.headers['Cache-Control'], 'private, no-store')
+            self.assertIn('Cookie', response.vary)
+            payload = response.get_json()
+            self.assertEqual(payload['player']['seat'], seat)
+            self.assertEqual(payload['player']['hand'], hands[seat])
+            self.assertEqual(bool(payload['player']['turn_token']), seat == 0)
+            self.assertEqual(payload['hands'], [[], []])
+            for card in hands[1 - seat]:
+                self.assertNotIn(card, json.dumps(payload, ensure_ascii=False))
+
+        self.room.status = self.match.status = 'paused'
+        db.session.commit()
+        paused = self.client(self.users[0]).get(private_url).get_json()
+        self.assertIsNone(paused['player']['turn_token'])
+        self.assertEqual(paused['player']['hand'], hands[0])
+
+        self.match.status = 'scheduled'
+        db.session.commit()
+        self.assertNotIn('player', self.client(self.users[0]).get(private_url).get_json())
+
+    def test_live_controls_play_through_the_existing_socket_and_reject_stale_moves(self):
+        self.engine.players[1].hand = [Card('2', '♣', 2), Card('5', '♣', 5), Card('J', '♠', 11)]
+        manager.update_game(self.game_id, self.engine)
+        clients = [self.client(user) for user in self.users[:2]]
+        actor, defender = [self.socket(user) for user in self.users[:2]]
+        viewer = self.socket()
+        viewer.emit('watch_live')
+        viewer.get_received()
+
+        def move(client, token, action, data):
+            return client.emit('game_action', {
+                'room_code': self.room.room_code, 'live_turn_token': token,
+                'action': action, 'data': data,
+            }, callback=True)
+
+        def replay_state(seat):
+            return clients[seat].get('/api/live/player').get_json()['player']
+
+        token = replay_state(0)['turn_token']
+        join = {'room_code': self.room.room_code, 'live_arena': True}
+        self.assertIn('error', move(actor, token, 'attack', {'index': 0}))
+        self.assertFalse(viewer.emit('reconnect_to_room', join, callback=True))
+        for socket in (actor, defender):
+            self.assertTrue(socket.emit('reconnect_to_room', join, callback=True)['ok'])
+
+        self.assertIn('error', move(viewer, token, 'attack', {'index': 0}))
+        self.assertIn('error', move(defender, token, 'attack', {'index': 0}))
+        self.assertEqual(move(actor, token, 'attack', {'index': 0}), {'ok': True})
+        self.assertIn('error', move(actor, token, 'attack', {'index': 0}))
+        after_attack = replay_state(1)
+        self.assertTrue(after_attack['can_draw'])
+        self.assertEqual(move(defender, after_attack['turn_token'], 'defend', {'card_indices': [0, 1]}), {'ok': True})
+        public = self.guest.get('/api/live').get_json()
+        self.assertEqual(public['exchange']['defense_cards'], ['2♣', '5♣'])
+        self.assertNotIn('player', public)
+        packets = viewer.get_received()
+        self.assertTrue(any(packet['name'] == 'live_refresh' for packet in packets))
+        self.assertTrue(all(packet['name'] in {'live_refresh', 'error'} for packet in packets))
+
+    def test_live_presence_is_kept_when_another_tab_is_still_in_the_match(self):
+        self.client(self.users[0]).get('/api/live/player')
+        tabs = [self.socket(self.users[0]) for _ in range(2)]
+        join = {'room_code': self.room.room_code, 'live_arena': True}
+        for tab in tabs:
+            self.assertTrue(tab.emit('reconnect_to_room', join, callback=True)['ok'])
+        tabs[0].emit('leave_live_player', {'room_code': self.room.room_code})
+        db.session.refresh(self.room)
+        self.assertTrue(self.room.player1_connected)
+        tabs[1].disconnect()
+        db.session.refresh(self.room)
+        self.assertFalse(self.room.player1_connected)
+
     def test_live_result_shows_winner_hand_without_revealing_loser_hand(self):
         self.guest.get('/api/live')  # Select this match while it is active.
         engine = manager.get_game(self.game_id)

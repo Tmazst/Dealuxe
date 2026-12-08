@@ -3,6 +3,7 @@ import json
 import time
 from collections import defaultdict, deque
 from datetime import datetime
+from hashlib import sha256
 from threading import Lock
 
 from flask import current_app
@@ -253,7 +254,47 @@ def _scene(match, room, tournament):
     return 'gameplay'
 
 
-def get_live_payload(manager):
+def _arena_player_seat(match, room, user_id):
+    if (user_id is None or not match or match.game_room_id != room.id
+            or not room.is_tournament_game or match.tournament_id != room.tournament_id
+            or match.status not in {'in_progress', 'paused'}
+            or room.status not in {'in_progress', 'paused'}
+            or (match.player1_id, match.player2_id) != (room.player1_id, room.player2_id)):
+        return None
+    if user_id == room.player1_id:
+        return 0
+    if user_id == room.player2_id:
+        return 1
+    return None
+
+
+def featured_player_seat(room, user_id):
+    """Recheck the broadcast assignment without changing its selection."""
+    settings = get_live_settings(create=False)
+    if (not settings or not settings.match_id
+            or (settings.tournament_id and settings.tournament_id != room.tournament_id)):
+        return None
+    match = db.session.get(TournamentMatch, settings.match_id)
+    seat = _arena_player_seat(match, room, user_id)
+    if seat is None or not _eligible(match):
+        return None
+    return seat
+
+
+def arena_hand(state, seat):
+    hands = state['hands']
+    return hands.get(seat, hands.get(str(seat), []))
+
+
+def live_turn_token(room, state, seat):
+    """Reject card positions selected against a previous turn or hand."""
+    revision = [room.game_id, str(room.turn_deadline), seat, state['phase'],
+                state['turn_actor'], state['trail_value'], state['attack_card'],
+                arena_hand(state, seat)]
+    return sha256(json.dumps(revision).encode()).hexdigest()
+
+
+def get_live_payload(manager, *, player_id=None):
     settings = get_live_settings()
     match = select_live_match(settings)
     base = {
@@ -271,7 +312,14 @@ def get_live_payload(manager):
     tournament = db.session.get(Tournament, match.tournament_id)
     if room is None or tournament is None:
         return base
-    payload = get_public_snapshot(room, manager)
+    viewer_seat = _arena_player_seat(match, room, player_id)
+    player_state = None
+    if viewer_seat is not None:
+        try:
+            player_state = manager.get_game(room.game_id).get_state()
+        except KeyError:
+            pass
+    payload = get_public_snapshot(room, manager, player_state)
     payload.update(base)
     payload['scene'] = _scene(match, room, tournament)
     payload['match_id'] = match.id
@@ -285,7 +333,19 @@ def get_live_payload(manager):
 
     payload['hands_visible'] = False
     payload['hands'] = [[], []]
-    if room.status == 'completed':
+    if viewer_seat is not None:
+        if player_state and not player_state['game_over']:
+            can_play = (room.status == match.status == 'in_progress'
+                        and player_state['turn_actor'] == viewer_seat)
+            payload['player'] = {
+                'seat': viewer_seat,
+                'hand': arena_hand(player_state, viewer_seat),
+                'turn_token': live_turn_token(room, player_state, viewer_seat) if can_play else None,
+                'can_draw': can_play and (
+                    player_state['phase'] == 'DEFENSE' or player_state['can_draw_to_attack']
+                ),
+            }
+    elif room.status == 'completed':
         winner = payload['winner_index']
         if winner in (0, 1):
             try:

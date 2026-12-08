@@ -19,6 +19,7 @@ from services.spectator_service import (
     masked_player_state, public_action_result, player_action_result, action_result_data,
     public_played_cards, publish_spectator_update,
 )
+from services.live_broadcast_service import featured_player_seat, live_turn_token
 
 
 # In-memory room cache for fast access
@@ -183,6 +184,26 @@ def handle_game_over(room, state, socketio):
 def init_multiplayer_events(socketio, game_manager, app=None):
     """Initialize all SocketIO event handlers"""
 
+    def mark_player_disconnected(room, user_id):
+        manager = socketio.server.manager
+        user_sockets = {sid for sid, _ in manager.get_participants('/', f'user_{user_id}')}
+        if any(sid != request.sid and sid in user_sockets
+               for sid, _ in manager.get_participants('/', room.room_code)):
+            return
+        if room.player1_id == user_id:
+            room.player1_connected = False
+            room.player1_last_seen = datetime.utcnow()
+        else:
+            room.player2_connected = False
+            room.player2_last_seen = datetime.utcnow()
+        db.session.commit()
+        opponent_id = room.get_opponent_id(user_id)
+        if opponent_id:
+            socketio.emit('opponent_disconnected', {
+                'room_code': room.room_code,
+                'reconnection_window': 120,
+            }, room=f'user_{opponent_id}')
+
     def run_tournament_test_bot_if_needed(room, engine):
         """Let reserved local-test bot accounts take their turn.
 
@@ -249,22 +270,20 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         for room in rooms_to_check:
             if room.room_code not in joined_rooms:
                 continue  # A spectator tab must not change a player's presence.
-            if room.player1_id == user_id:
-                room.player1_connected = False
-                room.player1_last_seen = datetime.utcnow()
-            elif room.player2_id == user_id:
-                room.player2_connected = False
-                room.player2_last_seen = datetime.utcnow()
-            
-            db.session.commit()
-            
-            # Notify opponent
-            opponent_id = room.get_opponent_id(user_id)
-            if opponent_id:
-                socketio.emit('opponent_disconnected', {
-                    'room_code': room.room_code,
-                    'reconnection_window': 120  # 2 minutes
-                }, room=f"user_{opponent_id}")
+            mark_player_disconnected(room, user_id)
+
+    @socketio.on('leave_live_player')
+    def leave_live_player(data=None):
+        user_id = session.get('user_id')
+        code = data.get('room_code') if isinstance(data, dict) else None
+        if not user_id or not isinstance(code, str) or code not in rooms():
+            return
+        room = GameRoom.query.filter_by(room_code=code).first()
+        if not room or not room.is_player_in_room(user_id):
+            return
+        leave_room(code)
+        if room.status in {'in_progress', 'paused'}:
+            mark_player_disconnected(room, user_id)
     
     
     @socketio.on('get_lobby')
@@ -554,7 +573,9 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         user_id = session.get('user_id')
         if not user_id:
             emit('error', {'message': 'Not authenticated'})
-            return
+            return {'error': 'Not authenticated'}
+        if not isinstance(data, dict) or not isinstance(data.get('data', {}), dict):
+            return {'error': 'Invalid game action'}
         
         room_code = data.get('room_code')
         action_type = data.get('action')
@@ -563,29 +584,40 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         room = GameRoom.query.filter_by(room_code=room_code).populate_existing().with_for_update().first()
         if not room:
             emit('error', {'message': 'Room not found'})
-            return
+            return {'error': 'Room not found'}
         
         if room.bet_type == 'real':
             emit('error', {'message': 'Real-stake multiplayer is paused'})
-            return
+            return {'error': 'Real-stake multiplayer is paused'}
         if room.status == 'paused':
             emit('error', {'message': 'Game is paused'})
-            return
+            return {'error': 'Game is paused'}
         
         if room.status != 'in_progress':
             emit('error', {'message': 'Game is not in progress'})
-            return
+            return {'error': 'Game is not in progress'}
         
         if not room.is_player_in_room(user_id):
             emit('error', {'message': 'You are not in this room'})
-            return
+            return {'error': 'You are not in this room'}
+
+        if 'live_turn_token' in data and (
+                room_code not in rooms()
+                or not authenticated_session_is_valid(db.session.get(User, user_id))
+                or featured_player_seat(room, user_id) is None):
+            return {'error': 'This match is no longer available for play in Live.'}
         
         # Get game state to validate turn
         game_id = room.game_id
-        engine = game_manager.get_game(game_id)
+        try:
+            engine = game_manager.get_game(game_id)
+        except KeyError:
+            return {'error': 'Game state is temporarily unavailable'}
         state = engine.get_state()
         public_before_state = {key: state.get(key) for key in ('attack_card', 'attack_card_value', 'attacker', 'defender')}
         player_index = 0 if user_id == room.player1_id else 1
+        if 'live_turn_token' in data and data['live_turn_token'] != live_turn_token(room, state, player_index):
+            return {'error': 'The turn changed. Choose your cards again.'}
 
         # Idempotency: if client provided an idempotency_key, ensure we don't re-apply the same action
         idempotency_key = data.get('idempotency_key')
@@ -854,6 +886,12 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 print(f"[MULTIPLAYER] User {user_id} not in room {room_code}")
                 emit('error', {'message': 'You are not in this room'})
                 return
+
+            live_arena = data.get('live_arena') is True
+            if live_arena and (
+                    not authenticated_session_is_valid(db.session.get(User, user_id))
+                    or featured_player_seat(room, user_id) is None):
+                return {'error': 'This match is no longer available for play in Live.'}
             
             # Update connection status
             if room.player1_id == user_id:
@@ -873,6 +911,16 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             # Rejoin rooms
             join_room(room_code)
             join_room(f"user_{user_id}")
+
+            if live_arena:
+                # The arena fetches its own scoped snapshot. Joining for
+                # presence must never recreate or advance the engine.
+                opponent_id = room.get_opponent_id(user_id)
+                if opponent_id:
+                    socketio.emit('opponent_reconnected', {
+                        'room_code': room_code,
+                    }, room=f'user_{opponent_id}')
+                return {'ok': True}
             
             print(f"[MULTIPLAYER] User {user_id} reconnected to room {room_code}, Game ID: {room.game_id}")
             

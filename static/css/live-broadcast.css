@@ -54,6 +54,37 @@ body { display:grid; place-items:center; }
     z-index:1; transform:translateY(-24%) rotate(var(--card-rotation));
     filter:drop-shadow(0 0 8px var(--brand-gold));
 }
+.hand .broadcast-card.live-cursor {
+    z-index:2; outline:3px solid var(--brand-gold); outline-offset:2px;
+    transform:translateY(-13%) rotate(var(--card-rotation));
+}
+.hand .broadcast-card.selected.live-cursor { transform:translateY(-24%) rotate(var(--card-rotation)); }
+.live-player-controls {
+    position:absolute; z-index:3; top:81%; left:5%; right:5%; display:grid; gap:4px;
+    text-align:center; color:#e7dcff; font-size:clamp(10px,1.5vw,14px);
+}
+.live-player-controls[hidden], .live-touch-controls { display:none; }
+.live-player-status { margin:0; color:var(--brand-gold); font-weight:700; overflow-wrap:anywhere; }
+.live-key-guide { margin:0; line-height:1.4; }
+.live-touch-controls button {
+    min-width:0; min-height:44px; padding:0 4px; touch-action:manipulation;
+    border:1px solid #bca2ff; border-radius:8px; background:var(--brand-surface);
+    color:white; font-family:inherit; font-size:1.15em; font-weight:800;
+}
+.live-touch-controls .live-play-button { background:var(--brand-gold); color:var(--brand-deep); border-color:var(--brand-gold); }
+.live-touch-controls button:disabled { opacity:.45; }
+.live-touch-controls button:focus-visible { outline:2px solid white; outline-offset:2px; }
+@media (pointer:coarse), (hover:none) {
+    #live-broadcast.has-live-player { height:100dvh; }
+    .has-live-player .broadcast-frame { width:min(100vw,56.25dvh); height:min(100dvh,177.777vw); }
+    .has-live-player .sponsor-strip { bottom:2.4%; }
+    .live-touch-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.2fr); gap:5px; }
+    .live-key-guide { display:none; }
+}
+@media (max-height:530px) and (pointer:coarse), (max-height:530px) and (hover:none) {
+    .has-live-player .player-zone { height:16%; }
+    .live-player-controls { top:76%; }
+}
 .play-zone { height:28.2%; margin:0 5%; position:relative; border:1px solid #ffffff20; border-radius:4%/7%; background:radial-gradient(ellipse at center,#512780bb 0,#291047ee 56%,#16082e 100%); box-shadow:inset 0 0 45px #0008,0 0 25px #2e0b4f; padding:4% 5%; }
 .turn-banner { position:absolute; top:-5%; left:50%; transform:translateX(-50%); width:66%; padding:2% 3%; background:linear-gradient(90deg,#291047,#4d2779,#291047); border:1px solid #936ed1; border-radius:999px; text-align:center; font-size:clamp(7px,1.7vw,18px); font-weight:900; text-transform:uppercase; letter-spacing:.08em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .table-meta { display:flex; justify-content:space-between; color:#aab8d5; font-size:clamp(7px,1.5vw,16px); font-weight:900; letter-spacing:.12em; }
@@ -63,6 +94,13 @@ body { display:grid; place-items:center; }
 .draw-stack { position:relative; text-align:center; font-size:clamp(6px,1.3vw,14px); color:#8c99b1; }
 .draw-stack::before,.draw-stack::after { content:""; position:absolute; left:31%; top:1%; width:39%; aspect-ratio:2.5/3.5; border-radius:6%; background:#1a0836; border:1px solid #7455aa; transform:translate(8%,-6%); }
 .draw-stack::after { transform:translate(4%,-3%); }
+.live-draw-tap {
+    position:absolute; z-index:3; top:0; left:50%; transform:translateX(-50%);
+    width:min(100%,max(44px,52%)); height:100%; min-height:44px;
+    padding:0; border:0; border-radius:6px; background:transparent;
+    cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+}
+.live-draw-tap:focus-visible { outline:2px solid var(--brand-gold); outline-offset:2px; }
 .card-back { position:relative; z-index:2; width:39%; margin:0 auto 5%; aspect-ratio:2.5/3.5; border-radius:6%; background:repeating-linear-gradient(45deg,#1a0836 0 6px,#3e1962 6px 10px); border:2px solid #ab8ae2; display:grid; place-items:center; box-shadow:0 6px 15px #000b; }
 .card-back::before, .broadcast-card.hidden::before { content:""; display:block; width:78%; aspect-ratio:1; border-radius:18%; background:var(--brand-logo) center / contain no-repeat; }
 .played-area { height:100%; display:grid; grid-template-rows:auto minmax(0,1fr); align-content:center; text-align:center; position:relative; }

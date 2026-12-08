@@ -39,7 +39,13 @@
             <div class="turn-banner" id="turn-banner">Waiting for the next match</div>
             <div class="table-meta"><span id="phase-label">STANDBY</span><time id="turn-clock">--:--</time></div>
             <div class="table-surface">
-                <div class="draw-stack" id="draw-stack" aria-label="Draw pile"><div class="card-back"></div><small>DRAW</small></div>
+                <div class="draw-stack" id="draw-stack" aria-label="Draw pile">
+                    <div class="card-back"></div>
+                    <small>DRAW</small>
+                    {% if signed_in %}
+                    <button type="button" class="live-draw-tap" id="live-draw-tap" aria-label="Draw a card" hidden disabled></button>
+                    {% endif %}
+                </div>
                 <div class="played-area">
                     <small>PLAYED CARDS</small>
                     <div class="played-cards" id="played-cards"></div>
@@ -59,6 +65,19 @@
         </section>
 
         <footer class="sponsor-strip"><span>PRESENTED BY</span><img id="sponsor-logo" alt="" hidden><strong id="sponsor-name">uMshova Dealuxe</strong></footer>
+
+        {% if signed_in %}
+        <section class="live-player-controls" id="live-player-controls" aria-label="Live match controls" hidden>
+            <p class="live-player-status" id="live-player-status" role="status"></p>
+            <div class="live-touch-controls">
+                <button type="button" data-live-input="left" aria-label="Previous choice">←</button>
+                <button type="button" data-live-input="select" aria-label="Select choice">✓</button>
+                <button type="button" data-live-input="right" aria-label="Next choice">→</button>
+                <button type="button" data-live-input="play" class="live-play-button">Play</button>
+            </div>
+            <p class="live-key-guide">← → Browse · Space Select · Enter Play · R Draw · Esc Clear<br>D-pad / stick Browse · A / × Select · X / □ Play · RB / R1 Draw</p>
+        </section>
+        {% endif %}
 
         <section class="scene scene-standby active" id="scene-standby">
             <img class="scene-logo" src="{{ url_for('static', filename='pwa/icon-512.png') }}" alt="">
@@ -92,6 +111,7 @@
     </div>
 </main>
 <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+{% if signed_in %}<script src="{{ static_asset_url('js/live-player.js') }}"></script>{% endif %}
 <script src="{{ static_asset_url('js/live-broadcast.js') }}"></script>
 </body>
 </html>

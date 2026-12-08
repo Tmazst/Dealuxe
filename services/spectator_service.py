@@ -292,8 +292,8 @@ def _snapshot(room, manager, previous, state=None):
     }
 
 
-def get_public_snapshot(room, manager):
-    return _snapshot(room, manager, _read(room, manager))
+def get_public_snapshot(room, manager, state=None):
+    return _snapshot(room, manager, _read(room, manager), state)
 
 
 def publish_spectator_update(socketio, room, state=None, action=None, actor_index=None, played_cards=None,

@@ -1,7 +1,8 @@
 """Guest-accessible, read-only tournament spectating."""
 from flask import Blueprint, abort, current_app, jsonify, render_template, request, session
 from flask_socketio import emit, join_room, leave_room, rooms
-from database import GameRoom
+from database import GameRoom, User, db
+from security.session_security import authenticated_session_is_valid
 from services.spectator_service import get_public_snapshot, public_match, spectator_channel
 from services.live_broadcast_service import LIVE_CHANNEL, get_live_payload
 
@@ -10,7 +11,9 @@ spectator_bp = Blueprint('spectator', __name__)
 
 @spectator_bp.get('/live')
 def live_broadcast():
-    response = current_app.make_response(render_template('live_broadcast.html'))
+    response = current_app.make_response(render_template(
+        'live_broadcast.html', signed_in=bool(session.get('user_id')),
+    ))
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Robots-Tag'] = 'noindex, nofollow'
     return response
@@ -18,8 +21,25 @@ def live_broadcast():
 
 @spectator_bp.get('/api/live')
 def live_broadcast_state():
+    return _live_response()
+
+
+@spectator_bp.get('/api/live/player')
+def live_player_state():
+    user_id = session.get('user_id')
+    if not user_id or not authenticated_session_is_valid(db.session.get(User, user_id)):
+        response = jsonify({'error': 'Sign in to play'})
+        response.status_code = 401
+    else:
+        response = _live_response(player_id=user_id)
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.vary.add('Cookie')
+    return response
+
+
+def _live_response(player_id=None):
     try:
-        payload = get_live_payload(current_app.extensions['game_manager'])
+        payload = get_live_payload(current_app.extensions['game_manager'], player_id=player_id)
     except Exception:
         current_app.logger.exception('Live broadcast state unavailable')
         return jsonify({'error': 'Live broadcast is temporarily unavailable'}), 503
@@ -38,6 +58,7 @@ def live_advert():
 
 
 live_broadcast_state._rate_limit_category = 'socket_event'
+live_player_state._rate_limit_category = 'socket_event'
 
 
 def _find_public_room(code):
