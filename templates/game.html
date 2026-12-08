@@ -133,6 +133,19 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
                     </div>
                 </div>
             </div>
+            <details class="game-input-help" id="game-input-help">
+                <summary><i class="fa-solid fa-keyboard" aria-hidden="true"></i> Keyboard &amp; controller</summary>
+                <div class="game-input-help-grid">
+                    <span><kbd>&larr;</kbd> <kbd>&rarr;</kbd> / D-pad: choose a card</span>
+                    <span><kbd>Space</kbd> / A or &times;: select</span>
+                    <span><kbd>Enter</kbd>: confirm selected move</span>
+                    <span><kbd>A</kbd> / X or &#9633;: attack</span>
+                    <span><kbd>D</kbd> / Y or &#9651;: defend</span>
+                    <span><kbd>R</kbd> / RB or R1: draw</span>
+                    <span><kbd>Esc</kbd> / B or &#9675;: cancel selection</span>
+                </div>
+                <p id="game-input-status" role="status" aria-live="polite">Keyboard controls ready. Connect a controller at any time.</p>
+            </details>
         </div><br>
 
         <section id="agent-panel" class="agent-panel" aria-label="Game assistant and Hybrid discovery"><!---We are updating the agent-panel to add a chatting and social marketing/selling feature-->
@@ -222,14 +235,18 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
             <div class="game-stats">
                 <div class="stat-row">
                     <i class="fa-solid fa-user"></i>
-                    <span class="stat-label">Me </span>
-                    <span class="stat-value" id="player-final-cards">3</span>
+                    <span class="stat-label">My final score</span>
+                    <span class="stat-value" id="player-final-score">0</span>
                 </div>
                 <div class="stat-row">
                     <i class="fa-solid fa-crosshairs"></i>
-                    <span class="stat-label">Opponent </span>
-                    <span class="stat-value" id="opponent-final-cards">5</span>
+                    <span class="stat-label">Opponent's final score</span>
+                    <span class="stat-value" id="opponent-final-score">0</span>
                 </div>
+            </div>
+            <div class="winner-hand-summary" id="winner-hand-summary" hidden>
+                <span class="winner-hand-label">Winner's cards</span>
+                <div class="winner-hand-ranks" id="winner-hand-ranks" aria-label="Winner's cards"></div>
             </div>
             <div class="balance-summary" id="balance-summary">
                 <div class="balance-summary-row">
@@ -486,6 +503,7 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
 
 <script src="/static/js/hybrid-panel.js"></script>
 <script src="{{ static_asset_url('js/game.js') }}"></script>
+<script src="{{ static_asset_url('js/game-input.js') }}"></script>
 <script src="/static/js/game-start.js"></script>
 <!-- Multiplayer scripts: lobby + in-page client -->
 <script src="/static/js/multiplayer.js"></script>

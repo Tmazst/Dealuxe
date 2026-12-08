@@ -457,6 +457,7 @@
         const grid = document.getElementById('tournaments-grid');
         const cupsGrid = document.getElementById('cups-grid');
         const festiveCampaignVisible = {{ festive_campaign_visible|tojson }};
+        const festivePopupEnabled = {{ config.FESTIVE_E2_POPUP_ENABLED|default(false)|tojson }};
         let festivePassState = null;
 
         async function loadFestivePass() {
@@ -491,11 +492,13 @@
 
         if (festiveCampaignVisible) {
             loadFestivePass();
-            window.setTimeout(() => {
-                if (sessionStorage.getItem('umshova-festive-e2-shown')) return;
-                sessionStorage.setItem('umshova-festive-e2-shown', '1');
-                document.getElementById('festiveCampaignDialog')?.showModal();
-            }, 40000);
+            if (festivePopupEnabled) {
+                window.setTimeout(() => {
+                    if (sessionStorage.getItem('umshova-festive-e2-shown')) return;
+                    sessionStorage.setItem('umshova-festive-e2-shown', '1');
+                    document.getElementById('festiveCampaignDialog')?.showModal();
+                }, 40000);
+            }
             document.getElementById('festiveCampaignCta')?.addEventListener('click', useFestiveOffer);
             document.getElementById('festiveOfferCta')?.addEventListener('click', useFestiveOffer);
         }

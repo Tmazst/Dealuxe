@@ -99,6 +99,11 @@ def masked_player_state(state, player_index=None):
             player['hand'] = list(hand)
             payload['hands'][index] = list(hand)
         payload['players'].append(player)
+    # Once the result is final, both players may see the winning combination
+    # without exposing the loser's remaining hand.
+    winner = payload.get('winner')
+    if payload.get('game_over') and winner in (0, 1):
+        payload['winner_hand'] = list(hands.get(winner, hands.get(str(winner), [])))
     # Engine logs are intentionally absent from this public-safe contract.
     payload['ui_log'] = []
     return payload

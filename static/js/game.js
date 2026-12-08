@@ -1124,15 +1124,8 @@ function showGameModal(){
         }
     }
     
-    // Show final card counts
-    const playerCards = document.getElementById('player-final-cards');
-    const opponentCards = document.getElementById('opponent-final-cards');
-    if (playerCards && currentState.hands && currentState.hands[0]) {
-        playerCards.textContent = currentState.hands[0].length;
-    }
-    if (opponentCards && currentState.hands && currentState.hands[1]) {
-        opponentCards.textContent = currentState.hands[1].length;
-    }
+    renderFinalScores(currentState);
+    renderWinnerHand(currentState);
     
     // Display winnings and balance if player won
     // In multiplayer, the server awards winnings; skip client-side session completion
@@ -1168,6 +1161,71 @@ function showGameModal(){
     gameOverCont.classList.add("show-game-over");
     gameOverModal.classList.add("show-game-over");
     console.log("[FRONTEND] Modal should now be visible");
+}
+
+function getFinalHandCount(state, playerIndex) {
+    const player = state && Array.isArray(state.players) ? state.players[playerIndex] : null;
+    if (player) {
+        if (Array.isArray(player.hand)) return player.hand.length;
+        if (Number.isFinite(Number(player.hand_count))) return Number(player.hand_count);
+    }
+    const hand = state && state.hands
+        ? (state.hands[playerIndex] || state.hands[String(playerIndex)])
+        : null;
+    return Array.isArray(hand) ? hand.length : 0;
+}
+
+function percentageScore(maximum, remaining) {
+    const max = Math.max(1, Number(maximum) || 1);
+    return Math.max(0, Math.min(100, Math.round(((max - remaining) / max) * 100)));
+}
+
+function renderFinalScores(state) {
+    const opponentIndex = localPlayerIndex === 0 ? 1 : 0;
+    const myRemaining = getFinalHandCount(state, localPlayerIndex);
+    const opponentRemaining = getFinalHandCount(state, opponentIndex);
+    let myMaximum;
+    let opponentMaximum;
+
+    if (getMultiplayerRoomCode() && window.currentMultiplayerProgress) {
+        myMaximum = Math.max(window.currentMultiplayerProgress.meMax || 0, myRemaining);
+        opponentMaximum = Math.max(window.currentMultiplayerProgress.oppMax || 0, opponentRemaining);
+        window.currentMultiplayerProgress.meMax = myMaximum;
+        window.currentMultiplayerProgress.oppMax = opponentMaximum;
+    } else {
+        const fallback = parseInt(sessionStorage.getItem('card_count'), 10) || 1;
+        myMaximum = Math.max(playerMaxSeen[String(localPlayerIndex)] || fallback, myRemaining);
+        opponentMaximum = Math.max(playerMaxSeen[String(opponentIndex)] || fallback, opponentRemaining);
+    }
+
+    const playerScore = document.getElementById('player-final-score');
+    const opponentScore = document.getElementById('opponent-final-score');
+    if (playerScore) playerScore.textContent = String(percentageScore(myMaximum, myRemaining));
+    if (opponentScore) opponentScore.textContent = String(percentageScore(opponentMaximum, opponentRemaining));
+}
+
+function getWinnerHand(state) {
+    if (state && Array.isArray(state.winner_hand)) return state.winner_hand;
+    if (!state || state.winner == null || !state.hands) return [];
+    return state.hands[state.winner] || state.hands[String(state.winner)] || [];
+}
+
+function renderWinnerHand(state) {
+    const summary = document.getElementById('winner-hand-summary');
+    const ranks = document.getElementById('winner-hand-ranks');
+    if (!summary || !ranks) return;
+
+    const winnerHand = getWinnerHand(state);
+    ranks.replaceChildren();
+    winnerHand.forEach(value => {
+        const card = parseCardString(value);
+        const rank = document.createElement('span');
+        rank.className = 'winner-card-rank';
+        rank.textContent = card.rank;
+        rank.setAttribute('aria-label', `Card ${card.rank}`);
+        ranks.appendChild(rank);
+    });
+    summary.hidden = winnerHand.length === 0;
 }
 
 /**

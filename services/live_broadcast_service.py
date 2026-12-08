@@ -285,7 +285,17 @@ def get_live_payload(manager):
 
     payload['hands_visible'] = False
     payload['hands'] = [[], []]
-    if settings.show_hands:
+    if room.status == 'completed':
+        winner = payload['winner_index']
+        if winner in (0, 1):
+            try:
+                state = manager.get_game(room.game_id).get_state()
+            except KeyError:
+                state = None
+            if state and state.get('game_over') and state.get('winner') == winner:
+                hands = state['hands']
+                payload['winner_hand'] = hands.get(winner, hands.get(str(winner), []))
+    elif settings.show_hands:
         try:
             state = manager.get_game(room.game_id).get_state()
             record_private_frame(room, state)

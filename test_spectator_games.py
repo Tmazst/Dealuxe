@@ -11,7 +11,7 @@ from database import TournamentBroadcast, TournamentParticipant
 from game.models import Card
 from controllers.multiplayer_controller import handle_game_over, _auto_play_expired_room
 from services.spectator_service import (
-    _cache, get_public_snapshot, publish_spectator_update, player_action_result,
+    _cache, get_public_snapshot, masked_player_state, publish_spectator_update, player_action_result,
 )
 from services.live_broadcast_service import _private_frames, record_private_frame
 from services.tournament_broadcast_service import process_tournament_broadcasts
@@ -107,6 +107,16 @@ class SpectatorGamesTest(unittest.TestCase):
             self.assertNotIn('hand', payload['players'][1-index])
             payload = client.get(f'/api/game/{self.game_id}/leaderboard').get_json()
             self.assertNotIn('"hand"', json.dumps(payload))
+
+    def test_completed_player_state_reveals_only_winners_cards(self):
+        state = self.engine.get_state()
+        state.update(game_over=True, phase='GAME_OVER', winner=1)
+        payload = masked_player_state(state)
+
+        self.assertEqual(payload['winner_hand'], state['hands'][1])
+        self.assertEqual(payload['hands'], {})
+        self.assertNotIn('hand', payload['players'][0])
+        self.assertNotIn('hand', payload['players'][1])
 
     def test_private_games_and_cancelled_events_are_not_watchable(self):
         self.room.is_tournament_game = False; db.session.commit()
@@ -409,8 +419,36 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertEqual(payload['scene'], 'gameplay')
         self.assertFalse(payload['hands_visible'])
         self.assertEqual(payload['hands'], [[], []])
+        self.assertNotIn('winner_hand', payload)
         for card in ('Kâ™¥', 'Qâ™¥', '2â™£', '3â™£', 'Jâ™ '):
             self.assertNotIn(card, json.dumps(payload, ensure_ascii=False))
+
+    def test_live_result_shows_winner_hand_without_revealing_loser_hand(self):
+        self.guest.get('/api/live')  # Select this match while it is active.
+        engine = manager.get_game(self.game_id)
+        engine.players[1].hand = [Card('A', '\u2660', 1), Card('2', '\u2665', 2)]
+        engine.state.phase = 'GAME_OVER'
+        engine.state.game_over = True
+        engine.state.winner = 1
+        manager.update_game(self.game_id, engine)
+        self.assertNotIn('winner_hand', self.guest.get('/api/live').get_json())
+
+        self.room.status = self.match.status = 'completed'
+        self.room.completed_at = self.match.completed_at = datetime.utcnow()
+        self.room.winner_id = self.users[1].id
+        db.session.commit()
+        payload = self.guest.get('/api/live').get_json()
+        self.assertEqual(payload['scene'], 'championship')
+        self.assertEqual(payload['winner_index'], 1)
+        self.assertEqual(payload['winner_hand'], ['A\u2660', '2\u2665'])
+        self.assertEqual(payload['hands'], [[], []])
+        self.assertNotIn('winner_hand', self.guest.get('/api/watch/WATCH1').get_json())
+
+        self.bracket.round_name = 'Semi-Final'
+        db.session.commit()
+        payload = self.guest.get('/api/live').get_json()
+        self.assertEqual(payload['scene'], 'winner')
+        self.assertEqual(payload['winner_hand'], ['A\u2660', '2\u2665'])
 
     def test_live_progress_and_card_motion_metadata_follow_the_table(self):
         self.room.card_count = 3

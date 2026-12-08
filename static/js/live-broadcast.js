@@ -20,6 +20,7 @@
             return el;
         }
         const [, rank, suit] = face;
+        el.setAttribute('role', 'img');
         el.setAttribute('aria-label', rank + suit);
         el.classList.toggle('red', '♥♦'.includes(suit));
         if ('JQK'.includes(rank)) el.classList.add('face-' + rank.toLowerCase());
@@ -35,6 +36,20 @@
             el.append(label);
         }
         return el;
+    }
+
+    function renderResultHand(container, cards) {
+        const key = JSON.stringify(cards ?? null);
+        if (container.dataset.cards === key) return;
+        container.dataset.cards = key;
+        container.hidden = !Array.isArray(cards);
+        container.replaceChildren();
+        if (container.hidden) return;
+        if (cards.length) {
+            container.append(...cards.map(cardElement));
+        } else {
+            container.textContent = 'No cards remaining';
+        }
     }
 
     function renderHand(seat, player, payload) {
@@ -324,6 +339,8 @@
         document.body.classList.toggle('animations-off',sponsor.animations_enabled===false);
         text('intro-player-0',players[0].name); text('intro-player-1',players[1].name); text('intro-round',payload.round_name||'TOURNAMENT MATCH');
         const winner=payload.winner_index==null?null:players[payload.winner_index]; text('winner-name',winner&&winner.name); text('champion-name',winner&&winner.name); text('championship-name',payload.tournament_name);
+        renderResultHand($('winner-hand'), payload.scene === 'winner' ? payload.winner_hand : null);
+        renderResultHand($('champion-hand'), payload.scene === 'championship' ? payload.winner_hand : null);
         const remaining = state.sceneAfter - Date.now();
         if (remaining > 0 && isResultScene(payload.scene) && !isResultScene(visibleScene)) {
             showScene('gameplay');

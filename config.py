@@ -29,6 +29,9 @@ def build_pilot_economy_config(environ=None):
     cash_prizes = _env_bool(environ, 'CASH_PRIZES_ENABLED', default=False)
     prize_schedules = _env_bool(environ, 'TOURNAMENT_PRIZE_SCHEDULES_ENABLED')
     festive_campaign = _env_bool(environ, 'FESTIVE_E2_CAMPAIGN_ENABLED', default=False)
+    # Keep the offer and its automatic promotional popup independently
+    # switchable.  The popup is intentionally paused by default.
+    festive_popup = _env_bool(environ, 'FESTIVE_E2_POPUP_ENABLED', default=False)
     cash_withdrawals_verified = _env_bool(
         environ, 'CASH_WITHDRAWALS_VERIFIED', default=False
     )
@@ -111,6 +114,7 @@ def build_pilot_economy_config(environ=None):
         'CUP_CAPACITY': cup_default_capacity,
         # The free-entry offer and cash-prize wording are controlled separately.
         'FESTIVE_E2_CAMPAIGN_ENABLED': festive_campaign,
+        'FESTIVE_E2_POPUP_ENABLED': festive_popup,
         'FESTIVE_E2_CAMPAIGN_START_AT': festive_start_at,
         'FESTIVE_E2_CAMPAIGN_END_AT': festive_end_at,
         'FESTIVE_E2_PASS_HOURS': _env_positive_number(

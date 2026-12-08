@@ -94,6 +94,18 @@ def create(client, fee, **options):
     return client.post('/api/tournaments/create', json={'entry_fee': fee, **options})
 
 
+def test_festive_popup_is_paused_by_default_and_can_be_reenabled():
+    paused = build_pilot_economy_config({'FESTIVE_E2_CAMPAIGN_ENABLED': 'true'})
+    enabled = build_pilot_economy_config({
+        'FESTIVE_E2_CAMPAIGN_ENABLED': 'true',
+        'FESTIVE_E2_POPUP_ENABLED': 'true',
+    })
+
+    assert paused['FESTIVE_E2_CAMPAIGN_ENABLED'] is True
+    assert paused['FESTIVE_E2_POPUP_ENABLED'] is False
+    assert enabled['FESTIVE_E2_POPUP_ENABLED'] is True
+
+
 def test_guest_sees_festive_offer_on_both_arena_urls_before_withdrawals_are_verified(monkeypatch):
     from app import app
 
@@ -115,6 +127,7 @@ def test_guest_sees_festive_offer_on_both_arena_urls_before_withdrawals_are_veri
         assert 'id="festiveOfferCard"' in page
         assert 'id="festiveOfferCta">Claim my free E2 entry</button>' in page
         assert 'id="festiveCampaignDialog"' in page
+        assert 'const festivePopupEnabled = false;' in page
         assert 'Win real cash prizes for your uMshova wallet.' not in page
 
     monkeypatch.setitem(app.config, 'CASH_WITHDRAWALS_VERIFIED', True)

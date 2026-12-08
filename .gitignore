@@ -206,3 +206,7 @@ test_spectator_games.py
 test_tournament_start_broadcast.py
 test_tournament_start_broadcast.py
 test_spectator_games.py
+test_spectator_games.py
+test_spectator_games.py
+test_spectator_games.py
+test_tournament_prize_schedules.py

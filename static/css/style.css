@@ -933,6 +933,48 @@ a:focus-visible,
     color: #60a5fa;
 }
 
+.winner-hand-summary {
+    padding: 16px 20px;
+    border: 1px solid rgba(139,92,246,0.35);
+    border-radius: 15px;
+    background: rgba(0,0,0,0.22);
+    text-align: center;
+}
+
+.winner-hand-summary[hidden] {
+    display: none;
+}
+
+.winner-hand-label {
+    display: block;
+    margin-bottom: 12px;
+    color: rgba(255,255,255,0.72);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.winner-hand-ranks {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+}
+
+.winner-card-rank {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 56px;
+    border: 2px solid rgba(251,191,36,0.8);
+    border-radius: 9px;
+    background: linear-gradient(145deg, #fff, #e8e8f0);
+    box-shadow: 0 5px 14px rgba(0,0,0,0.28);
+    color: #241344;
+    font-size: 23px;
+    font-weight: 800;
+}
+
 .new-game-btn {
     padding: 15px 40px;
     font-size: 18px;
@@ -1693,6 +1735,62 @@ a:focus-visible,
 
 .card.focused{transform:translateY(-18%);box-shadow:0 28px 70px rgba(139,92,246,0.5);z-index:80}
 .card.selected{outline:3px solid rgba(255,255,255,0.06);box-shadow:0 22px 50px rgba(2,2,6,0.7)}
+
+/* Keyboard/gamepad cursor. Selection colours still come from the attack and
+   defense classes, so the cursor never disguises the current move. */
+.card.controller-focused {
+    outline: 4px solid #ffd54d;
+    outline-offset: 4px;
+    z-index: 1010 !important;
+    filter: brightness(1.12);
+}
+
+button.controller-focused {
+    outline: 4px solid #ffd54d;
+    outline-offset: 4px;
+}
+
+.game-input-help {
+    width: min(100%, 760px);
+    margin: 12px auto 0;
+    padding: 9px 12px;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 12px;
+    background: rgba(15, 8, 35, 0.72);
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.game-input-help summary {
+    color: #fff;
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.game-input-help-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 7px 14px;
+    margin-top: 10px;
+}
+
+.game-input-help kbd {
+    display: inline-block;
+    min-width: 24px;
+    padding: 2px 6px;
+    border: 1px solid rgba(255,255,255,0.3);
+    border-bottom-width: 3px;
+    border-radius: 5px;
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    font: 700 11px/1.3 Montserrat, sans-serif;
+    text-align: center;
+}
+
+#game-input-status {
+    margin: 9px 0 0;
+    color: #ffd54d;
+}
 
 .card.dragging{transition:none;z-index:999;cursor:grabbing}
 
