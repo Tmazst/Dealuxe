@@ -14,6 +14,31 @@
     const playerControls = window.createLiveArenaPlayer?.({root, socket, refresh, applySelections});
     const text = (id, value) => { const el=$(id); if(el) el.textContent=value == null ? '' : value; };
     const initials = name => String(name || 'P').split(/\s+/).slice(0,2).map(p=>p[0]).join('').toUpperCase();
+    function renderAvatar(slot, url, name) {
+        text('avatar-fallback-' + slot, initials(name));
+        const image = $('avatar-image-' + slot);
+        const fallback = $('avatar-fallback-' + slot);
+        if (!image || !fallback) return;
+        if (!url) {
+            image.hidden = true;
+            fallback.hidden = false;
+            image.removeAttribute('src');
+            image.dataset.url = '';
+            return;
+        }
+        if (image.dataset.url !== url) {
+            image.hidden = true;
+            fallback.hidden = false;
+            image.onload = () => { image.hidden = false; fallback.hidden = true; };
+            image.onerror = () => { image.hidden = true; fallback.hidden = false; };
+            image.dataset.url = url;
+            image.src = url;
+        }
+        if (image.complete && image.naturalWidth > 0) {
+            image.hidden = false;
+            fallback.hidden = true;
+        }
+    }
     // Keep game and transport seats intact. Only the screen positions change.
     const displaySlot = seat => state.playerSeat === 0 ? 1 - seat : seat;
     const handForSeat = seat => $('hand-' + displaySlot(seat));
@@ -410,7 +435,7 @@
             text('player-name-' + slot, entrant.name);
             text('player-cards-' + slot, entrant.hand_count == null ? 'HAND HIDDEN' : entrant.hand_count + ' CARDS REMAINING');
             text('player-score-' + slot, entrant.score ?? '—');
-            text('avatar-' + slot, initials(entrant.name));
+            renderAvatar(slot, entrant.avatar_url, entrant.name);
             const zone = $('player-zone-' + slot);
             zone.classList.toggle('active', payload.turn_actor === seat);
             zone.classList.toggle('local-seat', playerSeat === seat);

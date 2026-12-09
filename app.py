@@ -70,6 +70,7 @@ from security import (
     init_security_scaffold,
     machine_client_endpoint,
 )
+from security.session_security import authenticated_session_is_valid
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1,x_proto=1)
@@ -429,7 +430,9 @@ def multiplayer_game(room_code):
                 if requester and requester.profile_image_path else None
             ),
             'opponent_avatar_url': (
-                '/api/hybrid/game/{0}/opponent-image'.format(room_code)
+                url_for('game_player_profile_image', room_code=room_code,
+                        user_id=opponent.id,
+                        v=opponent.profile_image_path.rsplit('/', 1)[-1])
                 if opponent and opponent.profile_image_path else None
             ),
         })
@@ -460,6 +463,30 @@ def multiplayer_game(room_code):
         tournament_room_code=room_code,
         matchup=matchup,
     )
+
+
+@app.get('/api/game/rooms/<room_code>/players/<int:user_id>/profile-image')
+def game_player_profile_image(room_code, user_id):
+    """Share only a room member's public profile upload with the other member."""
+    from database import GameRoom
+    from user.service import upload_dir
+
+    viewer_id = session.get('user_id')
+    viewer = db.session.get(User, viewer_id) if viewer_id else None
+    room = GameRoom.query.filter_by(room_code=room_code).first()
+    if not authenticated_session_is_valid(viewer) or not room or not room.is_player_in_room(viewer_id):
+        abort(403)
+    if user_id not in (room.player1_id, room.player2_id):
+        abort(404)
+    owner = db.session.get(User, user_id)
+    path = owner.profile_image_path if owner else None
+    owner_id, separator, filename = path.partition('/') if path else ('', '', '')
+    if not separator or owner_id != str(user_id) or not filename or '/' in filename or '\\' in filename:
+        abort(404)
+    response = send_from_directory(upload_dir(user_id), filename)
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.vary.add('Cookie')
+    return response
 
 
 @app.route("/tournaments")

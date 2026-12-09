@@ -118,23 +118,28 @@ function setPlayerAvatar(role, url) {
         var fallback = image.parentElement && image.parentElement.querySelector('.player-avatar-fallback');
         function useFallback() {
             image.hidden = true;
-            image.removeAttribute('src');
             if (fallback) fallback.hidden = false;
         }
-        image.addEventListener('error', useFallback);
-        if (url) {
-            image.src = url;
+        function showImage() {
             image.hidden = false;
             if (fallback) fallback.hidden = true;
-        } else if (!image.getAttribute('src')) {
-            useFallback();
         }
+        var source = url === undefined ? image.getAttribute('src') : url;
+        image.onload = showImage;
+        image.onerror = useFallback;
+        useFallback();
+        if (!source) {
+            image.removeAttribute('src');
+            return;
+        }
+        if (image.getAttribute('src') !== source) image.src = source;
+        if (image.complete && image.naturalWidth > 0) showImage();
     });
 }
 
 function initializeMatchupDisplay() {
-    setPlayerAvatar('me', null);
-    setPlayerAvatar('opponent', null);
+    setPlayerAvatar('me');
+    setPlayerAvatar('opponent');
     if (socket && socket.connected) {
         setMatchConnectionStatus('connected', 'Connected');
     }
@@ -488,9 +493,7 @@ if (socket) {
         if (data && typeof data.opponent_username === 'string') {
             window.opponentName = data.opponent_username;
             updateMatchupNames(null, data.opponent_username);
-            if (data.room_code) {
-                setPlayerAvatar('opponent', '/api/hybrid/game/' + encodeURIComponent(data.room_code) + '/opponent-image');
-            }
+            setPlayerAvatar('opponent', data.opponent_avatar_url || null);
         }
     });
 

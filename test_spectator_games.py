@@ -1,12 +1,14 @@
 """Spectator privacy and live transport regression tests (isolated test DB)."""
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import call, patch
 from urllib.error import HTTPError
 
 from app import app, socketio, manager
-from database import db, User, Player, Tournament, TournamentBracket, TournamentMatch, GameRoom, LiveBroadcastSettings
+from database import db, DiscoveryProfile, User, Player, Tournament, TournamentBracket, TournamentMatch, GameRoom, LiveBroadcastSettings
 from database import TournamentBroadcast, TournamentParticipant
 from game.models import Card
 from controllers.multiplayer_controller import handle_game_over, _auto_play_expired_room
@@ -427,6 +429,35 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertNotIn('winner_hand', payload)
         for card in ('K♥', 'Q♥', '2♣', '3♣', 'J♠'):
             self.assertNotIn(card, json.dumps(payload, ensure_ascii=False))
+
+    def test_arena_shows_uploaded_profile_images_without_discovery(self):
+        user = self.users[0]
+        user.profile_image_path = f'{user.id}/profile_arena.jpg'
+        db.session.commit()
+        with tempfile.TemporaryDirectory(prefix='arena-avatar-') as upload_folder:
+            folder = Path(upload_folder) / str(user.id)
+            folder.mkdir()
+            (folder / 'profile_arena.jpg').write_bytes(b'arena-avatar')
+            with patch.dict(app.config, UPLOAD_FOLDER=upload_folder):
+                page = self.guest.get('/arena').get_data(as_text=True)
+                self.assertIn('id="avatar-image-0"', page)
+                public = self.guest.get('/api/arena').get_json()
+                image_url = public['players'][0]['avatar_url']
+                self.assertIn(f'/players/{user.id}/profile-image?v=profile_arena.jpg', image_url)
+                self.assertIsNone(public['players'][1]['avatar_url'])
+                self.assertEqual(self.guest.get(image_url).data, b'arena-avatar')
+
+                profile = DiscoveryProfile(user_id=user.id, is_enabled=False, is_visible=False)
+                db.session.add(profile)
+                db.session.commit()
+                hidden = self.guest.get('/api/arena').get_json()
+                self.assertEqual(hidden['players'][0]['avatar_url'], image_url)
+                self.assertEqual(self.guest.get(image_url).data, b'arena-avatar')
+                player_client = self.client(user)
+                private = player_client.get('/api/arena/player').get_json()
+                private_url = private['players'][0]['avatar_url']
+                self.assertIn(f'/api/game/rooms/WATCH1/players/{user.id}/profile-image', private_url)
+                self.assertEqual(player_client.get(private_url).data, b'arena-avatar')
 
     def test_arena_player_view_is_private_and_bound_to_the_assigned_seat(self):
         private_url = '/api/arena/player'

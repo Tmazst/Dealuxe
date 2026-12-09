@@ -23,7 +23,6 @@ from database import (
     Dispute,
     User,
     Player,
-    DiscoveryProfile,
     create_tournament_record,
     add_tournament_participant,
     log_transaction,
@@ -40,6 +39,7 @@ from services.promotional_credit_service import (
     ENTRY_FUNDING_CONFLICT,
 )
 from services.cup_qualification_service import award_cup_qualification
+from services.public_profile_image_service import tournament_profile_image_url as _tournament_profile_image_url
 from services.cup_event_service import serialize_cup_event_details
 from services.tournament_broadcast_service import (
     queue_tournament_created, queue_tournament_started, queue_tournament_results,
@@ -935,27 +935,6 @@ def _serialize_bracket(bracket):
         'started_at': bracket.started_at.isoformat() if bracket.started_at else None,
         'completed_at': bracket.completed_at.isoformat() if bracket.completed_at else None,
     }
-
-
-def _tournament_profile_image_url(tournament_id, user_id):
-    """Return a versioned public-avatar URL for a visible bracket player."""
-    if not user_id:
-        return None
-    user = db.session.get(User, user_id)
-    profile = DiscoveryProfile.query.filter_by(user_id=user_id).first()
-    if not (
-        user and user.profile_image_path
-        and profile and profile.is_enabled and profile.is_visible
-        and (
-            not profile.custom_caption
-            or profile.moderation_status == 'approved'
-        )
-    ):
-        return None
-    version = user.profile_image_path.rsplit('/', 1)[-1]
-    return '/api/tournaments/{0}/players/{1}/profile-image?v={2}'.format(
-        tournament_id, user_id, version
-    )
 
 
 def _serialize_match(match):

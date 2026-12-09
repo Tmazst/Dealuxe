@@ -23,7 +23,10 @@ body { display:grid; place-items:center; }
 .player-zone.active .player-panel { border-color:var(--brand-gold); box-shadow:0 0 22px #ffe46b44,inset 0 0 25px #ffe46b12; }
 .player-zone.active .player-panel::after { content:"YOUR TURN"; position:absolute; right:0; top:0; padding:1.2% 2.5%; background:var(--brand-gold); color:var(--brand-deep); font-size:clamp(5px,1.25vw,13px); font-weight:950; letter-spacing:.12em; }
 .has-live-player .player-zone.active:not(.local-seat) .player-panel::after { content:"TO PLAY"; }
-.avatar { width:82%; aspect-ratio:1; display:grid; place-items:center; border-radius:50%; background:linear-gradient(145deg,var(--brand-purple),var(--brand-surface)); border:2px solid #bca2ff; font-size:clamp(14px,4vw,42px); font-weight:950; }
+.avatar { width:82%; aspect-ratio:1; display:grid; place-items:center; overflow:hidden; border-radius:50%; background:linear-gradient(145deg,var(--brand-purple),var(--brand-surface)); border:2px solid #bca2ff; font-size:clamp(14px,4vw,42px); font-weight:950; }
+.avatar-image,.avatar-fallback { grid-area:1/1; }
+.avatar-image { display:block; width:100%; height:100%; object-fit:cover; }
+.avatar-image[hidden],.avatar-fallback[hidden] { display:none; }
 .player-copy { display:grid; min-width:0; }
 .player-copy small,.score small { color:#8f98ab; font-size:clamp(6px,1.25vw,13px); font-weight:800; letter-spacing:.14em; }
 .player-copy strong { overflow:hidden; text-overflow:ellipsis; font-size:clamp(15px,4vw,42px); text-transform:uppercase; line-height:1; font-style:italic; }

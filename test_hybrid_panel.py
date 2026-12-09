@@ -147,6 +147,33 @@ class TestHybridGameContext(unittest.TestCase):
         self.login(self.outsider)
         self.assertEqual(self.client.get(image_url).status_code, 403)
 
+    def test_room_profile_image_works_without_hybrid_and_stays_private_to_players(self):
+        self.login(self.second)
+        self.assertEqual(self.client.post(
+            '/account/profile-image',
+            data={'profile_image': (io.BytesIO(b'room-avatar'), 'room.jpg')},
+            content_type='multipart/form-data',
+        ).status_code, 302)
+        self.assertIn(b'id="accountProfileImage"', self.client.get('/account').data)
+        app.config['HYBRID_ENABLED'] = False
+        image_url = f'/api/game/rooms/PANEL123/players/{self.second.id}/profile-image'
+
+        self.login(self.first)
+        game_page = self.client.get('/game/PANEL123').get_data(as_text=True)
+        self.assertIn(image_url, game_page)
+        image = self.client.get(image_url)
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(image.data, b'room-avatar')
+        self.assertEqual(image.headers['Cache-Control'], 'private, no-store')
+        self.assertEqual(self.client.get(
+            f'/api/game/rooms/PANEL123/players/{self.outsider.id}/profile-image'
+        ).status_code, 404)
+
+        self.login(self.outsider)
+        self.assertEqual(self.client.get(image_url).status_code, 403)
+        self.client.post('/api/auth/logout')
+        self.assertEqual(self.client.get(image_url).status_code, 403)
+
     def test_outsider_cannot_read_game_context(self):
         self.login(self.outsider)
         response = self.client.get('/api/hybrid/game/PANEL123/context')
@@ -517,8 +544,8 @@ class TestHybridGameContext(unittest.TestCase):
         hidden_slot = self.client.get(
             '/api/tournaments/{0}/overview'.format(tournament.id)
         ).get_json()['rounds'][0]['matches'][0]
-        self.assertIsNone(hidden_slot['player2_avatar_url'])
-        self.assertEqual(self.client.get(avatar_url).status_code, 404)
+        self.assertEqual(hidden_slot['player2_avatar_url'], avatar_url)
+        self.assertEqual(self.client.get(avatar_url).data, b'bracket-avatar')
 
     def test_chat_composer_is_rendered_only_when_chat_switch_is_enabled(self):
         self.login(self.first)

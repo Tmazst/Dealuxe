@@ -400,9 +400,10 @@
                 </form>
                 <div class="upload-block">
                     <h3>Q-messànger profile image</h3>
-                    <p class="upload-file">This public image may appear to your tournament opponent. Private KYC and ID images are never used.</p>
+                    <p class="upload-file">Your uploaded profile image appears to your game opponent and in public tournament brackets and Arena broadcasts by default. Private KYC and ID images are never used.</p>
                     {% if account.profile_image_path %}
-                        <img src="/account/uploads/{{ account.profile_image_path }}" alt="Current public profile" style="width:72px;height:72px;object-fit:cover;border-radius:50%;margin:8px 0;border:2px solid #EF4036;">
+                        <img id="accountProfileImage" src="/account/uploads/{{ account.profile_image_path }}" alt="Current public profile" hidden style="width:72px;height:72px;object-fit:cover;border-radius:50%;margin:8px 0;border:2px solid #EF4036;">
+                        <p class="upload-file" id="accountProfileImageError" hidden>Photo unavailable. Please upload it again.</p>
                     {% endif %}
                     <form method="post" action="/account/profile-image" enctype="multipart/form-data">
                         {{ profile_image_form.hidden_tag() }}
@@ -774,6 +775,17 @@
 
 
     <script>
+        (function () {
+            var image = document.getElementById('accountProfileImage');
+            var error = document.getElementById('accountProfileImageError');
+            if (!image || !error) return;
+            image.onload = function () { image.hidden = false; error.hidden = true; };
+            image.onerror = function () { image.hidden = true; error.hidden = false; };
+            if (image.complete) {
+                if (image.naturalWidth > 0) image.onload();
+                else image.onerror();
+            }
+        })();
         document.querySelectorAll('.plan-purchase').forEach(function (button) {
             button.addEventListener('click', async function () {
                 var status = document.getElementById('pricingPurchaseStatus');

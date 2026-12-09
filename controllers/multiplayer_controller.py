@@ -2,7 +2,7 @@
 Multiplayer Game Controller using Flask-SocketIO
 Handles real-time 2-player games, room management, and turn-based gameplay
 """
-from flask import session, request
+from flask import session, request, url_for
 from flask_socketio import emit, join_room, leave_room, rooms
 from security.session_security import authenticated_session_is_valid
 from datetime import datetime, timedelta
@@ -453,7 +453,13 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         
         socketio.emit('opponent_joined', {
             'room_code': room_code,
-            'opponent_username': player2_user.username
+            'opponent_username': player2_user.username,
+            'opponent_avatar_url': (
+                url_for('game_player_profile_image', room_code=room_code,
+                        user_id=player2_user.id,
+                        v=player2_user.profile_image_path.rsplit('/', 1)[-1])
+                if player2_user.profile_image_path else None
+            ),
         }, room=f"user_{room.player1_id}")
         
         emit('room_joined', {

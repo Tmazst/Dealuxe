@@ -2,6 +2,7 @@ instance/*.db
 instance/*.sqlite
 instance/*.sqlite3
 *.md
+!legal/drafts/*.md
 !project_upgrade_document/V3_0907_INCIDENT_RESPONSE_RUNBOOK.md
 !project_upgrade_document/V3_0908_OPERATIONS_RUNBOOK.md
 /REAL_MONEY_GO_LIVE_CHECKLIST.md
@@ -217,4 +218,7 @@ test_spectator_games.py
 test_spectator_games.py
 test_tournament_prize_schedules.py
 test_spectator_games.py
+test_spectator_games.py
+test_hybrid_panel.py
+test_hybrid_panel.py
 test_spectator_games.py

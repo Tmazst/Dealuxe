@@ -67,16 +67,16 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
         <div id="leader-progess-bars-cont" aria-label="Players' card progress">
             <div class="user-progress-bar-cont">
                 <div class="user-icon player-avatar-frame">
-                    <img class="player-avatar" data-player-avatar="me" {% if matchup.my_avatar_url %}src="{{ matchup.my_avatar_url }}"{% else %}hidden{% endif %} alt="{{ matchup.my_name }} profile image">
-                    <i class="fa-solid fa-user player-avatar-fallback" {% if matchup.my_avatar_url %}hidden{% endif %} aria-hidden="true"></i>
+                    <img class="player-avatar" data-player-avatar="me" {% if matchup.my_avatar_url %}src="{{ matchup.my_avatar_url }}"{% endif %} hidden alt="{{ matchup.my_name }} profile image">
+                    <i class="fa-solid fa-user player-avatar-fallback" aria-hidden="true"></i>
                 </div>
                 <div id="user-progress-fill-me" class="user-progress-fill" style="width: 0%;"></div>
                 <div id="user-progress-text-me" class="user-progress-text">0%</div>
             </div>
             <div class="opponent-progress-bar-cont gen-flex">
                 <div class="user-icon player-avatar-frame">
-                    <img class="player-avatar" data-player-avatar="opponent" {% if matchup.opponent_avatar_url %}src="{{ matchup.opponent_avatar_url }}"{% else %}hidden{% endif %} alt="{{ matchup.opponent_name }} profile image">
-                    <i class="fa-solid fa-user player-avatar-fallback" {% if matchup.opponent_avatar_url %}hidden{% endif %} aria-hidden="true"></i>
+                    <img class="player-avatar" data-player-avatar="opponent" {% if matchup.opponent_avatar_url %}src="{{ matchup.opponent_avatar_url }}"{% endif %} hidden alt="{{ matchup.opponent_name }} profile image">
+                    <i class="fa-solid fa-user player-avatar-fallback" aria-hidden="true"></i>
                 </div>
                 <div id="user-progress-fill-opponent" class="user-progress-fill" style="width: 0%;"></div>
                 <div id="user-progress-text-opponent" class="user-progress-text">0%</div>
@@ -89,8 +89,8 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
             <div class="attack-pile-cont gen-flex">
                 <div id="card-count-1" class="score player-left gen-flex-col" aria-label="Your remaining cards">
                     <div class="score-avatar player-avatar-frame">
-                        <img class="player-avatar" data-player-avatar="me" {% if matchup.my_avatar_url %}src="{{ matchup.my_avatar_url }}"{% else %}hidden{% endif %} alt="">
-                        <i class="fa-solid fa-user player-avatar-fallback" {% if matchup.my_avatar_url %}hidden{% endif %} aria-hidden="true"></i>
+                        <img class="player-avatar" data-player-avatar="me" {% if matchup.my_avatar_url %}src="{{ matchup.my_avatar_url }}"{% endif %} hidden alt="">
+                        <i class="fa-solid fa-user player-avatar-fallback" aria-hidden="true"></i>
                     </div>
                     <small class="score-player-name" id="score-me-name">{{ matchup.my_name }}</small>
                     <h3 id='card-count-me'></h3>
@@ -103,8 +103,8 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
                 </div>
                 <div id="card-count-2" class="score player-right gen-flex-col" aria-label="Opponent's remaining cards">
                     <div class="score-avatar player-avatar-frame">
-                        <img class="player-avatar" data-player-avatar="opponent" {% if matchup.opponent_avatar_url %}src="{{ matchup.opponent_avatar_url }}"{% else %}hidden{% endif %} alt="">
-                        <i class="fa-solid fa-user player-avatar-fallback" {% if matchup.opponent_avatar_url %}hidden{% endif %} aria-hidden="true"></i>
+                        <img class="player-avatar" data-player-avatar="opponent" {% if matchup.opponent_avatar_url %}src="{{ matchup.opponent_avatar_url }}"{% endif %} hidden alt="">
+                        <i class="fa-solid fa-user player-avatar-fallback" aria-hidden="true"></i>
                     </div>
                     <small class="score-player-name" id="score-opponent-name">{{ matchup.opponent_name }}</small>
                     <h3 id='card-count-opponent'></h3>

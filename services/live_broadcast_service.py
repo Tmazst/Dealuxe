@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 from threading import Lock
 
-from flask import current_app
+from flask import current_app, url_for
 from sqlalchemy import and_, case, or_
 
 from database import (
@@ -14,6 +14,7 @@ from database import (
     TournamentMatch, TournamentParticipant, User,
 )
 from services.spectator_service import get_public_snapshot
+from services.public_profile_image_service import tournament_profile_image_url
 
 LIVE_CHANNEL = 'broadcast:live'
 PRIVATE_FRAME_TTL = 3600
@@ -393,10 +394,21 @@ def get_live_payload(manager, *, player_id=None, tournament_id=None):
         count, peak = player['hand_count'], player['peak_hand_count']
         player['score'] = None if count is None else ((peak - count) * 100 + peak // 2) // peak
         player['seat'] = seat
+        player['avatar_url'] = tournament_profile_image_url(
+            tournament.id, room.player1_id if seat == 0 else room.player2_id
+        )
 
     payload['hands_visible'] = False
     payload['hands'] = [[], []]
     if viewer_seat is not None:
+        # Players use the room image route; spectators receive tournament URLs.
+        for seat, player in enumerate(payload['players']):
+            owner = db.session.get(User, room.player1_id if seat == 0 else room.player2_id)
+            if owner and owner.profile_image_path:
+                player['avatar_url'] = url_for(
+                    'game_player_profile_image', room_code=room.room_code,
+                    user_id=owner.id, v=owner.profile_image_path.rsplit('/', 1)[-1],
+                )
         payload['player_seat'] = viewer_seat
         if room.status in {'in_progress', 'paused'} and player_state and not player_state['game_over']:
             can_play = (room.status == match.status == 'in_progress'

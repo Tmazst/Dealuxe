@@ -99,7 +99,7 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     const state = {
         room_code:'ARENA1', match_id:1, scene:'gameplay', phase:'ATTACK', status:'in_progress', turn_actor:0,
         settings:{animations_enabled:true,sound_enabled:false},
-        players:[{name:'Lwazi', hand_count:2},{name:'Sibusiso', hand_count:2}],
+        players:[{name:'Lwazi', hand_count:2, avatar_url:'/api/tournaments/1/players/1/profile-image?v=profile.jpg'},{name:'Sibusiso', hand_count:2}],
         hands:[[], []], hands_visible:false,
         player_seat:0, player:{seat:0, hand:['K♥','Q♥'], turn_token:'turn-1'},
     };
@@ -117,6 +117,15 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     assert.equal(node('arena-music').src, undefined, 'Music is not requested before audio unlock');
     assert.equal(paths.at(-1), '/api/arena/player' + (tournamentId === null ? '' : `?tournament_id=${tournamentId}`));
     assert.equal(node('player-name-1').textContent, 'Lwazi', 'Seat zero is at the bottom');
+    assert.equal(node('avatar-image-1').src, '/api/tournaments/1/players/1/profile-image?v=profile.jpg');
+    assert.equal(node('avatar-fallback-1').hidden, false, 'Initials remain until the image loads');
+    node('avatar-image-1').onload();
+    assert.equal(node('avatar-image-1').hidden, false);
+    assert.equal(node('avatar-fallback-1').hidden, true);
+    node('avatar-image-1').onerror();
+    assert.equal(node('avatar-image-1').hidden, true, 'A failed image restores initials');
+    assert.equal(node('avatar-fallback-1').hidden, false);
+    assert.equal(node('avatar-fallback-0').textContent, 'S');
     assert.equal(node('hand-0').lastElementChild.attributes.get('aria-label'), 'Face-down card');
     assert.equal(node('hand-1').lastElementChild.attributes.get('aria-label'), 'Q♥');
     assert.equal(node('player-label-1').textContent, 'YOU');
