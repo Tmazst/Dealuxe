@@ -179,6 +179,9 @@ body { display:grid; place-items:center; }
 .result-hand .broadcast-card { position:relative; width:clamp(24px, 22%, 72px); flex:none; }
 .connection-state { position:absolute; right:2%; bottom:1.2%; z-index:30; font-size:clamp(5px,1vw,11px); color:#788397; letter-spacing:.1em; }
 .connection-state.online { color:var(--brand-success); }
+.music-credit { position:absolute; left:29%; right:15%; bottom:1%; z-index:30; display:grid; justify-items:center; gap:1px; color:#d5c9e8; font-size:clamp(8px,1.3vw,11px); line-height:1.1; text-align:center; }
+.music-credit a { color:inherit; text-decoration:underline; text-underline-offset:2px; }
+.music-credit a:hover, .music-credit a:focus-visible { color:var(--brand-gold); }
 .live-audio-unlock {
     position:absolute; left:5%; bottom:1%; z-index:30;
     padding:.3em .65em; border:1px solid var(--brand-gold); border-radius:5px;

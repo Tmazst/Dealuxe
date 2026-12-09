@@ -17,6 +17,7 @@ class Element {
         this.style = {setProperty() {}};
         this.textContent = '';
         this.hidden = false;
+        this.paused = true;
     }
 
     set className(value) { this.classes = new Set(value.split(' ')); }
@@ -29,12 +30,14 @@ class Element {
     removeAttribute(name) { this.attributes.delete(name); }
     hasAttribute(name) { return this.attributes.has(name); }
     addEventListener(name, fn) { this.listeners[name] = fn; }
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
     getBoundingClientRect() { return {left:20, top:20, width:40, height:56}; }
     animate() { return {finished:Promise.resolve()}; }
     remove() {}
 }
 
-export async function run(playerSource, broadcastSource) {
+export async function run(playerSource, broadcastSource, oggSupported = true) {
     const nodes = new Map();
     const node = id => {
         if (!nodes.has(id)) nodes.set(id, new Element());
@@ -47,6 +50,9 @@ export async function run(playerSource, broadcastSource) {
     });
     node('live-player-controls').querySelectorAll = () => controls;
     node('draw-stack').querySelector = () => node('draw-card-back');
+    node('arena-music').dataset.srcOgg = '/static/audio/teddy-bear.ogg';
+    node('arena-music').dataset.srcMp3 = '/static/audio/teddy-bear-128k.mp3';
+    node('arena-music').canPlayType = type => oggSupported && type.includes('ogg') ? 'probably' : '';
     const scenes = ['gameplay', 'intro', 'standby', 'upcoming', 'assigned', 'winner', 'championship']
         .map(name => Object.assign(node('scene-' + name), {id:'scene-' + name}));
     const inputEvents = {};
@@ -107,6 +113,7 @@ export async function run(playerSource, broadcastSource) {
     vm.runInContext(broadcastSource, context);
     const refresh = intervals[5000];
     await refresh();
+    assert.equal(node('arena-music').src, undefined, 'Music is not requested before audio unlock');
     assert.equal(paths.at(-1), '/api/arena/player');
     assert.equal(node('player-name-1').textContent, 'Lwazi', 'Seat zero is at the bottom');
     assert.equal(node('hand-0').lastElementChild.attributes.get('aria-label'), 'Face-down card');
@@ -122,6 +129,10 @@ export async function run(playerSource, broadcastSource) {
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(masterVolume.value, 2.5);
     assert.equal(node('live-audio-unlock').textContent, 'Mute sound');
+    assert.equal(node('arena-music').volume, 0.12);
+    assert.equal(node('arena-music').src, oggSupported
+        ? '/static/audio/teddy-bear.ogg' : '/static/audio/teddy-bear-128k.mp3');
+    assert.equal(node('arena-music').paused, false);
     const focused = node('hand-1').lastElementChild;
     assert.ok(focused.classList.contains('live-cursor'));
     assert.ok(!focused.classList.contains('selected'));
@@ -146,11 +157,13 @@ export async function run(playerSource, broadcastSource) {
     await node('live-audio-unlock').listeners.click({detail:0});
     assert.equal(masterVolume.value, 0);
     assert.equal(store.get('umshova:arena-muted'), '1');
+    assert.equal(node('arena-music').paused, true);
     next = {...next, table_move:{id:2, action:'draw', seat:0, drew_card:true}};
     await refresh();
     assert.equal(soundNotes.length, 2, 'Muted draw still has visual feedback');
     await node('live-audio-unlock').listeners.click({detail:0});
     assert.equal(masterVolume.value, 2.5);
+    assert.equal(node('arena-music').paused, false);
     [...timeouts.values()].find(timer => timer.delay === 1450).fn();
     next = {...next, table_move:{id:3, action:'draw', seat:0, drew_card:false}};
     const previousNotes = soundNotes.length;

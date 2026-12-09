@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="description" content="uMshova Dealuxe Live tournament broadcast">
-    <meta name="theme-color" content="#1a0836">
+    {% include '_pwa_head.html' %}
     <title>uMshova Dealuxe Live</title>
     {% include '_security_head.html' %}
     <link rel="stylesheet" href="{{ stylesheet_url('css/live-broadcast.css') }}">
@@ -113,7 +113,12 @@
             <div class="champion-rings"></div><p>TOURNAMENT CHAMPION</p><h1 id="champion-name">CHAMPION</h1><span id="championship-name">uMSHOVA DEALUXE</span>
             <div class="result-hand" id="champion-hand" hidden aria-label="Winner's final hand"></div>
         </section>
+        <audio id="arena-music" data-src-ogg="{{ url_for('static', filename='audio/Sakura-Girl-Teddy-Bear_chosic.com_(chosic.com).ogg') }}" data-src-mp3="{{ url_for('static', filename='audio/teddy-bear-128k.mp3') }}" preload="none" loop></audio>
         <button type="button" class="live-audio-unlock" id="live-audio-unlock" hidden>Enable audio</button>
+        <div class="music-credit">
+            <a href="https://soundcloud.com/sakuragirl_official" target="_blank" rel="noopener noreferrer">Teddy Bear by Sakura Girl</a>
+            <span><a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> · <a href="https://www.chosic.com/free-music/all/" target="_blank" rel="noopener noreferrer">via Chosic</a></span>
+        </div>
         <div class="connection-state" id="connection-state">CONNECTING</div>
     </div>
 </main>

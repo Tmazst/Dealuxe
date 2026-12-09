@@ -177,6 +177,10 @@
         ],
     };
     const audioButton = $('live-audio-unlock');
+    const music = $('arena-music');
+    music.volume = 0.12;
+    const musicSource = music.canPlayType('audio/ogg; codecs="vorbis"')
+        ? music.dataset.srcOgg : music.dataset.srcMp3;
     const Audio = window.AudioContext || window.webkitAudioContext;
     const audioPreference = broadcastOnly ? 'umshova:broadcast-muted' : 'umshova:arena-muted';
     const soundAvailable = () => !broadcastOnly || state.payload?.settings.sound_enabled;
@@ -185,16 +189,24 @@
     try { muted = localStorage.getItem(audioPreference) === '1'; }
     catch (_) { /* Keep the toggle usable without storage. */ }
 
+    function playMusic() {
+        if (!music.paused) return;
+        if (!music.src) music.src = musicSource;
+        music.play().catch(() => { /* A later interaction can retry. */ });
+    }
+
     function syncAudioButton() {
         const available = Boolean(Audio && soundAvailable());
         audioButton.hidden = !available;
         if (audioOutput) audioOutput.gain.value = available && !muted ? 2.5 : 0;
+        if ((!available || muted) && !music.paused) music.pause();
+        else if (available && !muted && audioContext?.state === 'running') playMusic();
         const label = muted ? 'Unmute sound' : audioContext?.state === 'running' ? 'Mute sound' : 'Enable audio';
         if (audioButton.textContent !== label) audioButton.textContent = label;
     }
 
     async function resumeAudio() {
-        if (!Audio || !soundAvailable() || muted || audioContext?.state === 'running') return;
+        if (!Audio || !soundAvailable() || muted) return;
         try {
             if (!audioContext) {
                 audioContext = new Audio();
@@ -202,8 +214,10 @@
                 audioOutput.connect(audioContext.destination);
                 audioContext.addEventListener('statechange', syncAudioButton);
             }
-            syncAudioButton();
-            await audioContext.resume();
+            const resumed = audioContext.state === 'running' ? Promise.resolve() : audioContext.resume();
+            // Start the media element during the same user gesture that unlocks Web Audio.
+            playMusic();
+            await resumed;
         } catch (_) {
             // The visual arena can continue if audio is unavailable.
         }
