@@ -25,6 +25,8 @@ from controllers.auth_controller import login_required
 from database import User, db, get_player_by_user_id
 from user.forms import ProfileForm, KYCDocumentForm, IDPhotoForm, ProfileImageForm
 from user.service import (
+    account_credit_claim_status,
+    claim_account_credits,
     get_account_json,
     initiate_topup,
     recent_transactions,
@@ -71,6 +73,7 @@ def _current_user():
 def account_page():
     """The user's dedicated account main page."""
     user = _current_user()
+    player = get_player_by_user_id(user.id)
     profile_form = ProfileForm(
         full_name=user.full_name,
         phone=user.phone,
@@ -85,7 +88,8 @@ def account_page():
     return render_template(
         'account.html',
         user=user,
-        player=get_player_by_user_id(user.id),
+        player=player,
+        account_credit_claim_status=account_credit_claim_status(player) if user.is_active else 'unavailable',
         account=get_account_json(user),
         profile_form=profile_form,
         kyc_form=KYCDocumentForm(),
@@ -102,6 +106,23 @@ def account_page():
         pricing_catalog=serialize_catalog(current_app.config),
         pricing_entitlement=entitlement_payload(user.id),
     )
+
+
+@user_bp.route('/claim-credits', methods=['POST'])
+@_page_login_required
+def claim_credits():
+    """Claim the one-time promotional offer for existing players."""
+    user = _current_user()
+    status = claim_account_credits(user.id) if user.is_active else 'unavailable'
+    if status == 'granted':
+        flash('50 credits added to your wallet. Use them within 30 days.', 'success')
+    elif status == 'claimed':
+        flash('You have already claimed these 50 credits.', 'error')
+    elif status == 'signup_awarded':
+        flash('Your account already received the 50-credit signup award.', 'error')
+    else:
+        flash('This credit offer is unavailable for your account.', 'error')
+    return redirect(url_for('user.account_page'))
 
 
 @user_bp.route('/profile', methods=['POST'])

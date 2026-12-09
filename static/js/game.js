@@ -1842,22 +1842,20 @@ function createHandScrollButtons() {
 function createDrawButton() {
     console.log("Creating Draw Button");
     if (document.getElementById('draw-button')) return;
+    const handBox = document.querySelector('.player-cards-box');
+    if (!handBox) return;
     const wrapper = document.createElement('div');
     wrapper.className = 'draw-button-wrapper';
-
-    const label = document.createElement('div');
-    label.className = 'draw-label';
-    label.textContent = 'Draw Card';
-    wrapper.appendChild(label);
+    wrapper.style.display = 'none';
 
     const btn = document.createElement('button');
     btn.id = 'draw-button';
     btn.className = 'draw-button flash';
+    btn.type = 'button';
     btn.setAttribute('aria-label', 'Draw a card');
-    btn.innerHTML = '<span class="icon"><i class="fa-solid fa-plus"></i></span>';
+    btn.innerHTML = '<span class="icon" aria-hidden="true">+</span><span>Draw Card</span>';
     wrapper.appendChild(btn);
-    // Prefer placing the draw button next to the player's hand container
-    const handBox = document.querySelector('.player-cards-box') || document.body;
+    // Keep the action in normal hand layout, below the scrolling cards.
     handBox.appendChild(wrapper);
 
     btn.addEventListener('click', async () => {
@@ -1891,6 +1889,9 @@ function updateDrawButton(state) {
     // Show only when it's DEFENSE phase and local player is defender (defender === 0)
     const visible = state && state.turn_actor === localPlayerIndex
         && (state.phase === 'DEFENSE' || state.can_draw_to_attack);
+    const gameTable = document.querySelector('.game-table');
+    if (gameTable) gameTable.classList.toggle('has-draw-button', Boolean(visible));
+    btn.parentElement.style.display = visible ? 'flex' : 'none';
     btn.style.display = visible ? 'flex' : 'none';
     if (visible) {
         // flash when available

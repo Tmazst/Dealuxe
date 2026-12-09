@@ -180,12 +180,12 @@ def test_verified_signup_keeps_registration_credits_after_claiming_festive_e2_pa
         password='Test-only1!',
     )
 
-    assert player.promotional_credit_balance == 10.0
+    assert player.promotional_credit_balance == 50.0
     credit = Transaction.query.filter_by(
         player_id=player.id,
         transaction_type=TX_PROMOTIONAL_CREDIT,
     ).one()
-    assert credit.amount == 10.0
+    assert credit.amount == 50.0
     entry_pass = FestiveEntryPass.query.filter_by(user_id=user.id).one()
     assert entry_pass.amount == 2.0
     assert entry_pass.status == 'available'
@@ -196,7 +196,7 @@ def test_verified_signup_keeps_registration_credits_after_claiming_festive_e2_pa
     assert response.status_code == 200, response.json
     db.session.refresh(player)
     db.session.refresh(entry_pass)
-    assert player.promotional_credit_balance == 10.0
+    assert player.promotional_credit_balance == 50.0
     assert entry_pass.status == 'redeemed'
     participant = TournamentParticipant.query.filter_by(
         tournament_id=response.json['tournament']['id'],

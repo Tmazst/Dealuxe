@@ -426,6 +426,18 @@
                         <small>Non-withdrawable · valid for 30 days</small>
                     </div>
                 </div>
+                {% if account_credit_claim_status == 'available' %}
+                <div class="upload-block">
+                    <h3>Claim 50 credits</h3>
+                    <p class="upload-file">One-time credits for tournament play. Valid for 30 days from claim; cannot be withdrawn.</p>
+                    <form method="post" action="{{ url_for('user.claim_credits') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn gold" type="submit">Claim 50 credits</button>
+                    </form>
+                </div>
+                {% elif account_credit_claim_status == 'claimed' %}
+                <p class="upload-file">Your one-time 50-credit claim has been used.</p>
+                {% endif %}
                 <div class="info-row"><span>Games played</span><strong>{{ player.total_games or 0 }}</strong></div>
                 <div class="info-row"><span>Wins / Losses</span><strong>{{ player.wins or 0 }} / {{ player.losses or 0 }}</strong></div>
                 <div class="info-row"><span>Win rate</span><strong>{{ '%.1f'|format(player.win_rate or 0) }}%</strong></div>

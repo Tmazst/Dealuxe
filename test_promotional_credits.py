@@ -13,6 +13,7 @@ from database import (
     User,
     db,
 )
+from controllers.auth_controller import _complete_registration
 
 
 class PromotionalCreditWalletTests(unittest.TestCase):
@@ -43,15 +44,11 @@ class PromotionalCreditWalletTests(unittest.TestCase):
         player.promotional_credit_balance = 9.0
         self.assertEqual(player.fake_balance, 9.0)
 
-    def test_registration_grants_e10_for_30_days_and_audits_it(self):
-        response = self.client.post('/api/auth/register', json={
-            'username': 'new-player',
-            'email': 'new-player@test.com',
-            'password': 'password123',
-        })
-
-        self.assertEqual(response.status_code, 201)
-        payload = response.get_json()['player']
+    def test_registration_grants_e50_for_30_days_and_audits_it(self):
+        _user, player = _complete_registration(
+            username='new-player', email='new-player@test.com', password='password123'
+        )
+        payload = player.to_dict()
         self.assertEqual(
             payload['promotional_credit_balance'],
             GameConfig.PROMOTIONAL_CREDIT_REGISTRATION_AMOUNT,
@@ -67,10 +64,10 @@ class PromotionalCreditWalletTests(unittest.TestCase):
         transaction = Transaction.query.filter_by(
             transaction_type=TX_PROMOTIONAL_CREDIT
         ).one()
-        self.assertEqual(transaction.amount, 10.0)
+        self.assertEqual(transaction.amount, 50.0)
         self.assertEqual(transaction.balance_type, 'promotional')
         self.assertEqual(transaction.balance_before, 0.0)
-        self.assertEqual(transaction.balance_after, 10.0)
+        self.assertEqual(transaction.balance_after, 50.0)
 
     def test_expired_credit_is_replaced_not_accumulated_on_new_grant(self):
         user = User(username='expired', email='expired@test.com')

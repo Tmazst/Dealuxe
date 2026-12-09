@@ -18,8 +18,9 @@ class WalletNotificationMessageTests(unittest.TestCase):
 
     def test_first_registration_welcome_has_group_invite_only(self):
         with self.app.app_context():
-            message = _build_credit_message(10, welcome=True)
+            message = _build_credit_message(50, welcome=True)
         self.assertIn('Welcome to uMshova', message)
+        self.assertIn('received 50 credits', message)
         self.assertIn('https://chat.whatsapp.com/test-invite', message)
         self.assertNotIn('https://forms.gle/test-membership', message)
 

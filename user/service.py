@@ -9,12 +9,15 @@ from decimal import Decimal, InvalidOperation
 
 from flask import current_app
 from werkzeug.utils import secure_filename
+from sqlalchemy.exc import IntegrityError
 
+from config import GameConfig
 from database import (
     db,
     Transaction,
     Player,
     TX_WALLET_TOPUP,
+    TX_PROMOTIONAL_CREDIT,
     get_player_by_user_id,
 )
 from services.cup_qualification_service import qualification_summary
@@ -26,6 +29,58 @@ KYC_PENDING = 'pending_review'
 KYC_VERIFIED = 'verified'
 KYC_REJECTED = 'rejected'
 PENDING_TOPUP_STATUSES = ('initiated', 'pending', 'processing')
+ACCOUNT_CREDIT_CLAIM_DESCRIPTION = 'One-time account promotional credit claim'
+REGISTRATION_CREDIT_DESCRIPTION = 'Version 3 registration promotional credit'
+
+
+def account_credit_claim_status(player):
+    """Only accounts without the new signup award may claim once."""
+    if player is None:
+        return 'unavailable'
+    reference = f'account-promo-50:user:{player.user_id}'
+    if Transaction.query.filter_by(external_ref_id=reference).first() is not None:
+        return 'claimed'
+    signup_award = Transaction.query.filter_by(
+        player_id=player.id,
+        transaction_type=TX_PROMOTIONAL_CREDIT,
+        description=REGISTRATION_CREDIT_DESCRIPTION,
+    ).filter(Transaction.amount >= GameConfig.PROMOTIONAL_CREDIT_ACCOUNT_CLAIM_AMOUNT).first()
+    if signup_award is not None:
+        return 'signup_awarded'
+    return 'available'
+
+
+def claim_account_credits(user_id):
+    """Atomically grant the one-time 50-credit account offer."""
+    player = Player.query.filter_by(user_id=user_id).with_for_update().one_or_none()
+    status = account_credit_claim_status(player)
+    if status != 'available':
+        return status
+    reference = f'account-promo-50:user:{user_id}'
+    amount = GameConfig.PROMOTIONAL_CREDIT_ACCOUNT_CLAIM_AMOUNT
+    balance_before = round(float(player.promotional_credit_balance or 0.0), 2)
+    if not player.has_active_promotional_credits():
+        balance_before = 0.0
+    player.grant_promotional_credits(amount, commit=False)
+    db.session.add(Transaction(
+        player_id=player.id,
+        external_ref_id=reference,
+        status='completed',
+        transaction_type=TX_PROMOTIONAL_CREDIT,
+        amount=amount,
+        balance_type='promotional',
+        balance_before=balance_before,
+        balance_after=player.promotional_credit_balance,
+        description=ACCOUNT_CREDIT_CLAIM_DESCRIPTION,
+    ))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if Transaction.query.filter_by(external_ref_id=reference).first() is not None:
+            return 'claimed'
+        raise
+    return 'granted'
 
 
 def upload_dir(user_id):

@@ -201,7 +201,9 @@ def queue_offline_match_start(tournament, room, starter_id, socketio):
         f'Time per turn: {minutes} minutes. If you miss your turn, the opportunity passes '
         'without cards being played. If you do not defend, your opponent '
         'can attack again and may win when their hand meets the winning conditions.\n\n'
-        f'Join your match: {base}/game/{room.room_code}'
+        f'Join your match: {base}/game/{room.room_code}\n\n'
+        'You can also play in Arena Mode with a keyboard, gamepad, or on-screen '
+        f'buttons on a mobile phone: {base}/arena?tournament_id={tournament.id}'
     )
     row = WalletNotification(user_id=opponent_id, event_type='offline_match_start',
                              event_key=key, recipient_chat_id=chat_id,

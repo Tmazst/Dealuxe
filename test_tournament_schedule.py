@@ -126,6 +126,8 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
             self.assertIn('4 minutes', row.message_body)
             self.assertIn('player1', row.message_body)
             self.assertIn('/game/ABC123', row.message_body)
+            self.assertIn(f'/arena?tournament_id={tournament.id}', row.message_body)
+            self.assertIn('keyboard, gamepad, or on-screen buttons', row.message_body)
             db.session.flush()
             again = queue_offline_match_start(tournament, room, self.users[0].id, socket)
             self.assertEqual(row.id, again.id)

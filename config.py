@@ -764,7 +764,8 @@ class GameConfig:
     ALLOWED_UPLOAD_EXTENSIONS = {'png', 'jpg', 'jpeg', 'pdf'}
     
     # Registered-user promotional credits (Version 3 pilot wallet).
-    PROMOTIONAL_CREDIT_REGISTRATION_AMOUNT = 10.0
+    PROMOTIONAL_CREDIT_REGISTRATION_AMOUNT = 50.0
+    PROMOTIONAL_CREDIT_ACCOUNT_CLAIM_AMOUNT = 50.0
     PROMOTIONAL_CREDIT_DURATION_DAYS = 30
 
     # Guest/in-memory practice settings. These remain separate from the

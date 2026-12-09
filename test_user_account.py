@@ -13,7 +13,7 @@ from unittest.mock import patch
 os.environ['ENV'] = 'development'
 
 from app import app
-from database import db, User, Player, Transaction, TX_WALLET_TOPUP, get_player_by_user_id
+from database import db, User, Player, Transaction, TX_PROMOTIONAL_CREDIT, TX_WALLET_TOPUP, get_player_by_user_id
 from services.contact_validator import ContactValidationError, ContactValidator
 
 
@@ -103,6 +103,60 @@ class TestUserAccount(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn(b'My Account', r.data)
         self.assertIn(b'+26876000000', r.data)
+
+    def test_existing_player_claims_50_credits_once_for_30_days(self):
+        self._login(self.user)
+        self.assertIn(b'Claim 50 credits', self.client.get('/account').data)
+        response = self.client.post('/account/claim-credits', follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'50 credits added', response.data)
+        player = get_player_by_user_id(self.user.id)
+        self.assertEqual(player.promotional_credit_balance, 50.0)
+        self.assertGreater(player.promotional_credit_expires_at - datetime.utcnow(), timedelta(days=29))
+        self.assertLessEqual(player.promotional_credit_expires_at - datetime.utcnow(), timedelta(days=30))
+        claim = Transaction.query.filter_by(external_ref_id=f'account-promo-50:user:{self.user.id}').one()
+        self.assertEqual(claim.amount, 50.0)
+        self.assertEqual(claim.balance_before, 0.0)
+        self.assertEqual(claim.balance_after, 50.0)
+        self.assertNotIn(b'Claim 50 credits</button>', response.data)
+
+        again = self.client.post('/account/claim-credits', follow_redirects=True)
+        self.assertIn(b'already claimed', again.data)
+        self.assertEqual(player.promotional_credit_balance, 50.0)
+        self.assertEqual(Transaction.query.filter_by(external_ref_id=claim.external_ref_id).count(), 1)
+
+    def test_new_signup_award_blocks_account_claim_even_when_spent(self):
+        player = get_player_by_user_id(self.other.id)
+        db.session.add(Transaction(
+            player_id=player.id, transaction_type=TX_PROMOTIONAL_CREDIT,
+            amount=50.0, balance_type='promotional', balance_before=0.0,
+            balance_after=50.0, description='Version 3 registration promotional credit',
+        ))
+        db.session.commit()
+        self._login(self.other)
+        self.assertNotIn(b'Claim 50 credits</button>', self.client.get('/account').data)
+        response = self.client.post('/account/claim-credits', follow_redirects=True)
+        self.assertIn(b'already received the 50-credit signup award', response.data)
+        self.assertEqual(player.promotional_credit_balance, 0.0)
+
+    def test_account_claim_adds_to_unexpired_legacy_credits(self):
+        player = get_player_by_user_id(self.user.id)
+        player.promotional_credit_expires_at = datetime.utcnow() + timedelta(days=5)
+        db.session.commit()
+        self._login(self.user)
+
+        self.client.post('/account/claim-credits')
+
+        self.assertEqual(player.promotional_credit_balance, 60.0)
+        claim = Transaction.query.filter_by(external_ref_id=f'account-promo-50:user:{self.user.id}').one()
+        self.assertEqual(claim.balance_before, 10.0)
+        self.assertEqual(claim.balance_after, 60.0)
+        self.assertGreater(player.promotional_credit_expires_at - datetime.utcnow(), timedelta(days=29))
+
+    def test_credit_claim_requires_login(self):
+        response = self.client.post('/account/claim-credits')
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/login', response.headers['Location'])
 
     def test_account_page_populates_hybrid_profile_choices_when_enabled(self):
         original = {

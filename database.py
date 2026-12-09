@@ -620,7 +620,7 @@ class Player(db.Model):
 
         now = datetime.utcnow()
         current = float(self.promotional_credit_balance or 0.0)
-        if self.promotional_credit_expires_at and self.promotional_credit_expires_at <= now:
+        if self.promotional_credit_expires_at is None or self.promotional_credit_expires_at <= now:
             current = 0.0
 
         self.promotional_credit_balance = amount if replace else round(current + amount, 2)
@@ -631,7 +631,7 @@ class Player(db.Model):
         return self.promotional_credit_balance
 
     def grant_registration_promotional_credits(self, *, commit=True):
-        """Apply the approved one-time E10 registration grant."""
+        """Apply the one-time registration promotional-credit grant."""
         from config import GameConfig
         return self.grant_promotional_credits(
             GameConfig.get_registration_promotional_credit(),
