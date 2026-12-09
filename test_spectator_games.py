@@ -417,6 +417,9 @@ class SpectatorGamesTest(unittest.TestCase):
         response = self.guest.get('/arena')
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'uMshova Dealuxe Live', response.data)
+        scoped_page = self.guest.get(f'/arena?tournament_id={self.tournament.id}')
+        self.assertIn(f'data-tournament-id="{self.tournament.id}"'.encode(), scoped_page.data)
+        self.assertEqual(self.guest.get('/api/arena?tournament_id=invalid').status_code, 400)
         payload = self.guest.get('/api/arena').get_json()
         self.assertEqual(payload['scene'], 'gameplay')
         self.assertFalse(payload['hands_visible'])
@@ -492,6 +495,9 @@ class SpectatorGamesTest(unittest.TestCase):
         client = self.client(self.users[0])
         self.assertEqual(client.get('/api/arena/player').get_json()['scene'], 'assigned')
         self.assertEqual(self.guest.get('/api/arena').get_json()['room_code'], 'FEATURED')
+        waiting = self.guest.get(f'/api/arena?tournament_id={self.tournament.id}').get_json()
+        self.assertEqual(waiting['scene'], 'upcoming')
+        self.assertEqual(waiting['upcoming_tournament']['name'], self.tournament.tournament_name)
         self.match.status = self.room.status = 'in_progress'
         db.session.commit()
 
@@ -509,6 +515,11 @@ class SpectatorGamesTest(unittest.TestCase):
         }, callback=True)['ok'])
         self.assertEqual(client.get('/api/arena/player').get_json()['attack_card'], '7♥')
         self.assertEqual(client.get('/api/arena').get_json()['room_code'], 'FEATURED')
+        scoped = self.guest.get(f'/api/arena?tournament_id={self.tournament.id}').get_json()
+        self.assertEqual(scoped['room_code'], self.room.room_code)
+        other_event = client.get(f'/api/arena/player?tournament_id={featured.id}').get_json()
+        self.assertEqual(other_event['room_code'], 'FEATURED')
+        self.assertNotIn('player', other_event)
         self.assertEqual(db.session.get(LiveBroadcastSettings, 1).match_id, match.id)
 
     def test_live_controls_play_through_the_existing_socket_and_reject_stale_moves(self):

@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{{ stylesheet_url('css/live-broadcast.css') }}">
 </head>
 <body>
-<main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}'{% if broadcast_only %} data-broadcast-only{% endif %} aria-live="polite">
+<main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}'{% if broadcast_only %} data-broadcast-only{% endif %}{% if arena_tournament_id %} data-tournament-id="{{ arena_tournament_id }}"{% endif %} aria-live="polite">
     <div class="broadcast-frame">
         <div class="arena-glow" aria-hidden="true"></div>
         <header class="broadcast-header">

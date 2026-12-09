@@ -37,7 +37,7 @@ class Element {
     remove() {}
 }
 
-export async function run(playerSource, broadcastSource, oggSupported = true) {
+export async function run(playerSource, broadcastSource, oggSupported = true, tournamentId = null) {
     const nodes = new Map();
     const node = id => {
         if (!nodes.has(id)) nodes.set(id, new Element());
@@ -49,6 +49,7 @@ export async function run(playerSource, broadcastSource, oggSupported = true) {
         return element;
     });
     node('live-player-controls').querySelectorAll = () => controls;
+    if (tournamentId !== null) node('live-broadcast').dataset.tournamentId = String(tournamentId);
     node('draw-stack').querySelector = () => node('draw-card-back');
     node('arena-music').dataset.srcOgg = '/static/audio/teddy-bear.ogg';
     node('arena-music').dataset.srcMp3 = '/static/audio/teddy-bear-128k.mp3';
@@ -114,7 +115,7 @@ export async function run(playerSource, broadcastSource, oggSupported = true) {
     const refresh = intervals[5000];
     await refresh();
     assert.equal(node('arena-music').src, undefined, 'Music is not requested before audio unlock');
-    assert.equal(paths.at(-1), '/api/arena/player');
+    assert.equal(paths.at(-1), '/api/arena/player' + (tournamentId === null ? '' : `?tournament_id=${tournamentId}`));
     assert.equal(node('player-name-1').textContent, 'Lwazi', 'Seat zero is at the bottom');
     assert.equal(node('hand-0').lastElementChild.attributes.get('aria-label'), 'Face-down card');
     assert.equal(node('hand-1').lastElementChild.attributes.get('aria-label'), 'Q♥');

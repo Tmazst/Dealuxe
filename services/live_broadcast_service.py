@@ -118,7 +118,26 @@ def select_live_match(settings=None):
     return chosen
 
 
-def _upcoming_tournament(settings):
+def select_tournament_live_match(tournament_id, settings):
+    """Select an active match for one arena link without changing broadcast settings."""
+    selected = db.session.get(TournamentMatch, settings.match_id) if settings.match_id else None
+    if selected and selected.tournament_id == tournament_id and _eligible(selected):
+        return selected
+    query = TournamentMatch.query.filter_by(tournament_id=tournament_id).filter(
+        TournamentMatch.status.in_(('in_progress', 'paused'))
+    )
+    candidates = [match for match in query.all() if _eligible(match)]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda match: (
+        _round_priority(match, settings),
+        match.started_at or datetime.max,
+        match.id,
+    ))
+    return candidates[0]
+
+
+def _upcoming_tournament(settings, tournament_id=None):
     registered = db.session.query(
         TournamentParticipant.tournament_id,
         db.func.count().label('total'),
@@ -128,8 +147,8 @@ def _upcoming_tournament(settings):
     query = db.session.query(Tournament, User.username, joined.label('joined')).outerjoin(
         registered, registered.c.tournament_id == Tournament.id,
     ).outerjoin(User, User.id == Tournament.creator_id)
-    if settings.tournament_id:
-        query = query.filter(Tournament.id == settings.tournament_id)
+    if tournament_id is not None or settings.tournament_id:
+        query = query.filter(Tournament.id == (tournament_id if tournament_id is not None else settings.tournament_id))
 
     row = query.filter(Tournament.status == 'open').order_by(
         seats_left, Tournament.created_at, Tournament.id,
@@ -143,6 +162,9 @@ def _upcoming_tournament(settings):
         row = query.filter(Tournament.status == 'in_progress', has_scheduled_match).order_by(
             Tournament.started_at, Tournament.id,
         ).first()
+    if row is None and tournament_id is not None:
+        # A scoped watch link should keep showing its tournament between matches.
+        row = query.filter(Tournament.status == 'in_progress').first()
     if row is None:
         return None
 
@@ -263,7 +285,7 @@ def _assigned_matches(user_id):
     )
 
 
-def _select_player_match(user_id, *, include_result=False):
+def _select_player_match(user_id, *, include_result=False, tournament_id=None):
     if user_id is None:
         return None
     active = and_(TournamentMatch.status.in_(('in_progress', 'paused')),
@@ -274,7 +296,10 @@ def _select_player_match(user_id, *, include_result=False):
             TournamentMatch.status == 'completed', GameRoom.status == 'completed',
             GameRoom.completed_at >= datetime.utcnow() - timedelta(seconds=10),
         ))
-    return _assigned_matches(user_id).join(GameRoom, GameRoom.id == TournamentMatch.game_room_id).filter(
+    query = _assigned_matches(user_id)
+    if tournament_id is not None:
+        query = query.filter(TournamentMatch.tournament_id == tournament_id)
+    return query.join(GameRoom, GameRoom.id == TournamentMatch.game_room_id).filter(
         eligible, GameRoom.is_tournament_game.is_(True), GameRoom.game_id.isnot(None),
         GameRoom.tournament_id == TournamentMatch.tournament_id,
         GameRoom.player1_id == TournamentMatch.player1_id, GameRoom.player2_id == TournamentMatch.player2_id,
@@ -287,14 +312,17 @@ def _select_player_match(user_id, *, include_result=False):
 
 def assigned_arena_player_seat(room, user_id):
     """Authorize arena actions against the player's match, independent of the broadcast."""
-    match = _select_player_match(user_id)
+    match = _select_player_match(user_id, tournament_id=room.tournament_id)
     if not match or match.game_room_id != room.id:
         return None
     return 0 if match.player1_id == user_id else 1
 
 
-def _scheduled_assignment(user_id):
-    match = _assigned_matches(user_id).filter(
+def _scheduled_assignment(user_id, tournament_id=None):
+    query = _assigned_matches(user_id)
+    if tournament_id is not None:
+        query = query.filter(TournamentMatch.tournament_id == tournament_id)
+    match = query.filter(
         TournamentMatch.status == 'scheduled',
         Tournament.status.in_(('locked', 'in_progress')),
     ).order_by(TournamentMatch.scheduled_for, TournamentMatch.id).first()
@@ -323,7 +351,7 @@ def live_turn_token(room, state, seat):
     return sha256(json.dumps(revision).encode()).hexdigest()
 
 
-def get_live_payload(manager, *, player_id=None):
+def get_live_payload(manager, *, player_id=None, tournament_id=None):
     settings = get_live_settings()
     base = {
         'feature': 'uMshova Dealuxe Live',
@@ -331,14 +359,15 @@ def get_live_payload(manager, *, player_id=None):
         'settings': settings_dict(settings),
         'generated_at': datetime.utcnow().isoformat() + 'Z',
     }
-    personal_match = _select_player_match(player_id, include_result=True)
+    personal_match = _select_player_match(player_id, include_result=True, tournament_id=tournament_id)
     if personal_match is None and player_id is not None:
-        assignment = _scheduled_assignment(player_id)
+        assignment = _scheduled_assignment(player_id, tournament_id=tournament_id)
         if assignment:
             return {**base, 'scene': 'assigned', 'assignment': assignment}
-    match = personal_match or select_live_match(settings)
+    match = personal_match or (select_tournament_live_match(tournament_id, settings)
+                               if tournament_id is not None else select_live_match(settings))
     if match is None:
-        upcoming = _upcoming_tournament(settings)
+        upcoming = _upcoming_tournament(settings, tournament_id=tournament_id)
         if upcoming:
             base.update(scene='upcoming', upcoming_tournament=upcoming)
         return base

@@ -3,6 +3,8 @@
     const root = document.getElementById('live-broadcast');
     const transports = JSON.parse(root.dataset.transports || '["polling","websocket"]');
     const broadcastOnly = root.hasAttribute('data-broadcast-only');
+    const arenaApiSuffix = root.dataset.tournamentId
+        ? '?tournament_id=' + encodeURIComponent(root.dataset.tournamentId) : '';
     const state = {
         payload: null, playerSeat: null, selections: [[], []], tableKey: null, sceneAfter: 0,
     };
@@ -354,7 +356,7 @@
         progress.max = tournament.capacity;
         progress.value = tournament.joined;
         if (tournament.started) {
-            text('upcoming-status', 'Waiting for players to start the match');
+            text('upcoming-status', 'Waiting for the next match');
         } else if (tournament.seats_left === 0) {
             text('upcoming-status', 'Seats filled · awaiting tournament start');
         } else {
@@ -454,13 +456,13 @@
         const privateRequest = playerEndpoint;
         try {
             const options = {cache:'no-store', credentials:'same-origin'};
-            let response = await fetch(privateRequest ? '/api/arena/player' : '/api/arena', options);
+            let response = await fetch((privateRequest ? '/api/arena/player' : '/api/arena') + arenaApiSuffix, options);
             if (privateRequest && response.status === 401) {
                 if (!active || request < latestRendered) return;
                 latestRendered = request;
                 playerEndpoint = false;
                 hidePrivateHand();
-                response = await fetch('/api/arena', options);
+                response = await fetch('/api/arena' + arenaApiSuffix, options);
             }
             if (!response.ok) throw new Error('Live table unavailable');
             const payload = await response.json();

@@ -30,6 +30,42 @@
             margin: 0 0 15px 0;
         }
 
+        .bracket-view-switch {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            width: min(100%, 290px);
+            margin: 18px auto 0;
+            padding: 4px;
+            border: 1px solid var(--glass-strong);
+            border-radius: 12px;
+            background: var(--glass);
+        }
+
+        .bracket-view-switch > * {
+            display: grid;
+            place-items: center;
+            min-height: 44px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            color: var(--muted);
+            font-size: 0.88rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .bracket-view-switch [aria-current="page"] {
+            background: var(--accent-1);
+            color: #fff;
+        }
+
+        .bracket-view-switch a:hover,
+        .bracket-view-switch a:focus-visible {
+            background: var(--glass-strong);
+            color: #fff;
+        }
+
+        .bracket-view-switch a:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
         .bracket-info {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -576,6 +612,10 @@
             {% include '_account_widget.html' %}
             <h1>🏆 TOURNAMENT BRACKET</h1>
             <p id="tournament-name" style="color: var(--muted); margin: 10px 0;">Tournament Name</p>
+            <nav class="bracket-view-switch" aria-label="Bracket and live arena navigation">
+                <span aria-current="page">Bracket</span>
+                <a href="{{ url_for('spectator.live_broadcast', tournament_id=tournament_id) }}" aria-label="Open this tournament in the live arena">Live Arena</a>
+            </nav>
         </div>
 
         <!-- Info Cards -->

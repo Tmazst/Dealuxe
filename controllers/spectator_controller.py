@@ -9,6 +9,15 @@ from services.live_broadcast_service import LIVE_CHANNEL, get_live_payload
 spectator_bp = Blueprint('spectator', __name__)
 
 
+def _arena_tournament_id():
+    value = request.args.get('tournament_id')
+    if value is None:
+        return None
+    if not value.isdecimal() or int(value) <= 0:
+        abort(400)
+    return int(value)
+
+
 @spectator_bp.get('/live')
 def legacy_live_broadcast():
     if request.args.get('view') == 'broadcast':
@@ -19,9 +28,10 @@ def legacy_live_broadcast():
 @spectator_bp.get('/arena')
 def live_broadcast():
     broadcast_only = request.args.get('view') == 'broadcast'
+    tournament_id = _arena_tournament_id()
     response = current_app.make_response(render_template(
         'live_broadcast.html', signed_in=bool(session.get('user_id')) and not broadcast_only,
-        broadcast_only=broadcast_only,
+        broadcast_only=broadcast_only, arena_tournament_id=tournament_id,
     ))
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Robots-Tag'] = 'noindex, nofollow'
@@ -49,8 +59,10 @@ def live_player_state():
 
 
 def _live_response(player_id=None):
+    tournament_id = _arena_tournament_id()
     try:
-        payload = get_live_payload(current_app.extensions['game_manager'], player_id=player_id)
+        payload = get_live_payload(current_app.extensions['game_manager'], player_id=player_id,
+                                   tournament_id=tournament_id)
     except Exception:
         current_app.logger.exception('Live broadcast state unavailable')
         return jsonify({'error': 'Live broadcast is temporarily unavailable'}), 503
