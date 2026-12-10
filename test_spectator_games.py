@@ -117,6 +117,35 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertEqual(self.room.current_turn_player, self.users[0].id)
         self.assertEqual([len(player.hand) for player in manager.get_game(self.game_id).players], [6, 6])
 
+    def test_skip_before_opponent_joins_preserves_their_full_selection_window(self):
+        manager.delete_game(self.game_id)
+        self.game_id, _ = manager.create_game('local', card_count=8, game_level=2)
+        self.room.game_id = self.game_id
+        self.room.current_turn_player = None
+        self.room.turn_deadline = None
+        self.room.player1_connected = self.room.player2_connected = False
+        self.tournament.game_level = 2
+        db.session.commit()
+
+        first = self.socket(self.users[0])
+        first.emit('reconnect_to_room', {'room_code': 'WATCH1'})
+        self.assertIsNone(self.room.turn_deadline)
+        self.assertTrue(first.emit('game_action', {
+            'room_code': 'WATCH1', 'action': 'skip_starting', 'data': {},
+        }, callback=True)['ok'])
+        self.assertEqual(manager.get_game(self.game_id).state.phase, 'SETUP')
+
+        second = self.socket(self.users[1])
+        second.emit('reconnect_to_room', {'room_code': 'WATCH1'})
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), 30, delta=2)
+        chosen = ['A', '2', 'Q', '4', '5', '6', '7', '8']
+        self.assertTrue(second.emit('game_action', {
+            'room_code': 'WATCH1', 'action': 'select_starting', 'data': {'ranks': chosen},
+        }, callback=True)['ok'])
+        engine = manager.get_game(self.game_id)
+        self.assertEqual([card.rank for card in engine.players[1].hand], chosen)
+        self.assertEqual(engine.state.phase, 'ATTACK')
+
     def test_advanced_claim_has_seven_second_response_and_wrong_defense_penalty(self):
         self.tournament.game_level = 2
         self.engine.state.game_level = 2
@@ -154,6 +183,26 @@ class SpectatorGamesTest(unittest.TestCase):
             'room_code': 'WATCH1', 'action': 'draw', 'data': {},
         }, callback=True)['ok'])
         self.assertEqual(manager.get_game(self.game_id).state.winner, 0)
+
+    def test_four_left_after_five_attack_has_no_automatic_penalty(self):
+        self.tournament.game_level = 2
+        self.engine.state.game_level = 2
+        self.engine.players[0].hand = [Card('5', '♥', 5), Card('4', '♦', 4)]
+        self.engine.players[1].hand = [Card('2', '♣', 2), Card('3', '♠', 3), Card('7', '♥', 7)]
+        manager.update_game(self.game_id, self.engine)
+        db.session.commit()
+        attacker, defender = self.socket(self.users[0]), self.socket(self.users[1])
+        self.assertTrue(attacker.emit('game_action', {
+            'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0},
+        }, callback=True)['ok'])
+        state = manager.get_game(self.game_id).get_state()
+        self.assertIsNone(state['claim_eligible'])
+        self.assertIsNone(state['official_event'])
+        self.assertEqual(len(manager.get_game(self.game_id).players[0].hand), 1)
+        self.assertTrue(defender.emit('game_action', {
+            'room_code': 'WATCH1', 'action': 'defend', 'data': {'card_indices': [0, 1]},
+        }, callback=True)['ok'])
+        self.assertIsNone(manager.get_game(self.game_id).state.official_event)
 
     def test_advanced_selection_deadline_keeps_partial_picks_and_starts_match(self):
         manager.delete_game(self.game_id)

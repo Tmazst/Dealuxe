@@ -2383,10 +2383,10 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
     if not match.started_at:
         match.started_at = datetime.utcnow()
 
-    deadline = datetime.utcnow() + timedelta(
-        seconds=30 if tournament.game_level == 2 else room.turn_duration_seconds
-    )
-    room.turn_deadline = deadline
+    # Level 2 setup begins when both players have reached the match, so neither
+    # player's selection window can expire before they see it.
+    room.turn_deadline = (None if tournament.game_level == 2 else
+                          datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds))
     if tournament.game_level == 2:
         room.current_turn_player = None
 

@@ -8,6 +8,8 @@
 .starting-hand-ranks button { min-height: 49px; border: 1px solid #bca8dd; border-radius: 9px; background: #412962; color: white; font: inherit; font-weight: 800; cursor: pointer; }
 .starting-hand-ranks button[aria-pressed="true"] { border-color: #ffe083; background: #7547a2; }
 .starting-hand-status { min-height: 22px; color: #ffe083; font-weight: 700; }
+.starting-hand-countdown { margin: 8px 0; color: #40dcca; font-size: clamp(1.25rem, 5vw, 1.8rem); font-weight: 900; font-variant-numeric: tabular-nums; }
+.starting-hand-countdown.urgent { color: #ff9a9a; }
 .starting-hand-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .starting-hand-actions button { flex: 1 1 150px; min-height: 44px; border: 0; border-radius: 9px; background: #f4c95f; color: #25143d; font: inherit; font-weight: 800; cursor: pointer; }
 .starting-hand-actions button + button { background: #d3c5e8; }

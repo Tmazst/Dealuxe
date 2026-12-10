@@ -224,3 +224,5 @@ test_hybrid_panel.py
 test_hybrid_panel.py
 test_spectator_games.py
 test_spectator_games.py
+test_spectator_games.py
+test_tournament_schedule.py

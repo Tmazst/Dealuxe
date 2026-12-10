@@ -65,6 +65,28 @@ def test_claimed_attack_wins_if_defender_draws_or_does_not_respond():
         assert result['game_over'] and result['winner'] == 0
 
 
+def test_attacking_with_five_and_leaving_four_does_not_trigger_a_penalty_without_claim():
+    engine = advanced_engine()
+    engine.players[0].hand = hand('5', '4')
+    engine.players[1].hand = hand('2', '3', '7')
+    assert engine.attack(0, 0)['ok']
+    assert engine.state.claim_eligible is None
+    assert len(engine.players[0].hand) == 1
+    assert engine.defend(1, [0, 1])['success']
+    assert engine.state.official_event is None
+    assert not engine.state.game_over
+
+
+def test_explicit_wrong_claim_after_five_attack_still_draws_a_penalty_card():
+    engine = advanced_engine()
+    engine.players[0].hand = hand('5', '4')
+    engine.players[1].hand = hand('2', '3', '7')
+    assert engine.attack(0, 0)['ok']
+    assert engine.claim_win(0)['penalty'] == 'wrong_claim'
+    assert len(engine.players[0].hand) == 2
+    assert engine.state.official_event['offender'] == 0
+
+
 def test_unclaimed_attack_is_forfeited_when_defender_draws():
     engine = advanced_engine()
     engine.players[0].hand = hand('Q', 'A', '2')

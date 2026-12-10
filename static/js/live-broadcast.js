@@ -205,6 +205,10 @@
             ['sine', 659, 659, 0.18, 0.35, 0.10],
             ['sine', 784, 784, 0.36, 0.48, 0.10],
         ],
+        referee: [
+            ['sine', 760, 1140, 0, 0.16, 0.10],
+            ['sine', 980, 740, 0.21, 0.19, 0.08],
+        ],
     };
     const audioButton = $('live-audio-unlock');
     const music = $('arena-music');
@@ -278,6 +282,7 @@
             oscillator.stop(stop);
         }
     }
+    window.playOfficialCue = () => playSound('referee');
 
     function unlockOnInteraction(event) {
         if (event.target !== audioButton) resumeAudio();

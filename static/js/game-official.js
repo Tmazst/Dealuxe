@@ -4,6 +4,40 @@
     let backdrop;
     let previousFocus;
 
+    function playRefereeSound() {
+        if (typeof window.playOfficialCue === 'function') {
+            window.playOfficialCue();
+            return;
+        }
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        if (!Audio) return;
+        try {
+            const context = new Audio();
+            const play = () => {
+                const now = context.currentTime;
+                for (const [from, to, offset, duration] of [[760, 1140, 0, 0.16], [980, 740, 0.21, 0.19]]) {
+                    const start = now + offset;
+                    const stop = start + duration;
+                    const tone = context.createOscillator();
+                    const volume = context.createGain();
+                    tone.type = 'sine';
+                    tone.frequency.setValueAtTime(from, start);
+                    tone.frequency.exponentialRampToValueAtTime(to, stop);
+                    volume.gain.setValueAtTime(0.001, start);
+                    volume.gain.exponentialRampToValueAtTime(0.09, start + 0.01);
+                    volume.gain.exponentialRampToValueAtTime(0.001, stop);
+                    tone.connect(volume);
+                    volume.connect(context.destination);
+                    tone.start(start);
+                    tone.stop(stop);
+                }
+                setTimeout(() => context.close(), 650);
+            };
+            if (context.state === 'running') play();
+            else context.resume().then(play).catch(() => context.close());
+        } catch (_) { /* The ruling remains visible if audio is unavailable. */ }
+    }
+
     function ensureModal() {
         if (backdrop) return backdrop;
         backdrop = document.createElement('div');
@@ -45,6 +79,7 @@
         penaltyElement.hidden = !penalty;
         layer.hidden = false;
         layer.querySelector('.game-official-close').focus();
+        playRefereeSound();
     }
 
     document.addEventListener('keydown', event => {

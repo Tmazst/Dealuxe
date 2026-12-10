@@ -136,7 +136,7 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
             self.assertEqual(room.card_count, 8)
             self.assertEqual(room.turn_duration_seconds, 60)
             self.assertEqual(app.extensions['game_manager'].get_game(room.game_id).state.phase, 'SETUP')
-            self.assertAlmostEqual((room.turn_deadline - datetime.utcnow()).total_seconds(), 30, delta=5)
+            self.assertIsNone(room.turn_deadline)
 
             self._login(self.users[2])
             basic = self.client.post('/api/tournaments/create', json={

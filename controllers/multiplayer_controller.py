@@ -19,7 +19,7 @@ from services.spectator_service import (
     masked_player_state, public_action_result, player_action_result, action_result_data,
     public_played_cards, publish_spectator_update,
 )
-from services.live_broadcast_service import assigned_arena_player_seat, live_turn_token
+from services.live_broadcast_service import LIVE_CHANNEL, assigned_arena_player_seat, live_turn_token
 
 
 # In-memory room cache for fast access
@@ -795,7 +795,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'is_my_turn': is_my_turn,
                 'action': action_type,
                 'result': player_action_result(result, pid == user_id),
-                'turn_deadline': room.turn_deadline.isoformat(),
+                'turn_deadline': room.turn_deadline.isoformat() if room.turn_deadline else None,
                 'bet_total': (room.bet_amount or 0) * 2
             }, room=f"user_{pid}")
             print(f"[MULTIPLAYER] Emitted game_update to user_{pid}")
@@ -942,11 +942,34 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 emit('error', {'message': 'Invalid player'})
                 return
             
+            setup_clock_started = False
+            if (room.is_tournament_game and room.turn_deadline is None
+                    and room.player1_connected and room.player2_connected and room.game_id):
+                try:
+                    setup_engine = game_manager.get_game(room.game_id)
+                    if (setup_engine.state.game_level == 2 and setup_engine.state.phase == 'SETUP'):
+                        room.turn_deadline = datetime.utcnow() + timedelta(seconds=30)
+                        setup_clock_started = True
+                except KeyError:
+                    pass
             db.session.commit()
             
             # Rejoin rooms
             join_room(room_code)
             join_room(f"user_{user_id}")
+            if setup_clock_started:
+                setup_state = setup_engine.get_state()
+                for setup_seat, setup_user_id in enumerate((room.player1_id, room.player2_id)):
+                    socketio.emit('game_update', {
+                        'game_state': live_player_state(setup_state, setup_seat),
+                        'player_index': setup_seat,
+                        'actor_index': None,
+                        'is_my_turn': False,
+                        'turn_deadline': room.turn_deadline.isoformat(),
+                        'room_code': room_code,
+                        'game_id': room.game_id,
+                    }, room=f'user_{setup_user_id}')
+                socketio.emit('live_refresh', {'room_code': room_code}, room=LIVE_CHANNEL)
 
             if live_arena:
                 # The arena fetches its own scoped snapshot. Joining for
