@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta
 import uuid
 
@@ -104,6 +105,77 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
         engine = app.extensions['game_manager'].get_game(room.game_id)
         self.assertEqual([len(player.hand) for player in engine.players], [8, 8])
 
+    def test_host_can_select_advanced_level_and_basic_remains_default(self):
+        with patch.dict(app.config, ADVANCED_GAME_ENABLED=True, REAL_MONEY_ENABLED=True), patch('controllers.tournament_controller._charge_tournament_entry',
+                   return_value=(True, {'payment_method': 'wallet'})):
+            self._login(self.users[0])
+            advanced = self.client.post('/api/tournaments/create', json={
+                'tournament_type': 'standard', 'game_level': 2,
+            })
+            self.assertEqual(advanced.status_code, 200, advanced.get_json())
+            tournament = advanced.get_json()['tournament']
+            self.assertEqual(tournament['game_level'], 2)
+            self.assertEqual(tournament['card_count'], 8)
+            self.assertEqual(tournament['turn_duration_seconds'], 60)
+            self.assertEqual(db.session.get(Tournament, tournament['id']).game_level, 2)
+            from controllers.tournament_controller import _create_match_for_bracket, start_tournament_match_helper
+            from database import GameRoom
+            bracket = TournamentBracket(
+                tournament_id=tournament['id'], round_number=1,
+                round_name='Semi-Final', match_number=1,
+                player1_id=self.users[0].id, player2_id=self.users[1].id,
+            )
+            db.session.add(bracket)
+            db.session.flush()
+            match = _create_match_for_bracket(bracket, db.session.get(Tournament, tournament['id']))
+            _, payload, code = start_tournament_match_helper(
+                tournament['id'], match.id, user_id=self.users[0].id,
+            )
+            self.assertEqual(code, 200, payload)
+            room = db.session.get(GameRoom, match.game_room_id)
+            self.assertEqual(room.card_count, 8)
+            self.assertEqual(room.turn_duration_seconds, 60)
+            self.assertEqual(app.extensions['game_manager'].get_game(room.game_id).state.phase, 'SETUP')
+            self.assertAlmostEqual((room.turn_deadline - datetime.utcnow()).total_seconds(), 30, delta=5)
+
+            self._login(self.users[2])
+            basic = self.client.post('/api/tournaments/create', json={
+                'tournament_type': 'standard',
+            })
+            self.assertEqual(basic.status_code, 200, basic.get_json())
+            self.assertEqual(basic.get_json()['tournament']['game_level'], 1)
+            self.assertEqual(basic.get_json()['tournament']['card_count'], 8)
+            self.assertEqual(basic.get_json()['tournament']['turn_duration_seconds'], 300)
+            basic_tournament = db.session.get(Tournament, basic.get_json()['tournament']['id'])
+            basic_bracket = TournamentBracket(
+                tournament_id=basic_tournament.id, round_number=1,
+                round_name='Semi-Final', match_number=1,
+                player1_id=self.users[2].id, player2_id=self.users[3].id,
+            )
+            db.session.add(basic_bracket)
+            db.session.flush()
+            basic_match = _create_match_for_bracket(basic_bracket, basic_tournament)
+            _, basic_payload, basic_code = start_tournament_match_helper(
+                basic_tournament.id, basic_match.id, user_id=self.users[2].id,
+            )
+            self.assertEqual(basic_code, 200, basic_payload)
+            basic_room = db.session.get(GameRoom, basic_match.game_room_id)
+            self.assertEqual(basic_room.card_count, 8)
+            self.assertEqual(basic_room.turn_duration_seconds, 300)
+            self.assertAlmostEqual((basic_room.turn_deadline - datetime.utcnow()).total_seconds(), 300, delta=5)
+            basic_engine = app.extensions['game_manager'].get_game(basic_room.game_id)
+            self.assertEqual(basic_engine.state.phase, 'ATTACK')
+            self.assertEqual([len(player.hand) for player in basic_engine.players], [8, 8])
+            invalid = self.client.post('/api/tournaments/create', json={
+                'tournament_type': 'standard', 'game_level': 3,
+            })
+            self.assertEqual(invalid.status_code, 400)
+        with patch.dict(app.config, ADVANCED_GAME_ENABLED=False):
+            unavailable = self.client.post('/api/tournaments/create', json={
+                'tournament_type': 'standard', 'game_level': 2,
+            })
+            self.assertEqual(unavailable.status_code, 403)
+
 
     def test_offline_match_alert_presence_and_deduplication(self):
         from types import SimpleNamespace
@@ -138,7 +210,8 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
         for settings in ({'card_count': 5}, {'card_count': 9},
                          {'card_count': True}, {'turn_duration_seconds': 0},
                          {'turn_duration_seconds': '300'},
-                         {'turn_duration_seconds': 60}, {'turn_duration_seconds': 600}):
+                         {'turn_duration_seconds': 59}, {'turn_duration_seconds': 60},
+                         {'turn_duration_seconds': 600}):
             response = self.client.post('/api/tournaments/create', json=settings)
             self.assertEqual(response.status_code, 400)
         self.assertEqual(Tournament.query.count(), 0)

@@ -1005,7 +1005,7 @@
             };
             const wrapper = document.getElementById('bracket-wrapper');
 
-            document.getElementById('tournament-name').textContent = (tournament.is_promotional ? 'PROMOTIONAL — ' : '') + (tournament.tournament_name || 'Tournament');
+            document.getElementById('tournament-name').textContent = (tournament.is_promotional ? 'PROMOTIONAL — ' : '') + (tournament.tournament_name || 'Tournament') + (Number(tournament.game_level) === 2 ? ' · Level 2 Advanced' : ' · Level 1 Basic');
             const live = matches.filter((match) => match.status === 'in_progress').length;
             const complete = matches.filter((match) => match.status === 'completed').length;
             const nextRound = rounds.find((round) => round.matches.some((slot) => slot.status === 'scheduled' || slot.status === 'in_progress'));

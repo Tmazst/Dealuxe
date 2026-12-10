@@ -104,6 +104,9 @@
                 return el;
             }));
         }
+        Array.from(hand.children).forEach((card, index) => {
+            card.classList.toggle('penalty-locked', Boolean(mine && view.penalty_locked_indices?.includes(index)));
+        });
         applySelections(seat);
     }
 
@@ -415,6 +418,8 @@
         state.payload = payload;
         playerControls?.sync(player ? {player, room_code:payload.room_code, phase:payload.phase,
             trail_value:payload.trail_value, status:payload.status} : null);
+        window.advancedGameUI?.sync({state: payload, player, playerSeat, room: payload.room_code,
+            turnDeadline: payload.turn_deadline, gameSocket: socket, arena: true});
         document.body.classList.toggle('animations-off', payload.settings.animations_enabled === false);
         syncAudioButton();
         if ((!sameMatch && payload.scene === 'intro')
@@ -427,7 +432,7 @@
         }
         const players=payload.players || [{name:'Challenger'},{name:'Challenger'}];
         text('live-tournament',payload.tournament_name || 'uMshova Dealuxe Live');
-        text('live-round',payload.round_name ? `${payload.round_name} · MATCH ${payload.match_number}` : 'STANDBY');
+        text('live-round',payload.round_name ? `${payload.round_name} · MATCH ${payload.match_number} · LEVEL ${Number(payload.game_level) === 2 ? '2 ADVANCED' : '1 BASIC'}` : 'STANDBY');
         players.forEach((entrant, seat) => {
             const slot = displaySlot(seat);
             text('player-label-' + slot, playerSeat === null ? (seat === 0 ? 'PLAYER A' : 'PLAYER B')

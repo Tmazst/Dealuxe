@@ -84,6 +84,15 @@
         .type-option small { display: block; color: var(--muted); font-size: .72rem; margin-top: 3px; }
         .form-field { margin: 14px 0; }
         .form-field label { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 7px; }
+        .form-field .game-level-new { display: inline-block; margin-left: 7px; padding: 2px 6px; border: 1px solid #40dcca; border-radius: 5px; background: rgba(64,220,202,.13); color: #40dcca; font-size: .67rem; font-weight: 900; letter-spacing: .04em; text-transform: none; vertical-align: middle; }
+        .level-rules-link { display: inline-block; margin-top: 7px; color: #40dcca; font-size: .82rem; font-weight: 800; text-underline-offset: 3px; }
+        .level-rules-link:hover, .level-rules-link:focus-visible { color: #9af9ed; }
+        .level-rules-dialog { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 24px; overflow-y: auto; border: 1px solid #40dcca; border-radius: 16px; background: #1a0836; color: var(--ink); }
+        .level-rules-dialog::backdrop { background: rgba(5, 8, 16, .78); }
+        .level-rules-dialog h2 { margin: 0 0 14px; color: #40dcca; }
+        .level-rules-dialog h3 { margin: 18px 0 5px; color: var(--gold); font-size: 1rem; }
+        .level-rules-dialog p { margin: 0; line-height: 1.5; }
+        .level-rules-dialog .button { margin-top: 22px; }
         .form-field input[type="text"] { width: 100%; background: rgba(255,255,255,.06); border: 1px solid var(--line); color: white; border-radius: 9px; padding: 11px 13px; font-size: .95rem; outline: none; }
         .form-field input[type="text"]:focus { border-color: var(--accent-1); }
         .checkbox-field { display: flex; align-items: center; gap: 10px; margin-top: 6px; cursor: pointer; }
@@ -372,15 +381,29 @@
                 </div>
                 <div class="form-field">
                     <label for="startingCardCount">Starting cards per player</label>
-                    <select id="startingCardCount"><option value="6">6 cards</option><option value="8">8 cards</option></select>
+                    <select id="startingCardCount"><option value="6">6 cards</option><option value="8" selected>8 cards (default)</option></select>
+                </div>
+                <div class="form-field">
+                    <label for="gameLevel">Game difficulty{% if config.ADVANCED_GAME_ENABLED %}<span class="game-level-new">New</span>{% endif %}</label>
+                    <select id="gameLevel">
+                        <option value="1" selected>Level 1 — Basic</option>
+                        {% if config.ADVANCED_GAME_ENABLED %}
+                        <option value="2">Level 2 — Advanced</option>
+                        {% endif %}
+                    </select>
+                    {% if config.ADVANCED_GAME_ENABLED %}
+                    <small>Level 2 adds starting rank selection, manual win claims and official penalties.</small>
+                    <a class="level-rules-link" href="#advancedRulesDialog" id="advancedRulesLink" aria-haspopup="dialog">Level 2 instructions</a>
+                    {% endif %}
                 </div>
                 <div class="form-field">
                     <label for="turnDuration">Time per turn</label>
                     <select id="turnDuration">
+                        <option value="60" disabled>1 minute (Level 2 default)</option>
                         <option value="120">2 minutes</option><option value="180">3 minutes</option><option value="240">4 minutes</option>
-                        <option value="300" selected>5 minutes</option>
+                        <option value="300" selected>5 minutes (Level 1 default)</option>
                     </select>
-                    <small>Applies to every match. When time runs out, the turn passes without playing or drawing cards.</small>
+                    <small>Applies to ordinary turns in every match. Level 2 win claims use a 7-second window.</small>
                 </div>
                 {% if is_admin %}
                 <label class="checkbox-field" for="promotionalTournament">
@@ -429,6 +452,19 @@
                 <span id="createSubmitStatus" role="status"></span>
             </div>
         </div>
+        {% if config.ADVANCED_GAME_ENABLED %}
+        <dialog id="advancedRulesDialog" class="level-rules-dialog" aria-labelledby="advancedRulesTitle">
+            <h2 id="advancedRulesTitle">Level 2 Advanced rules</h2>
+            <h3>Choose your starting cards</h3>
+            <p>Before each match, choose the required number of ranks from A to K. You may choose a rank twice, but no more than three A, 2 and 3 cards combined. Ref Mvelo shuffles and assigns the suits. After 30 seconds, any unfilled slots are chosen for you. You can also skip for an automatic hand.</p>
+            <h3>Claim your win</h3>
+            <p>When an attack leaves you with a winning hand, press Claim before the defender responds. After you claim, the defender has 7 seconds to defend. A successful defense continues the game; a draw or no response awards your win. If the defender draws or their turn expires before you claim, Ref Mvelo forfeits the win and gives the defender the next attack.</p>
+            <p>Escape and Trail wins also require a Claim within 7 seconds of the qualifying move.</p>
+            <h3>Official penalties</h3>
+            <p>A wrong claim adds one card and keeps the current turn. A wrong defense sum adds one card that cannot be used for that defense; you may try again while the response timer continues. Drawing while attacking adds one card and passes your turn.</p>
+            <form method="dialog"><button type="submit" class="button button-secondary">Close instructions</button></form>
+        </dialog>
+        {% endif %}
         <dialog id="walletTopupDialog" aria-labelledby="walletTopupTitle" aria-describedby="walletTopupMessage">
             <h2 id="walletTopupTitle">Top up your uMshova wallet</h2>
             <p id="walletTopupMessage"></p>
@@ -692,6 +728,7 @@
                 const canJoin = tournament.status === 'open';
                 const isComplete = tournament.status === 'completed';
                 const createdAtLabel = formatTournamentCreatedAt(tournament.created_at);
+                const gameLevel = Number(tournament.game_level) === 2 ? 2 : 1;
                 const podium = isComplete && Array.isArray(tournament.podium) ? tournament.podium : null;
                 const podiumHtml = podium && podium.length ? `<div class="card-podium">${podium.map((entry) => {
                     const p = Number(entry.placement);
@@ -731,7 +768,7 @@
                         ${entryBadge}
                     </div>
                     <div class="card-meta"><span class="type-badge ${escapeHtml(tournament.type)}">${escapeHtml(labelForType(tournament.type))}</span><span class="status ${escapeHtml(tournament.status)}">${escapeHtml(labelForStatus(tournament.status))}</span></div>
-                    <h3>${escapeHtml(tournament.name)}</h3><p class="creator"><i class="fa-solid fa-user"></i>Hosted by ${escapeHtml(tournament.creator || 'uMshova')}</p><p class="card-created-at"><i class="fa-regular fa-clock"></i>${escapeHtml(createdAtLabel)}</p>
+                    <h3>${escapeHtml(tournament.name)}</h3><p class="creator"><i class="fa-solid fa-user"></i>Hosted by ${escapeHtml(tournament.creator || 'uMshova')}</p><p class="card-created-at"><i class="fa-regular fa-clock"></i>${escapeHtml(createdAtLabel)}</p><p class="card-created-at"><i class="fa-solid fa-layer-group"></i>Level ${gameLevel} · ${gameLevel === 2 ? 'Advanced' : 'Basic'}</p>
                     ${tournament.is_promotional ? '<div class="card-promotion"><p class="card-promotion-label">Promotional Tournament · Open to everyone</p><p class="card-promotion-schedule">' + escapeHtml((tournament.schedule_message || '').replace('If seats are not filled by then, it will start as soon as they are.', '').trim()) + '</p></div>' : ''}
                     ${resultBody}
                     <div class="card-actions">
@@ -899,6 +936,28 @@
         document.getElementById('createModalClose').addEventListener('click', closeCreateModal);
         document.getElementById('createCancelBtn').addEventListener('click', closeCreateModal);
         createModal.addEventListener('click', (event) => { if (event.target === createModal) closeCreateModal(); });
+        const advancedRulesLink = document.getElementById('advancedRulesLink');
+        const advancedRulesDialog = document.getElementById('advancedRulesDialog');
+        advancedRulesLink?.addEventListener('click', (event) => {
+            event.preventDefault();
+            advancedRulesDialog.showModal();
+        });
+        advancedRulesDialog?.addEventListener('click', (event) => {
+            if (event.target === advancedRulesDialog) advancedRulesDialog.close();
+        });
+        const gameLevelSelect = document.getElementById('gameLevel');
+        const turnDurationSelect = document.getElementById('turnDuration');
+        const oneMinuteOption = turnDurationSelect.querySelector('option[value="60"]');
+        let turnDurationChosen = false;
+        turnDurationSelect.addEventListener('change', () => { turnDurationChosen = true; });
+        gameLevelSelect.addEventListener('change', () => {
+            const advanced = gameLevelSelect.value === '2';
+            oneMinuteOption.disabled = !advanced;
+            if (!turnDurationChosen || (!advanced && turnDurationSelect.value === '60')) {
+                turnDurationSelect.value = advanced ? '60' : '300';
+                if (!advanced) turnDurationChosen = false;
+            }
+        });
 
         document.querySelectorAll('#typeGrid .type-option').forEach((option) => {
             option.addEventListener('click', () => {
@@ -961,6 +1020,7 @@
                     entry_balance_type: entryChoice ? (entryChoice === 'promotional' ? 'promotional' : 'real') : undefined,
                     entry_fee: entryChoice && entryChoice !== 'promotional' ? Number(entryChoice) : undefined,
                     card_count: Number(document.getElementById('startingCardCount').value),
+                    game_level: Number(document.getElementById('gameLevel').value),
                     turn_duration_seconds: Number(document.getElementById('turnDuration').value),
                     tournament_name: name || undefined,
                     is_auto_lock: autoLock,

@@ -86,6 +86,17 @@ class GameState:
         self.winner = None
         self.defence_cards=None
         self.defender_drawn_card=None
+        # Level 2 is opt-in per tournament. Level 1 keeps the original flow.
+        self.game_level = 1
+        self.starting_card_count = 6
+        self.starting_drafts = [[], []]
+        self.starting_selected = [False, False]
+        self.claim_eligible = None
+        self.claim_kind = None
+        self.claim_submitted = False
+        self.penalty_locked_cards = [[], []]
+        self.official_sequence = 0
+        self.official_event = None
 
 # -----------------------------
 # GAME MANAGER RECCORDS

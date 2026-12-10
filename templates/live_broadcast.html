@@ -8,6 +8,8 @@
     <title>uMshova Dealuxe Live</title>
     {% include '_security_head.html' %}
     <link rel="stylesheet" href="{{ stylesheet_url('css/live-broadcast.css') }}">
+    <link rel="stylesheet" href="{{ stylesheet_url('css/game-official.css') }}">
+    <link rel="stylesheet" href="{{ stylesheet_url('css/advanced-game-ui.css') }}">
 </head>
 <body>
 <main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}'{% if broadcast_only %} data-broadcast-only{% endif %}{% if arena_tournament_id %} data-tournament-id="{{ arena_tournament_id }}"{% endif %} aria-live="polite">
@@ -76,7 +78,7 @@
                 <button type="button" data-live-input="right" aria-label="Next choice">→</button>
                 <button type="button" data-live-input="play" class="live-play-button">Play</button>
             </div>
-            <p class="live-key-guide">← → Browse · Space Select · Enter Play · R Draw · Esc Clear<br>D-pad / stick Browse · A / × Select · X / □ Play · RB / R1 Draw</p>
+            <p class="live-key-guide">← → Browse · Space Select · Enter Play · R Draw · C Claim · Esc Clear<br>D-pad / stick Browse · A / × Select · X / □ Play · RB / R1 Draw · LB / L1 Claim</p>
         </section>
         {% endif %}
 
@@ -123,6 +125,8 @@
     </div>
 </main>
 <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+<script src="{{ static_asset_url('js/game-official.js') }}"></script>
+<script src="{{ static_asset_url('js/advanced-game-ui.js') }}"></script>
 {% if signed_in %}<script src="{{ static_asset_url('js/live-player.js') }}"></script>{% endif %}
 <script src="{{ static_asset_url('js/live-broadcast.js') }}"></script>
 </body>

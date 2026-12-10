@@ -9,10 +9,11 @@ import math
 
 from game.engine import CardGameEngine
 from game.models import Card, Deck, GameState, Player
+from game.starting_hand import RANKS, validate_starting_ranks
 
 
 SCHEMA_NAME = 'umshova.game-session'
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024
 
 _RANK_VALUES = {
@@ -20,7 +21,7 @@ _RANK_VALUES = {
     '8': 8, '9': 9, '10': 10, 'J': 11, 'Q': 12, 'K': 13,
 }
 _SUITS = {'♥', '♦', '♣', '♠'}
-_PHASES = {'ATTACK', 'DEFENSE', 'RULE_8', 'GAME_OVER'}
+_PHASES = {'ATTACK', 'DEFENSE', 'RULE_8', 'GAME_OVER', 'SETUP', 'CLAIM'}
 _MODES = {'human_vs_ai', 'local'}
 _STATUSES = {'active', 'completed', 'cancelled'}
 
@@ -111,17 +112,78 @@ def _state_to_data(state):
         'winner': state.winner,
         'defence_cards': defence_cards,
         'defender_drawn_card': state.defender_drawn_card,
+        'game_level': state.game_level,
+        'starting_card_count': state.starting_card_count,
+        'starting_drafts': [list(picks) for picks in state.starting_drafts],
+        'starting_selected': list(state.starting_selected),
+        'claim_eligible': state.claim_eligible,
+        'claim_kind': state.claim_kind,
+        'claim_submitted': state.claim_submitted,
+        'penalty_locked_cards': [list(cards) for cards in state.penalty_locked_cards],
+        'official_sequence': state.official_sequence,
+        'official_event': state.official_event,
     }
 
 
-def _validate_state(data):
+def _validate_state(data, version=SCHEMA_VERSION):
     fields = {
         'phase', 'attacker', 'defender', 'mode', 'attack_card', 'trail_value',
         'game_over', 'winner', 'defence_cards', 'defender_drawn_card',
     }
+    if version == 2:
+        fields |= {
+            'game_level', 'starting_card_count', 'starting_drafts', 'starting_selected',
+            'claim_eligible', 'claim_kind', 'claim_submitted', 'penalty_locked_cards',
+            'official_sequence', 'official_event',
+        }
     _object(data, fields, 'invalid_state')
-    if data['phase'] not in _PHASES or data['mode'] not in _MODES:
+    if data['phase'] not in (_PHASES if version == 2 else _PHASES - {'SETUP', 'CLAIM'}) or data['mode'] not in _MODES:
         raise GameStateCodecError('invalid_state')
+    if version == 2:
+        level = _integer(data['game_level'], 1, 2, 'invalid_state')
+        count = _integer(data['starting_card_count'], 1, 10, 'invalid_state')
+        if count not in (6, 7, 8, 10) or (level == 1 and data['phase'] in {'SETUP', 'CLAIM'}):
+            raise GameStateCodecError('invalid_state')
+        drafts = data['starting_drafts']
+        selected = data['starting_selected']
+        if not isinstance(drafts, list) or len(drafts) != 2 or not isinstance(selected, list) or len(selected) != 2:
+            raise GameStateCodecError('invalid_state')
+        for picks, done in zip(drafts, selected):
+            if not isinstance(picks, list) or len(picks) > count or not isinstance(done, bool):
+                raise GameStateCodecError('invalid_state')
+            try:
+                validate_starting_ranks(picks, len(picks))
+            except ValueError:
+                raise GameStateCodecError('invalid_state')
+        if data['claim_eligible'] is not None:
+            _integer(data['claim_eligible'], 0, 1, 'invalid_state')
+        if data['claim_kind'] not in (None, 'dealuxe', 'crazy_escape', 'escape', 'trail'):
+            raise GameStateCodecError('invalid_state')
+        if not isinstance(data['claim_submitted'], bool):
+            raise GameStateCodecError('invalid_state')
+        if ((data['claim_eligible'] is None) != (data['claim_kind'] is None)
+                or (data['phase'] == 'CLAIM' and data['claim_eligible'] is None)
+                or (data['claim_submitted'] and data['phase'] != 'DEFENSE')):
+            raise GameStateCodecError('invalid_state')
+        locked = data['penalty_locked_cards']
+        if not isinstance(locked, list) or len(locked) != 2:
+            raise GameStateCodecError('invalid_state')
+        for cards in locked:
+            if not isinstance(cards, list) or len(cards) > 52:
+                raise GameStateCodecError('invalid_state')
+            for label in cards:
+                if not isinstance(label, str) or label[:-1] not in RANKS or label[-1:] not in _SUITS:
+                    raise GameStateCodecError('invalid_state')
+        _integer(data['official_sequence'], 0, 1000000, 'invalid_state')
+        event = data['official_event']
+        if event is not None:
+            _object(event, {'id', 'code', 'offender', 'message', 'penalty'}, 'invalid_state')
+            _integer(event['id'], 1, 1000000, 'invalid_state')
+            _integer(event['offender'], 0, 1, 'invalid_state')
+            if event['code'] not in {'wrong_claim', 'wrong_defense', 'missed_claim', 'attack_draw'}:
+                raise GameStateCodecError('invalid_state')
+            _text(event['message'], 250, 'invalid_state')
+            _text(event['penalty'], 250, 'invalid_state')
     attacker = _integer(data['attacker'], 0, 1, 'invalid_state')
     defender = _integer(data['defender'], 0, 1, 'invalid_state')
     if attacker == defender or not isinstance(data['game_over'], bool):
@@ -146,8 +208,8 @@ def _validate_state(data):
     return data
 
 
-def _state_from_data(data):
-    _validate_state(data)
+def _state_from_data(data, version=SCHEMA_VERSION):
+    _validate_state(data, version)
     state = GameState()
     state.phase = data['phase']
     state.attacker = data['attacker']
@@ -159,6 +221,13 @@ def _state_from_data(data):
     state.winner = data['winner']
     state.defence_cards = list(data['defence_cards']) if data['defence_cards'] is not None else None
     state.defender_drawn_card = data['defender_drawn_card']
+    if version == 2:
+        for name in (
+            'game_level', 'starting_card_count', 'starting_drafts', 'starting_selected',
+            'claim_eligible', 'claim_kind', 'claim_submitted', 'penalty_locked_cards',
+            'official_sequence', 'official_event',
+        ):
+            setattr(state, name, data[name])
     return state
 
 
@@ -185,7 +254,7 @@ def _engine_to_data(engine):
     }
 
 
-def _validate_engine(data):
+def _validate_engine(data, version=SCHEMA_VERSION):
     _object(data, {'players', 'deck', 'state', 'ui_log'}, 'invalid_engine')
     if not isinstance(data['players'], list) or len(data['players']) != 2:
         raise GameStateCodecError('invalid_player')
@@ -203,7 +272,12 @@ def _validate_engine(data):
     for card in data['deck']:
         _validate_card(card)
         active_cards.append(card)
-    _validate_state(data['state'])
+    _validate_state(data['state'], version)
+    if version == 2:
+        for seat, locked in enumerate(data['state']['penalty_locked_cards']):
+            hand_labels = [card['rank'] + card['suit'] for card in data['players'][seat]['hand']]
+            if any(label not in hand_labels for label in locked):
+                raise GameStateCodecError('invalid_state')
     if data['state']['attack_card'] is not None:
         active_cards.append(data['state']['attack_card'])
     identities = [(card['rank'], card['suit']) for card in active_cards]
@@ -216,8 +290,8 @@ def _validate_engine(data):
     return data
 
 
-def _engine_from_data(data):
-    _validate_engine(data)
+def _engine_from_data(data, version=SCHEMA_VERSION):
+    _validate_engine(data, version)
     players = []
     for player_data in data['players']:
         player = Player(player_data['name'])
@@ -228,13 +302,13 @@ def _engine_from_data(data):
     engine = CardGameEngine.__new__(CardGameEngine)
     engine.deck = deck
     engine.players = players
-    engine.state = _state_from_data(data['state'])
+    engine.state = _state_from_data(data['state'], version)
     engine.ui_log = list(data['ui_log'])
     return engine
 
 
 def session_to_document(session_data):
-    """Convert the current in-memory session to schema-version-one data."""
+    """Convert the current in-memory session to the current safe schema."""
     _object(session_data, {'engine', 'mode', 'created_at', 'status', 'players', 'card_count'}, 'invalid_session')
     engine = session_data['engine']
     if session_data['players'] is not engine.players:
@@ -244,7 +318,7 @@ def session_to_document(session_data):
     if mode not in _MODES or status not in _STATUSES:
         raise GameStateCodecError('invalid_session')
     card_count = _integer(session_data['card_count'], 1, 52, 'invalid_session')
-    if card_count not in {6, 8, 10}:
+    if card_count not in {6, 7, 8, 10}:
         raise GameStateCodecError('invalid_session')
     document = {
         'schema': SCHEMA_NAME,
@@ -265,15 +339,15 @@ def _validate_document(document):
     _object(document, {'schema', 'version', 'session'})
     if document['schema'] != SCHEMA_NAME:
         raise GameStateCodecError('unknown_schema')
-    if document['version'] != SCHEMA_VERSION:
+    if document['version'] not in (1, SCHEMA_VERSION):
         raise GameStateCodecError('unsupported_version')
     session = _object(document['session'], {'mode', 'created_at', 'status', 'card_count', 'engine'}, 'invalid_session')
     if session['mode'] not in _MODES or session['status'] not in _STATUSES:
         raise GameStateCodecError('invalid_session')
     _number(session['created_at'], code='invalid_session')
-    if _integer(session['card_count'], 1, 52, 'invalid_session') not in {6, 8, 10}:
+    if _integer(session['card_count'], 1, 52, 'invalid_session') not in {6, 7, 8, 10}:
         raise GameStateCodecError('invalid_session')
-    _validate_engine(session['engine'])
+    _validate_engine(session['engine'], document['version'])
     return document
 
 
@@ -319,7 +393,9 @@ def decode_session(payload, max_payload_bytes=DEFAULT_MAX_PAYLOAD_BYTES):
         raise GameStateCodecError('invalid_json')
     _validate_document(document)
     session = document['session']
-    engine = _engine_from_data(session['engine'])
+    engine = _engine_from_data(session['engine'], document['version'])
+    if document['version'] == 1:
+        engine.state.starting_card_count = session['card_count']
     return {
         'engine': engine,
         'mode': session['mode'],

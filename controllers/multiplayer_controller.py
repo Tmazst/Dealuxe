@@ -645,7 +645,14 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 })
                 return
         
-        if state['turn_actor'] != player_index:
+        setup_action = action_type in {'draft_starting', 'select_starting', 'skip_starting'}
+        claim_during_defense = (
+            action_type == 'claim' and state.get('game_level') == 2
+            and state['phase'] == 'DEFENSE' and state['attacker'] == player_index
+        )
+        if setup_action and (state.get('game_level') != 2 or state['phase'] != 'SETUP'):
+            return {'error': 'Starting card selection is closed'}
+        if not setup_action and not claim_during_defense and state['turn_actor'] != player_index:
             emit('error', {'message': 'Not your turn'})
             return {'error': 'Not your turn'}
         
@@ -680,6 +687,14 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 result = controller.rule_8_drop(action_data.get('value'))
             elif action_type == 'rule8_crash':
                 result = controller.rule_8_crash(action_data.get('crash'))
+            elif action_type == 'draft_starting':
+                result = engine.set_starting_draft(player_index, action_data.get('ranks'))
+            elif action_type == 'select_starting':
+                result = engine.select_starting_ranks(player_index, action_data.get('ranks'))
+            elif action_type == 'skip_starting':
+                result = engine.select_starting_ranks(player_index)
+            elif action_type == 'claim':
+                result = engine.claim_win(player_index)
             else:
                 emit('error', {'message': 'Invalid action'})
                 return
@@ -737,13 +752,24 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         # Rejected moves keep the current turn's original deadline.
         next_actor = state['turn_actor']
         room.current_turn_player = (room.player1_id, room.player2_id)[next_actor] if next_actor is not None else None
-        if not result_data.get('error'):
+        if not result_data.get('error') and (
+            result_data.get('claim_submitted') or result_data.get('claim_available')
+        ):
+            room.turn_deadline = datetime.utcnow() + timedelta(seconds=7)
+        elif not result_data.get('error') and result_data.get('game_ready'):
+            room.turn_deadline = datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds)
+        elif not result_data.get('error') and action_type not in {
+            'draft_starting', 'select_starting', 'skip_starting', 'claim'
+        } and not result_data.get('penalty'):
             room.turn_deadline = datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds)
         db.session.commit()
         
-        if isinstance(result_data, dict) and not result_data.get('error'):
+        if (isinstance(result_data, dict) and not result_data.get('error')
+                and action_type != 'draft_starting'):
             publish_spectator_update(
-                socketio, room, state, action=action_type, actor_index=actor_index,
+                socketio, room, state,
+                action=result_data.get('penalty') or ('attack_draw' if result_data.get('turn_forfeited') else action_type),
+                actor_index=actor_index,
                 played_cards=public_played_cards(result, action_type),
                 before_state=public_before_state, trail_crashed=result_data.get('crashed'),
                 drew_card=bool(result_data.get('drawn')) if action_type == 'draw' else None,
@@ -938,6 +964,12 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 except KeyError:
                     # Game not found in manager - recreate it
                     print(f"[MULTIPLAYER] Game {room.game_id} not in manager, recreating...")
+                    if room.is_tournament_game and room.tournament_id:
+                        from database import Tournament
+                        tournament = db.session.get(Tournament, room.tournament_id)
+                        if tournament and tournament.game_level == 2:
+                            emit('error', {'message': 'Advanced match state is temporarily unavailable. Please contact support.'})
+                            return
                     try:
                         # Recreate the game with the same settings
                         game_id, game_details = game_manager.create_game(mode="local", card_count=room.card_count)
@@ -1020,6 +1052,29 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
     if not state or state.get('game_over'):
         return
 
+    if state['phase'] == 'SETUP' and state.get('game_level') == 2:
+        result = engine.expire_starting_selection()
+        if result.get('error'):
+            return
+        game_manager.update_game(room.game_id, engine)
+        state = engine.get_state()
+        room.current_turn_player = room.player1_id
+        room.turn_deadline = datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds)
+        db.session.commit()
+        publish_spectator_update(socketio, room, state, action='starting_selection_expired')
+        for seat, pid in enumerate((room.player1_id, room.player2_id)):
+            socketio.emit('game_update', {
+                'game_state': live_player_state(state, seat),
+                'player_index': seat,
+                'actor_index': None,
+                'is_my_turn': seat == 0,
+                'action': 'starting_selection_expired',
+                'result': {'ok': True},
+                'turn_deadline': room.turn_deadline.isoformat(),
+                'bet_total': (room.bet_amount or 0) * 2,
+            }, room=f'user_{pid}')
+        return
+
     player_index = state['turn_actor']
     if player_index not in (0, 1):
         return
@@ -1057,7 +1112,9 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
     # Advance the turn + refresh the deadline
     next_actor = state['turn_actor']
     room.current_turn_player = (room.player1_id, room.player2_id)[next_actor] if next_actor is not None else None
-    room.turn_deadline = datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds)
+    room.turn_deadline = datetime.utcnow() + timedelta(
+        seconds=7 if result.get('claim_available') else room.turn_duration_seconds
+    )
     db.session.commit()
 
     # Notify clients that the opportunity passed; no card was auto-played.

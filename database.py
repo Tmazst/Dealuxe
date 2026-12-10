@@ -140,6 +140,7 @@ def ensure_tournament_schema():
     for name, sql_type in (
         ('prize_schedule', 'JSON'), ('prize_platform_amount', 'NUMERIC(12, 2)'),
         ('entry_balance_type', 'VARCHAR(20)'),
+        ('game_level', 'INTEGER NOT NULL DEFAULT 1'),
     ):
         if not _table_has_column('tournaments', name):
             db.session.execute(text(f'ALTER TABLE tournaments ADD COLUMN {name} {sql_type}'))
@@ -328,7 +329,7 @@ def ensure_cup_event_details_schema():
     if not inspect(db.engine).has_table('tournaments'):
         return
     columns = [
-        ('card_count', 'INTEGER NOT NULL DEFAULT 6'),
+        ('card_count', 'INTEGER NOT NULL DEFAULT 8'),
         ('turn_duration_seconds', 'INTEGER NOT NULL DEFAULT 300'),
         ('is_promotional', 'BOOLEAN NOT NULL DEFAULT 0'),
         ('promotional_wallet_payouts', 'BOOLEAN NOT NULL DEFAULT 0'),
@@ -1109,7 +1110,8 @@ class Tournament(db.Model):
     creator_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     is_promotional = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     promotional_wallet_payouts = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
-    card_count = db.Column(db.Integer, nullable=False, default=6, server_default='6')
+    card_count = db.Column(db.Integer, nullable=False, default=8, server_default='8')
+    game_level = db.Column(db.Integer, nullable=False, default=1, server_default='1')
     turn_duration_seconds = db.Column(db.Integer, nullable=False, default=300, server_default='300')
     entry_fee = db.Column(db.Float, nullable=False, default=10.0)
     entry_balance_type = db.Column(db.String(20), nullable=True)
@@ -1162,6 +1164,7 @@ class Tournament(db.Model):
             'tournament_code': self.tournament_code,
             'tournament_name': self.tournament_name,
             'tournament_type': self.tournament_type,
+            'game_level': self.game_level,
             'creator_id': self.creator_id,
             'entry_fee': self.entry_fee,
             'prize_pool_amount': self.prize_pool_amount,

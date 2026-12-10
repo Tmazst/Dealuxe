@@ -1,0 +1,17 @@
+.starting-hand-backdrop[hidden], .advanced-claim-button[hidden] { display: none; }
+.starting-hand-backdrop { position: fixed; inset: 0; z-index: 9500; display: grid; place-items: center; padding: 16px; background: rgba(12, 8, 26, .88); }
+.starting-hand-dialog { width: min(100%, 500px); max-height: 94vh; overflow: auto; padding: 22px; border: 2px solid #e7bd5c; border-radius: 20px; background: #261440; color: white; text-align: center; box-shadow: 0 25px 75px #0009; }
+.starting-hand-dialog > img { width: 68px; height: 68px; border: 2px solid #e7bd5c; border-radius: 50%; object-fit: cover; }
+.starting-hand-dialog h2 { margin: 10px 0; font-size: clamp(1.25rem, 5vw, 1.8rem); }
+.starting-hand-dialog p { line-height: 1.4; }
+.starting-hand-ranks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin: 18px 0; }
+.starting-hand-ranks button { min-height: 49px; border: 1px solid #bca8dd; border-radius: 9px; background: #412962; color: white; font: inherit; font-weight: 800; cursor: pointer; }
+.starting-hand-ranks button[aria-pressed="true"] { border-color: #ffe083; background: #7547a2; }
+.starting-hand-status { min-height: 22px; color: #ffe083; font-weight: 700; }
+.starting-hand-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.starting-hand-actions button { flex: 1 1 150px; min-height: 44px; border: 0; border-radius: 9px; background: #f4c95f; color: #25143d; font: inherit; font-weight: 800; cursor: pointer; }
+.starting-hand-actions button + button { background: #d3c5e8; }
+.starting-hand-actions button:disabled { opacity: .48; cursor: default; }
+.advanced-claim-button { display: block; width: min(90vw, 400px); margin: 10px auto; min-height: 45px; border: 2px solid #ffe083; border-radius: 9px; background: #542b80; color: #fff; font: inherit; font-weight: 900; cursor: pointer; }
+.advanced-claim-button:disabled { opacity: .5; cursor: default; }
+.player-card.penalty-locked, .hand .card.penalty-locked { opacity: .48; filter: grayscale(.8); cursor: not-allowed; }

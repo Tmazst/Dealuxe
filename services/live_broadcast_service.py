@@ -413,12 +413,32 @@ def get_live_payload(manager, *, player_id=None, tournament_id=None):
         if room.status in {'in_progress', 'paused'} and player_state and not player_state['game_over']:
             can_play = (room.status == match.status == 'in_progress'
                         and player_state['turn_actor'] == viewer_seat)
+            can_claim = (
+                player_state.get('game_level') == 2
+                and room.status == match.status == 'in_progress'
+                and (
+                    can_play or (
+                        player_state['phase'] == 'DEFENSE'
+                        and player_state.get('claim_eligible') == viewer_seat
+                        and not player_state.get('claim_submitted')
+                    )
+                )
+            )
             payload['player'] = {
                 'seat': viewer_seat,
                 'hand': arena_hand(player_state, viewer_seat),
                 'turn_token': live_turn_token(room, player_state, viewer_seat) if can_play else None,
+                'claim_token': live_turn_token(room, player_state, viewer_seat) if can_claim else None,
+                'can_claim': can_claim,
+                'starting_draft': list(player_state.get('starting_drafts', [[], []])[viewer_seat]),
+                'starting_selected': bool(player_state.get('starting_selected', [False, False])[viewer_seat]),
+                'penalty_locked_indices': [
+                    index for index, card in enumerate(arena_hand(player_state, viewer_seat))
+                    if card in player_state.get('penalty_locked_cards', [[], []])[viewer_seat]
+                ],
                 'can_draw': can_play and (
                     player_state['phase'] == 'DEFENSE' or player_state['can_draw_to_attack']
+                    or (player_state.get('game_level') == 2 and player_state['phase'] == 'ATTACK')
                 ),
             }
     if room.status == 'completed':

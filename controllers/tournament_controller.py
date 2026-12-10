@@ -262,6 +262,7 @@ def _serialize_tournament(tournament):
         'type': tournament.tournament_type,
         'max_players': tournament.max_players,
         'card_count': tournament.card_count,
+        'game_level': tournament.game_level,
         'turn_duration_seconds': tournament.turn_duration_seconds,
         'current_players': current_players,
         'entry_fee': tournament.entry_fee,
@@ -1637,12 +1638,19 @@ def create_tournament():
             return jsonify({'tournament': _serialize_tournament(existing), 'message': 'Tournament already created'})
 
     data = request.get_json(silent=True) or {}
-    card_count = data.get('card_count', 6)
-    turn_duration_seconds = data.get('turn_duration_seconds', 300)
+    card_count = data.get('card_count', 8)
+    game_level = data.get('game_level', 1)
+    turn_duration_seconds = data.get('turn_duration_seconds', 60 if game_level == 2 else 300)
     if type(card_count) is not int or card_count not in (6, 7, 8):
         return jsonify({'error': 'Starting cards must be 6, 7, or 8'}), 400
-    if type(turn_duration_seconds) is not int or turn_duration_seconds not in (120, 180, 240, 300):
-        return jsonify({'error': 'Turn timeout must be 2, 3, 4, or 5 minutes'}), 400
+    if type(game_level) is not int or game_level not in (1, 2):
+        return jsonify({'error': 'Choose Level 1 or Level 2'}), 400
+    if game_level == 2 and not current_app.config.get('ADVANCED_GAME_ENABLED'):
+        return jsonify({'error': 'Level 2 games are not available yet'}), 403
+    allowed_turn_durations = (60, 120, 180, 240, 300) if game_level == 2 else (120, 180, 240, 300)
+    if type(turn_duration_seconds) is not int or turn_duration_seconds not in allowed_turn_durations:
+        return jsonify({'error': 'Turn timeout must be 1, 2, 3, 4, or 5 minutes' if game_level == 2
+                        else 'Turn timeout must be 2, 3, 4, or 5 minutes'}), 400
     promotional = data.get('is_promotional', False)
     if not isinstance(promotional, bool):
         return jsonify({'error': 'is_promotional must be a boolean'}), 400
@@ -1728,6 +1736,7 @@ def create_tournament():
                 return jsonify({'tournament': _serialize_tournament(existing), 'message': 'Tournament already created'})
         raise
     tournament.card_count = card_count
+    tournament.game_level = game_level
     tournament.entry_balance_type = entry_balance_type
     tournament.prize_schedule = prize_schedule
     if prize_schedule:
@@ -2345,7 +2354,9 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
 
     # Tournament entry has already been paid.  This creates a real game room
     # without creating a second wager or BetSession.
-    game_id, _ = game_manager.create_game(mode='local', card_count=match.card_count)
+    game_id, _ = game_manager.create_game(
+        mode='local', card_count=match.card_count, game_level=tournament.game_level,
+    )
 
     # Create new GameRoom
     room = GameRoom(
@@ -2372,8 +2383,12 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
     if not match.started_at:
         match.started_at = datetime.utcnow()
 
-    deadline = datetime.utcnow() + timedelta(seconds=room.turn_duration_seconds)
+    deadline = datetime.utcnow() + timedelta(
+        seconds=30 if tournament.game_level == 2 else room.turn_duration_seconds
+    )
     room.turn_deadline = deadline
+    if tournament.game_level == 2:
+        room.current_turn_player = None
 
     if tournament.status != 'in_progress':
         tournament.status = 'in_progress'

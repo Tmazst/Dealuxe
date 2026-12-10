@@ -3,8 +3,8 @@
 
     const rank = card => card.slice(0, -1);
     const cardValue = card => ({A:1, J:11, Q:12, K:13}[rank(card)] ?? Number(rank(card)));
-    const padButtons = {14:'left', 15:'right', 0:'select', 2:'play', 3:'play', 1:'clear', 5:'draw'};
-    const keys = {ArrowLeft:'left', ArrowRight:'right', ' ':'select', Enter:'play', Escape:'clear', r:'draw'};
+    const padButtons = {14:'left', 15:'right', 0:'select', 2:'play', 3:'play', 1:'clear', 5:'draw', 4:'claim'};
+    const keys = {ArrowLeft:'left', ArrowRight:'right', ' ':'select', Enter:'play', Escape:'clear', r:'draw', c:'claim'};
 
     window.createLiveArenaPlayer = function ({root, socket, refresh, applySelections}) {
         const panel = document.getElementById('live-player-controls');
@@ -34,7 +34,8 @@
 
         function choices() {
             if (!view) return [];
-            const options = view.hand.map((card, index) => ({card, index, label:card}));
+            const options = view.hand.map((card, index) => ({card, index, label:card}))
+                .filter(option => !view.penalty_locked_indices?.includes(option.index));
             if (!view.turn_token) return options;
             if (view.can_draw) options.push({action:'draw', data:{}, label:'Draw a card'});
             if (payload.phase === 'RULE_8' && payload.trail_value != null) {
@@ -76,6 +77,9 @@
             let hint = 'Your move' + focus;
             if (payload.status === 'paused') hint = 'Match paused' + focus;
             else if (!socket?.connected || !joinReady) hint = 'Connecting to the match…' + focus;
+            else if (payload.phase === 'SETUP') hint = 'Choose your starting cards';
+            else if (view.can_claim && !view.turn_token) hint = 'Claim your win before your opponent responds';
+            else if (view.can_claim && payload.phase === 'CLAIM') hint = 'Claim your win now';
             else if (!view.turn_token) hint = 'Opponent’s turn' + focus;
             else if (pending) hint = 'Submitting move…';
             const message = notice || hint + (selection ? ' · Selected: ' + selection : '');
@@ -158,6 +162,11 @@
 
         function input(action) {
             if (!view || document.hidden) return false;
+            if (action === 'claim') {
+                if (!view.can_claim) return false;
+                window.advancedGameUI?.claim();
+                return true;
+            }
             const total = choices().length;
             if (action === 'left' || action === 'right') {
                 if (!total) return false;
@@ -255,7 +264,7 @@
         document.addEventListener('keydown', event => {
             if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing
                     || event.target.closest?.('input, textarea, select, [contenteditable], a, button:not([data-live-input])')) return;
-            const action = keys[event.key === 'R' ? 'r' : event.key];
+            const action = keys[event.key === 'R' ? 'r' : event.key === 'C' ? 'c' : event.key];
             if (!action || (event.repeat && action !== 'left' && action !== 'right')) return;
             if (input(action)) event.preventDefault();
         });

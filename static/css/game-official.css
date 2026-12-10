@@ -1,0 +1,71 @@
+.game-official-backdrop[hidden], .game-official-penalty[hidden] { display: none; }
+.game-official-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(16, 9, 31, .78);
+}
+.game-official-dialog {
+    position: relative;
+    width: min(100%, 440px);
+    max-height: min(90vh, 680px);
+    overflow: auto;
+    padding: 26px;
+    border: 2px solid #dfb65b;
+    border-radius: 22px;
+    background: #24113d;
+    color: #fff;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
+    text-align: center;
+}
+.game-official-portrait {
+    display: block;
+    width: 104px;
+    height: 104px;
+    margin: 0 auto 13px;
+    object-fit: cover;
+    border: 3px solid #dfb65b;
+    border-radius: 50%;
+}
+.game-official-eyebrow {
+    margin: 0 0 8px;
+    color: #f5ca67;
+    font-size: .75rem;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+.game-official-dialog h2 { margin: 0 0 12px; font-size: clamp(1.35rem, 5vw, 1.8rem); }
+#game-official-message { margin: 0 0 14px; line-height: 1.5; }
+.game-official-penalty {
+    margin: 0 0 18px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(245, 202, 103, .13);
+    color: #ffdd8e;
+    font-weight: 700;
+}
+.game-official-close {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 1.7rem;
+    cursor: pointer;
+}
+.game-official-done {
+    width: 100%;
+    min-height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: #f5ca67;
+    color: #24113d;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+}

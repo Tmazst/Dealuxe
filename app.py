@@ -81,6 +81,9 @@ app.config.update(build_pilot_economy_config())
 app.config.update(build_hybrid_config())
 app.config.update(build_openwa_scaffold_config())
 app.config.update(build_pricing_config())
+app.config['ADVANCED_GAME_ENABLED'] = os.environ.get(
+    'ADVANCED_GAME_ENABLED', 'true'
+).lower() in {'1', 'true', 'yes'}
 
 # allow Flask to load spectator templates from the livescores_fixtures_updates folder
 app.jinja_loader = ChoiceLoader([
@@ -415,6 +418,7 @@ def multiplayer_game(room_code):
         'match_number': None,
         'field_size': None,
         'bracket_url': None,
+        'game_level': 1,
         'room_code': room_code,
     }
     if room and requester_id and room.is_player_in_room(requester_id):
@@ -447,7 +451,11 @@ def multiplayer_game(room_code):
         if tournament:
             matchup.update({
                 'title': tournament.tournament_name,
-                'subtitle': '{0} tournament'.format(tournament.tournament_type.title()),
+                'game_level': tournament.game_level,
+                'subtitle': '{0} tournament · Level {1} {2}'.format(
+                    tournament.tournament_type.title(), tournament.game_level,
+                    'Advanced' if tournament.game_level == 2 else 'Basic',
+                ),
                 'round_name': bracket.round_name if bracket else 'Tournament match',
                 'match_number': bracket.match_number if bracket else None,
                 'field_size': '{0}/{1} players'.format(

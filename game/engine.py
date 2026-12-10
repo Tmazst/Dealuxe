@@ -1,5 +1,6 @@
 from game.models import Deck, GameState
 from game.rules import is_winner, has_attack_card, is_low_only
+from game.starting_hand import deal_selected_ranks, random_starting_ranks, validate_starting_ranks
 
 # Helper to safely print messages with potential unicode characters
 def safe_print(msg):
@@ -50,16 +51,21 @@ Note: TRAIL WIN is resolved when the defender passes the final Trail card.
 
 
 class CardGameEngine:
-    def __init__(self, players, cards_per_player=6):
+    def __init__(self, players, cards_per_player=6, game_level=1):
         self.deck = Deck()
         self.players = players
         self.state = GameState()
+        self.state.game_level = game_level
+        self.state.starting_card_count = cards_per_player
         self.ui_log = []
 
-        # Deal cards
-        for _ in range(cards_per_player):
-            for p in self.players:
-                p.draw_card(self.deck)
+        if game_level == 2:
+            self.state.phase = 'SETUP'
+        else:
+            # Preserve the original Level 1 deal and turn flow.
+            for _ in range(cards_per_player):
+                for p in self.players:
+                    p.draw_card(self.deck)
 
         safe_print("[ENGINE] Game initialized")
 
@@ -83,7 +89,61 @@ class CardGameEngine:
                 message.endswith("wins by TRAIL WIN") for message in self.ui_log
             ) else "normal",
             "ui_log": list(self.ui_log),
+            "game_level": self.state.game_level,
+            "starting_card_count": self.state.starting_card_count,
+            "starting_drafts": [list(picks) for picks in self.state.starting_drafts],
+            "starting_selected": list(self.state.starting_selected),
+            "claim_eligible": self.state.claim_eligible,
+            "claim_kind": self.state.claim_kind,
+            "claim_submitted": self.state.claim_submitted,
+            "penalty_locked_cards": [list(cards) for cards in self.state.penalty_locked_cards],
+            "official_event": dict(self.state.official_event) if self.state.official_event else None,
         }
+
+    def set_starting_draft(self, player_id, ranks):
+        if self.state.game_level != 2 or self.state.phase != 'SETUP':
+            return {'error': 'Starting card selection is closed'}
+        if player_id not in (0, 1) or self.state.starting_selected[player_id]:
+            return {'error': 'Starting cards already selected'}
+        if not isinstance(ranks, list) or len(ranks) > self.state.starting_card_count:
+            return {'error': 'Too many starting cards'}
+        try:
+            self.state.starting_drafts[player_id] = validate_starting_ranks(ranks, len(ranks))
+        except ValueError as exc:
+            return {'error': str(exc)}
+        return {'ok': True, 'selected_count': len(ranks)}
+
+    def select_starting_ranks(self, player_id, ranks=None):
+        if self.state.game_level != 2 or self.state.phase != 'SETUP':
+            return {'error': 'Starting card selection is closed'}
+        if player_id not in (0, 1) or self.state.starting_selected[player_id]:
+            return {'error': 'Starting cards already selected'}
+        try:
+            selected = (random_starting_ranks(self.deck, self.state.starting_card_count)
+                        if ranks is None else validate_starting_ranks(ranks, self.state.starting_card_count))
+            deal_selected_ranks(self.deck, self.players[player_id], selected)
+        except ValueError as exc:
+            return {'error': str(exc)}
+        self.state.starting_drafts[player_id] = selected
+        self.state.starting_selected[player_id] = True
+        if all(self.state.starting_selected):
+            self.state.phase = 'ATTACK'
+            self.start_turn()
+        return {'ok': True, 'starting_selected': True, 'game_ready': self.state.phase != 'SETUP'}
+
+    def expire_starting_selection(self):
+        if self.state.game_level != 2 or self.state.phase != 'SETUP':
+            return {'error': 'Starting card selection is closed'}
+        for player_id in (0, 1):
+            if self.state.starting_selected[player_id]:
+                continue
+            picks = random_starting_ranks(
+                self.deck, self.state.starting_card_count, self.state.starting_drafts[player_id]
+            )
+            result = self.select_starting_ranks(player_id, picks)
+            if result.get('error'):
+                return result
+        return {'ok': True, 'game_ready': True}
 
 
     def _log(self, msg):
@@ -96,6 +156,73 @@ class CardGameEngine:
             safe_msg = msg.encode('ascii', errors='replace').decode('ascii')
             print(safe_msg)
         self.ui_log.append(msg)
+
+    def _official(self, code, offender, message, penalty=''):
+        self.state.official_sequence += 1
+        self.state.official_event = {
+            'id': self.state.official_sequence,
+            'code': code,
+            'offender': offender,
+            'message': message,
+            'penalty': penalty,
+        }
+
+    def _clear_claim(self):
+        self.state.claim_eligible = None
+        self.state.claim_kind = None
+        self.state.claim_submitted = False
+
+    def _award_claimed_win(self, player_id):
+        kind = self.state.claim_kind or 'dealuxe'
+        self.state.game_over = True
+        self.state.winner = player_id
+        self.state.phase = 'GAME_OVER'
+        self._clear_claim()
+        self._log(f'[ENGINE] Player {player_id} wins by {kind.upper().replace("_", " ")} WIN')
+        return {'ok': True, 'game_over': True, 'winner': player_id, 'win_type': kind}
+
+    def _claim_opportunity(self, player_id, kind, phase):
+        self.state.claim_eligible = player_id
+        self.state.claim_kind = kind
+        self.state.claim_submitted = False
+        self.state.phase = phase
+
+    def _miss_claim(self, player_id):
+        self._official('missed_claim', player_id, 'A winning hand was not claimed in time.',
+                       'The win is forfeited. Your opponent takes the next attack.')
+        self._clear_claim()
+        self.state.attack_card = None
+        self.state.trail_value = None
+        self.state.penalty_locked_cards = [[], []]
+        self.state.attacker = 1 - player_id
+        self.state.defender = player_id
+        self.state.phase = 'ATTACK'
+        self.reconcile_rule_8()
+        return {'ok': True, 'missed_claim': True}
+
+    def claim_win(self, player_id):
+        if self.state.game_level != 2 or self.state.game_over or self.state.phase == 'SETUP':
+            return {'error': 'Win claims are unavailable'}
+        if self.state.claim_eligible == player_id:
+            if self.state.phase == 'DEFENSE':
+                if self.state.claim_submitted:
+                    return {'error': 'Your claim is already awaiting defense'}
+                self.state.claim_submitted = True
+                return {'ok': True, 'claim_submitted': True, 'response_seconds': 7}
+            if self.state.phase == 'CLAIM':
+                return self._award_claimed_win(player_id)
+        if player_id != self.turn_actor and not (
+            self.state.phase == 'DEFENSE' and player_id == self.state.attacker
+        ):
+            return {'error': 'You cannot claim during this turn'}
+        card = self.players[player_id].draw_card(self.deck)
+        if (self.state.phase == 'RULE_8' and self.state.trail_value is None
+                and not is_low_only(self.players[player_id])):
+            self.state.phase = 'ATTACK'
+        self._official('wrong_claim', player_id, 'That hand does not meet a winning condition.',
+                       'One card added to your hand. The current turn continues.' if card
+                       else 'The pile is empty. The current turn continues.')
+        return {'ok': True, 'penalty': 'wrong_claim', 'drawn': str(card) if card else None}
 
     def _check_winner(self):
         for i, p in enumerate(self.players):
@@ -113,6 +240,10 @@ class CardGameEngine:
     def turn_actor(self):
         if self.state.game_over:
             return None
+        if self.state.phase == 'SETUP':
+            return None
+        if self.state.phase == 'CLAIM':
+            return self.state.claim_eligible
         if self.state.phase == "DEFENSE" or (
             self.state.phase == "RULE_8" and self.state.trail_value is not None
         ):
@@ -153,6 +284,13 @@ class CardGameEngine:
         """Resolve a missed human turn without choosing or moving any cards."""
         if self.state.game_over:
             return {"error": "Game is already over"}
+        if self.state.game_level == 2 and self.state.phase == 'CLAIM':
+            return {'timeout': True, **self._miss_claim(self.state.claim_eligible)}
+        if self.state.game_level == 2 and self.state.phase == 'DEFENSE' and self.state.claim_submitted:
+            return {'timeout': True, **self._award_claimed_win(self.state.claim_eligible)}
+        if (self.state.game_level == 2 and self.state.phase == 'DEFENSE'
+                and self.state.claim_eligible == self.state.attacker):
+            return {'timeout': True, **self._miss_claim(self.state.attacker)}
         phase = self.state.phase
         if phase not in ('ATTACK', 'DEFENSE', 'RULE_8'):
             return {"error": "No active turn"}
@@ -163,7 +301,7 @@ class CardGameEngine:
         # stay out of the hand; no penalty card is drawn on anyone's behalf.
         response = phase == 'DEFENSE'
         candidate = self.state.attacker
-        if response and is_winner(self.players[candidate]):
+        if response and self.state.game_level == 1 and is_winner(self.players[candidate]):
             self.state.game_over = True
             self.state.winner = candidate
             self.state.phase = 'GAME_OVER'
@@ -175,6 +313,9 @@ class CardGameEngine:
             self.state.defence_cards = None
             self.state.defender_drawn_card = None
             self.state.phase = 'ATTACK'
+            if self.state.game_level == 2:
+                self._clear_claim()
+                self.state.penalty_locked_cards = [[], []]
             self.reconcile_rule_8()
         self._log('[ENGINE] Turn expired; no cards played or drawn')
         return {"timeout": True, "game_over": self.state.game_over, "winner": self.state.winner}
@@ -219,6 +360,9 @@ class CardGameEngine:
         attacker.hand.remove(card)
         self.state.attack_card = card
         self.state.phase = "DEFENSE"
+        if self.state.game_level == 2 and is_winner(attacker):
+            kind = 'crazy_escape' if not attacker.hand else 'dealuxe'
+            self._claim_opportunity(player_id, kind, 'DEFENSE')
         safe_print(f"[ENGINE] Phase transition: ATTACK -> DEFENSE")
         safe_print(f"[ENGINE] Attacker now has {len(attacker.hand)} cards left")
 
@@ -261,10 +405,23 @@ class CardGameEngine:
                 return {"error": f"Invalid card index: {idx}"}
 
         cards_to_play = [defender.hand[idx] for idx in card_indices]
+        if self.state.game_level == 2 and any(
+            str(card) in self.state.penalty_locked_cards[player_id] for card in cards_to_play
+        ):
+            return {'error': 'A penalty card cannot defend this attack'}
         total_value = sum(card.value for card in cards_to_play)
         attack_value = self.state.attack_card.value
 
         if total_value != attack_value:
+            if self.state.game_level == 2:
+                penalty_card = defender.draw_card(self.deck)
+                if penalty_card:
+                    self.state.penalty_locked_cards[player_id].append(str(penalty_card))
+                self._official('wrong_defense', player_id, 'Those cards do not add up to the attack card.',
+                               'One card added. It cannot be used for this defense. Try again.' if penalty_card
+                               else 'The pile is empty. Try this defense again.')
+                return {'ok': True, 'penalty': 'wrong_defense',
+                        'drawn': str(penalty_card) if penalty_card else None}
             safe_print(f"[ENGINE] Invalid sum: {total_value} != {attack_value}")
             return {
                 "error": f"Cards sum to {total_value}, need {attack_value}",
@@ -278,7 +435,17 @@ class CardGameEngine:
 
         self._log(f"[ENGINE] Defense successful: {' + '.join(str(card.value) for card in cards_to_play)} = {attack_value}")
 
-        if is_winner(defender):
+        if self.state.game_level == 2:
+            self._clear_claim()
+            self.state.penalty_locked_cards = [[], []]
+            self.state.attack_card = None
+            if is_winner(defender):
+                self.state.defence_cards = [str(card) for card in cards_to_play]
+                self._claim_opportunity(player_id, 'escape', 'CLAIM')
+                return {'ok': True, 'success': True, 'used_cards': [str(card) for card in cards_to_play],
+                        'used_count': len(cards_to_play), 'claim_available': True}
+
+        if self.state.game_level == 1 and is_winner(defender):
             self.state.game_over = True
             self.state.winner = player_id
             self.state.phase = "GAME_OVER"
@@ -332,6 +499,26 @@ class CardGameEngine:
         
         card = defender.draw_card(self.deck)
         safe_print(f"[ENGINE] Defender drew card, now has {len(defender.hand)} cards")
+
+        if self.state.game_level == 2:
+            claimant = self.state.claim_eligible
+            submitted = self.state.claim_submitted
+            self.state.penalty_locked_cards = [[], []]
+            self.state.defender_drawn_card = str(card) if card else None
+            if claimant == self.state.attacker and submitted:
+                result = self._award_claimed_win(claimant)
+                result['drawn'] = str(card) if card else None
+                return result
+            if claimant == self.state.attacker:
+                result = self._miss_claim(claimant)
+                result['drawn'] = str(card) if card else None
+                return result
+            self.state.attack_card = None
+            self.state.phase = 'ATTACK'
+            self._clear_claim()
+            self.reconcile_rule_8()
+            return {'drawn': str(card) if card else None, 'next_phase': self.state.phase,
+                    'attacker': self.state.attacker}
 
         # Check win conditions after defender draws (failed defense)
         attacker = self.players[self.state.attacker]
@@ -404,6 +591,17 @@ class CardGameEngine:
 
     def attacker_draw(self, player_id):
         """Give an attacker with no legal attack card a way to continue."""
+        if self.state.game_level == 2 and self.state.phase == 'ATTACK' and not self.state.game_over:
+            if player_id != self.state.attacker:
+                return {'error': 'Only the active attacker can draw'}
+            card = self.players[player_id].draw_card(self.deck)
+            self.state.attacker, self.state.defender = self.state.defender, self.state.attacker
+            self._clear_claim()
+            self._official('attack_draw', player_id, 'You tapped the draw pile while attacking.',
+                           'One card added. Your attack turn passes to your opponent.' if card
+                           else 'The pile is empty. Your attack turn still passes to your opponent.')
+            self.reconcile_rule_8()
+            return {'ok': True, 'drawn': str(card) if card else None, 'turn_forfeited': True}
         if player_id != self.state.attacker or not self.can_draw_to_attack:
             return {"error": "You can only draw to attack when you have no attack cards"}
         card = self.players[player_id].draw_card(self.deck)
@@ -462,6 +660,9 @@ class CardGameEngine:
             return {"crashed": True}
 
         # Defender didn't crash - check for TRAIL WIN
+        if self.state.game_level == 2 and is_winner(attacker):
+            self._claim_opportunity(self.state.attacker, 'trail', 'CLAIM')
+            return {'crashed': False, 'claim_available': True}
         if is_winner(attacker):
             '''
             TRAIL WIN - Attacker reached ≤3 low cards and defender failed to crash

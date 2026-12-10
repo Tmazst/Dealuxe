@@ -85,7 +85,13 @@ def masked_player_state(state, player_index=None):
     payload = {key: state.get(key) for key in (
         'phase', 'attacker', 'defender', 'attack_card', 'attack_card_value',
         'game_over', 'winner', 'win_type', 'turn_actor', 'trail_value',
+        'game_level', 'starting_card_count', 'starting_selected',
+        'claim_eligible', 'claim_kind', 'claim_submitted', 'official_event',
     )}
+    payload['starting_draft'] = list(state.get('starting_drafts', [[], []])[player_index]) if player_index in (0, 1) else []
+    own_hand = state.get('hands', {}).get(player_index, state.get('hands', {}).get(str(player_index), []))
+    locked = state.get('penalty_locked_cards', [[], []])[player_index] if player_index in (0, 1) else []
+    payload['penalty_locked_indices'] = [index for index, card in enumerate(own_hand) if card in locked]
     payload['can_draw_to_attack'] = bool(
         player_index is not None and payload['turn_actor'] == player_index
         and state.get('can_draw_to_attack')
@@ -275,6 +281,13 @@ def _snapshot(room, manager, previous, state=None):
         'available': available or completed,
         'players': players,
         'phase': state.get('phase') if state else None,
+        'game_level': state.get('game_level', 1) if state else tournament.game_level,
+        'starting_card_count': state.get('starting_card_count', room.card_count) if state else room.card_count,
+        'starting_selected': state.get('starting_selected') if state else None,
+        'claim_eligible': state.get('claim_eligible') if state else None,
+        'claim_kind': state.get('claim_kind') if state else None,
+        'claim_submitted': state.get('claim_submitted', False) if state else False,
+        'official_event': state.get('official_event') if state else None,
         'attacker': state.get('attacker') if state else None,
         'defender': state.get('defender') if state else None,
         'turn_actor': state.get('turn_actor') if state else None,

@@ -77,7 +77,7 @@ class SafeGameStateSerializationTests(unittest.TestCase):
         document = json.loads(payload.decode('utf-8'))
 
         self.assertEqual(document['schema'], 'umshova.game-session')
-        self.assertEqual(document['version'], 1)
+        self.assertEqual(document['version'], 2)
         self.assertEqual(document['session']['mode'], 'local')
         self.assertEqual(self.redis.expiries[key], 900)
         self.assertNotIn(b'pickle', payload.lower())
@@ -127,6 +127,44 @@ class SafeGameStateSerializationTests(unittest.TestCase):
             [str(card) for card in engine.deck.cards],
         )
 
+    def test_advanced_setup_and_claim_state_survive_redis_round_trip(self):
+        game_id, _ = self.manager.create_game('local', card_count=6, game_level=2)
+        engine = self.manager.get_game(game_id)
+        self.assertEqual(engine.state.phase, 'SETUP')
+        self.assertTrue(engine.set_starting_draft(0, ['A', '2', 'Q'])['ok'])
+        self.manager.update_game(game_id, engine)
+        restored = self.manager.get_game(game_id)
+        self.assertEqual(restored.state.starting_drafts[0], ['A', '2', 'Q'])
+        self.assertTrue(restored.select_starting_ranks(0, ['A', '2', 'Q', '4', '5', '6'])['ok'])
+        self.assertTrue(restored.select_starting_ranks(1, ['A', '2', '3', '7', '8', '9'])['ok'])
+        restored.deck.cards.extend(card for card in restored.players[0].hand if card.rank in {'4', '5', '6'})
+        restored.players[0].hand = [card for card in restored.players[0].hand if card.rank not in {'4', '5', '6'}]
+        attack_index = next(index for index, card in enumerate(restored.players[0].hand) if card.rank == 'Q')
+        self.assertTrue(restored.attack(0, attack_index)['ok'])
+        self.assertEqual(restored.state.claim_eligible, 0)
+        self.assertTrue(restored.claim_win(0)['claim_submitted'])
+        self.manager.update_game(game_id, restored)
+        again = self.manager.get_game(game_id)
+        self.assertEqual(again.state.game_level, 2)
+        self.assertEqual(again.state.claim_eligible, 0)
+        self.assertTrue(again.state.claim_submitted)
+        self.assertEqual(again.state.phase, 'DEFENSE')
+
+    def test_running_level_one_version_one_sessions_remain_readable(self):
+        _, session = self.manager.create_game('local', card_count=6)
+        document = session_to_document(session)
+        document['version'] = 1
+        for key in (
+            'game_level', 'starting_card_count', 'starting_drafts', 'starting_selected',
+            'claim_eligible', 'claim_kind', 'claim_submitted', 'penalty_locked_cards',
+            'official_sequence', 'official_event',
+        ):
+            document['session']['engine']['state'].pop(key)
+        restored = decode_session(json.dumps(document).encode('utf-8'))['engine']
+        self.assertEqual(restored.state.game_level, 1)
+        self.assertEqual(restored.state.phase, 'ATTACK')
+        self.assertEqual([len(player.hand) for player in restored.players], [6, 6])
+
     def test_safe_namespace_rejects_executable_pickle_without_running_it(self):
         game_id = str(uuid.uuid4())
         self.redis.values[f'{GAME_KEY_PREFIX}{game_id}'] = pickle.dumps(
@@ -171,11 +209,11 @@ class SafeGameStateSerializationTests(unittest.TestCase):
     def test_unknown_version_unknown_fields_and_duplicate_keys_fail_closed(self):
         _, session = self.manager.create_game('human_vs_ai', card_count=6)
         document = session_to_document(session)
-        document['version'] = 2
+        document['version'] = 3
         with self.assertRaisesRegex(GameStateCodecError, 'unsupported_version'):
             decode_session(json.dumps(document).encode('utf-8'))
 
-        document['version'] = 1
+        document['version'] = 2
         document['session']['unexpected'] = True
         with self.assertRaisesRegex(GameStateCodecError, 'invalid_session'):
             decode_session(json.dumps(document).encode('utf-8'))

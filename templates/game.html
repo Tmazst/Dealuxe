@@ -17,6 +17,8 @@
     <!-- Custom Styles (must be last to override defaults) -->
     <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/style.css') }}">
     <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/hybrid-panel.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/game-official.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/advanced-game-ui.css') }}">
     
     <!-- Scripts -->
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
@@ -142,6 +144,7 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
                     <span><kbd>A</kbd> / X or &#9633;: attack</span>
                     <span><kbd>D</kbd> / Y or &#9651;: defend</span>
                     <span><kbd>R</kbd> / RB or R1: draw</span>
+                    <span><kbd>C</kbd> / LB or L1: claim a Level 2 win</span>
                     <span><kbd>Esc</kbd> / B or &#9675;: cancel selection</span>
                 </div>
                 <p id="game-input-status" role="status" aria-live="polite">Keyboard controls ready. Connect a controller at any time.</p>
@@ -307,6 +310,9 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
 
             <!-- 4 Winning Ways -->
             <div class="winning-ways-header">🏆 4 WAYS TO WIN</div>
+            {% if matchup.game_level == 2 %}
+            <p>Level 2 Advanced: choose your starting ranks, press Claim when your hand meets a winning condition, and follow Ref Mvelo's decisions. A wrong claim or defense sum adds one penalty card. Tapping Draw while attacking adds a card and passes your turn.</p>
+            {% endif %}
 
             <!-- Win 1: DEALUXE WIN -->
             <div class="rule-card win-card">
@@ -501,6 +507,8 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
 </div>
 {% endif %}
 
+<script src="{{ static_asset_url('js/game-official.js') }}"></script>
+<script src="{{ static_asset_url('js/advanced-game-ui.js') }}"></script>
 <script src="/static/js/hybrid-panel.js"></script>
 <script src="{{ static_asset_url('js/game.js') }}"></script>
 <script src="{{ static_asset_url('js/game-input.js') }}"></script>

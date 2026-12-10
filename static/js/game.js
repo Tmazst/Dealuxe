@@ -269,7 +269,9 @@ async function updateAgent(state) {
 
     if (phase === 'ATTACK') {
         if (attacker === localPlayerIndex) {
-            writeAgent(state.can_draw_to_attack
+            writeAgent(state.game_level === 2
+                ? 'Attack with a 4–13 card. Drawing adds one card and passes your turn. Claim only after a winning move.'
+                : state.can_draw_to_attack
                 ? 'You have no attack card. Draw to continue.'
                 : 'It’s your turn to attack. Choose a card with a value of 4–13.');
         } else {
@@ -277,10 +279,20 @@ async function updateAgent(state) {
         }
     } else if (phase === 'DEFENSE') {
         if (defender === localPlayerIndex) {
-            writeAgent(`Defend against ${attackCard}. Choose two or three cards whose values sum to it, or draw.`);
+            writeAgent(state.game_level === 2 && state.claim_submitted
+                ? `Ref Mvelo: defend ${attackCard} within seven seconds or the attacker wins. Drawing awards the attacker the win.`
+                : `Defend against ${attackCard}. Choose two or three cards whose values sum to it, or draw.`);
+        } else if (state.game_level === 2 && state.claim_eligible === localPlayerIndex && !state.claim_submitted) {
+            writeAgent('Your hand can win. Press Claim before the defender responds.');
         } else {
             writeAgent(`Waiting for opponent to defend against ${attackCard}...`);
         }
+    } else if (phase === 'SETUP') {
+        writeAgent('Choose your starting ranks. Ref Mvelo will fill any unconfirmed slots after 30 seconds.');
+    } else if (phase === 'CLAIM') {
+        writeAgent(state.claim_eligible === localPlayerIndex
+            ? 'Press Claim within seven seconds to secure your win.'
+            : 'Waiting for your opponent to claim their win.');
     } else if (phase === 'RULE_8') {
         writeAgent('Rule 8: follow the Trail controls.');
     } else if (phase === 'GAME_OVER') {
@@ -975,7 +987,7 @@ async function renderState(state) {
         }
     }
 
-    renderCards(myHand);
+    renderCards(myHand, state?.penalty_locked_indices || []);
     updateAttackZone();
     // update tracking badge based on phase and whether it's our turn
     if (state) {
@@ -1888,7 +1900,8 @@ function updateDrawButton(state) {
         } 
     // Show only when it's DEFENSE phase and local player is defender (defender === 0)
     const visible = state && state.turn_actor === localPlayerIndex
-        && (state.phase === 'DEFENSE' || state.can_draw_to_attack);
+        && (state.phase === 'DEFENSE' || state.can_draw_to_attack
+            || (state.game_level === 2 && state.phase === 'ATTACK'));
     const gameTable = document.querySelector('.game-table');
     if (gameTable) gameTable.classList.toggle('has-draw-button', Boolean(visible));
     btn.parentElement.style.display = visible ? 'flex' : 'none';
@@ -1911,7 +1924,7 @@ function playerCardBgClass(rank) {
     return map[String(rank).toUpperCase()] || '';
 }
 
-function renderCards(cards) {
+function renderCards(cards, lockedIndices = []) {
     console.log("[UI] Rendering cards:", cards);
     cards = cards.map(cardStr => {
         const rank = cardStr.slice(0, -1);
@@ -1929,6 +1942,11 @@ function renderCards(cards) {
         div.tabIndex = 0;
         div.setAttribute('role', 'button');
         div.setAttribute('aria-label', `${card.rank} of ${card.suit}`);
+        if (lockedIndices.includes(index)) {
+            div.classList.add('penalty-locked');
+            div.setAttribute('aria-disabled', 'true');
+            div.title = 'Penalty card: unavailable for this defense';
+        }
         // Real-deck coloring: clubs & spades are black (hearts/diamonds stay red)
         if (card.suit === "♠" || card.suit === "♣") div.className += " black-suit";
         div.style.left = `${index * overlap}px`;
@@ -1976,6 +1994,7 @@ function publishLiveCardSelection(positions) {
 // Interaction logic for card clicks 
 
 function onCardClick(index) {
+    if (currentState?.penalty_locked_indices?.includes(index)) return;
     const cards = getHandCards();
     console.log('[onCardClick] index:', index, 'currentState:', currentState, 'localPlayerIndex:', localPlayerIndex);
     if (currentState) {
@@ -2198,8 +2217,10 @@ function showDefendButton() {
 
             const cards = getHandCards();
             const cardEls = defenseSelected.map(i => cards[i]).filter(Boolean);
-            for (const cardEl of cardEls) {
-                if (cardEl) await animateCardGhostToPile(cardEl);
+            if (currentState?.game_level !== 2) {
+                for (const cardEl of cardEls) {
+                    if (cardEl) await animateCardGhostToPile(cardEl);
+                }
             }
 
             await defend(defenseSelected.slice());

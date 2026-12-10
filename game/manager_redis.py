@@ -64,7 +64,7 @@ class GameManager:
             )
             self.redis_client.ping()
             self.use_redis = True
-            print('[MANAGER] Connected to configured Redis service (safe schema v1)')
+            print('[MANAGER] Connected to configured Redis service (safe schema v2)')
         except Exception as exc:
             if self.security_mode == 'enforce' and not self.local_environment:
                 raise RuntimeError(
@@ -140,7 +140,7 @@ class GameManager:
         except GameStateCodecError:
             raise KeyError('Game not found')
 
-    def create_game(self, mode='human_vs_ai', card_count=6):
+    def create_game(self, mode='human_vs_ai', card_count=6, game_level=1):
         game_id = str(uuid.uuid4())
         if mode == 'human_vs_ai':
             players = [Player('Human'), Player('Computer')]
@@ -149,7 +149,7 @@ class GameManager:
         else:
             raise ValueError(f'Unsupported game mode: {mode}')
 
-        engine = CardGameEngine(players, cards_per_player=card_count)
+        engine = CardGameEngine(players, cards_per_player=card_count, game_level=game_level)
         session_data = {
             'engine': engine,
             'mode': mode,
@@ -161,7 +161,7 @@ class GameManager:
         if self.use_redis:
             payload = self._encode(session_data)
             self.redis_client.setex(self._key(game_id), self.ttl_seconds, payload)
-            print(f'[MANAGER] Created game {game_id} in Redis ({mode}, schema v1)')
+            print(f'[MANAGER] Created game {game_id} in Redis ({mode}, schema v2)')
         else:
             self.games[game_id] = session_data
             print(f'[MANAGER] Created game {game_id} in memory ({mode})')

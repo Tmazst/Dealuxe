@@ -147,7 +147,8 @@
         if (rules && rules.classList.contains('active')) return true;
         return Boolean(document.querySelector(
             '.game-over-modal-cont.show-game-over, '
-            + '.lobby-modal-overlay.active, .login-modal-overlay.active'
+            + '.lobby-modal-overlay.active, .login-modal-overlay.active, '
+            + '.starting-hand-backdrop:not([hidden]), .game-official-backdrop:not([hidden])'
         ));
     }
 
@@ -203,6 +204,10 @@
             case 'R':
                 handled = clickUsable('#draw-button');
                 break;
+            case 'c':
+            case 'C':
+                handled = clickUsable('#game-claim-win');
+                break;
             case 'Escape':
                 handled = cancelSelection();
                 break;
@@ -234,6 +239,7 @@
             if (pressed(pad, previous, 3)) clickUsable('#defend-confirm-btn'); // Y / Triangle
             if (pressed(pad, previous, 1)) cancelSelection();     // B / Circle
             if (pressed(pad, previous, 5)) clickUsable('#draw-button'); // RB / R1
+            if (pressed(pad, previous, 4)) clickUsable('#game-claim-win'); // LB / L1
         }
 
         previousPads.set(pad.index, {

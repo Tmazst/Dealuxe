@@ -301,7 +301,7 @@ if (socket) {
                 // If server provided full hand for this player, render cards
                 var me = data.state.players[data.your_player_index];
                 if (me && Array.isArray(me.hand) && typeof renderCards === 'function') {
-                    renderCards(me.hand);
+                    renderCards(me.hand, data.state.penalty_locked_indices || []);
                 }
 
                 var mini = data.state;
@@ -335,6 +335,8 @@ if (socket) {
             try {
                 if (typeof startTurnCountdown === 'function') startTurnCountdown(data.turn_deadline, !!data.your_turn);
             } catch (e) {}
+            window.advancedGameUI?.sync({state: data.state, playerSeat: data.your_player_index,
+                room: data.room_code, turnDeadline: data.turn_deadline, gameSocket: socket});
         } else {
             // Not on game page - fallback to redirect behavior
             try { window.location.href = '/game/' + data.room_code; } catch (e) { console.error(e); }
@@ -355,7 +357,7 @@ if (socket) {
                 var me = payload.game_state.players[payload.player_index];
                 // Render actual cards for this player when provided
                 if (me && Array.isArray(me.hand) && typeof renderCards === 'function') {
-                    renderCards(me.hand);
+                    renderCards(me.hand, payload.game_state.penalty_locked_indices || []);
                 }
 
                 var mini = payload.game_state;
@@ -425,6 +427,8 @@ if (socket) {
             if (payload.game_id) window.currentMultiplayer.game_id = payload.game_id;
             window.currentMultiplayer.your_turn = payload.is_my_turn;
             window.currentMultiplayer.turn_deadline = payload.turn_deadline;
+            window.advancedGameUI?.sync({state: payload.game_state, playerSeat: payload.player_index,
+                room: window.currentMultiplayer.room_code, turnDeadline: payload.turn_deadline, gameSocket: socket});
             updateMatchupNames(payload.your_username, payload.opponent_username);
             // Start/stop the turn countdown timer
             try {
