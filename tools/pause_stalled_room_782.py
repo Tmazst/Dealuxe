@@ -67,9 +67,8 @@ def main():
                 or room.claim_deadline is not None):
             parser.error('The incident state has changed; no action taken')
         if args.pause:
-            if (room.status != 'in_progress' or room.turn_deadline is None
-                    or room.turn_deadline >= datetime.utcnow()):
-                parser.error('Room is not in the expected expired live state; no action taken')
+            if room.status != 'in_progress' or room.turn_deadline is None:
+                parser.error('Room is not in the expected live state; no action taken')
             room.status = 'paused'
             room.paused_at = datetime.utcnow()
             db.session.commit()

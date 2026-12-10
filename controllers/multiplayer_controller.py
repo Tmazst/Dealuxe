@@ -978,8 +978,8 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 return
             
             setup_clock_started = False
-            if (room.is_tournament_game and room.turn_deadline is None
-                    and room.player1_connected and room.player2_connected and room.game_id):
+            if (room.is_tournament_game and room.status == 'in_progress'
+                    and room.turn_deadline is None and room.game_id):
                 try:
                     setup_engine = game_manager.get_game(room.game_id)
                     if (setup_engine.state.game_level == 2 and setup_engine.state.phase == 'SETUP'):

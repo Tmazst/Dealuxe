@@ -1,5 +1,11 @@
 mayib / Do More Level 2 match recovery - room OCPRO7, DB room 782, match 777
 
+STATUS UPDATE (2026-12-10, 14:09 server time): The operator's inspection showed
+both the room and match completed, with the engine in GAME_OVER. The pause
+command correctly refused to act. Do not run pause or resume for this match.
+The steps below are retained as the original incident procedure, not as a
+current instruction to modify the completed match.
+
 The public match is in_progress with Do More attacking, mayib holding zero cards,
 and a turn deadline long past. Redis rejects the engine's next `turnover` claim
 because that claim type was missing from the safe-state validator. This change
@@ -20,9 +26,10 @@ the stale deadline will resolve immediately and neither player can respond.
 
      ./venv-v3/bin/python -B tools/pause_stalled_room_782.py --pause
 
-   The command refuses to act if room, match, players, hand counts, phase,
-   or deadline have changed. It leaves all cards, roles, payments, and results
-   untouched.
+   The command refuses to act if room, match, players, hand counts, or phase
+   have changed. A reconnect may refresh the turn deadline without resolving
+   the stuck game; a future deadline does not prevent this pause. It leaves
+   all cards, roles, payments, and results untouched.
 
 3. Deploy the validated code and restart the web service using the established
    deployment procedure. No Alembic migration is needed for this change.

@@ -124,7 +124,7 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertEqual([card.rank for card in manager.get_game(self.game_id).players[0].hand],
                          ['A', '2', 'Q', '4', '5', '6'])
 
-    def test_skip_before_opponent_joins_preserves_their_full_selection_window(self):
+    def test_first_arrival_starts_setup_clock_and_offline_opponent_is_auto_selected(self):
         manager.delete_game(self.game_id)
         self.game_id, _ = manager.create_game('local', card_count=8, game_level=2)
         self.room.game_id = self.game_id
@@ -136,22 +136,23 @@ class SpectatorGamesTest(unittest.TestCase):
 
         first = self.socket(self.users[0])
         first.emit('reconnect_to_room', {'room_code': 'WATCH1'})
-        self.assertIsNone(self.room.turn_deadline)
-        self.assertTrue(first.emit('game_action', {
-            'room_code': 'WATCH1', 'action': 'skip_starting', 'data': {},
-        }, callback=True)['ok'])
-        self.assertEqual(manager.get_game(self.game_id).state.phase, 'SETUP')
-
-        second = self.socket(self.users[1])
-        second.emit('reconnect_to_room', {'room_code': 'WATCH1'})
         self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), 30, delta=2)
         chosen = ['A', '2', 'Q', '4', '5', '6', '7', '8']
-        self.assertTrue(second.emit('game_action', {
+        self.assertTrue(first.emit('game_action', {
             'room_code': 'WATCH1', 'action': 'select_starting', 'data': {'ranks': chosen},
         }, callback=True)['ok'])
+        self.assertEqual(manager.get_game(self.game_id).state.phase, 'SETUP')
+        self.assertFalse(self.room.player2_connected)
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
         engine = manager.get_game(self.game_id)
-        self.assertEqual([card.rank for card in engine.players[1].hand], chosen)
+        self.assertEqual([card.rank for card in engine.players[0].hand], chosen)
+        self.assertEqual(len(engine.players[1].hand), 8)
         self.assertEqual(engine.state.phase, 'ATTACK')
+        self.assertEqual(self.room.current_turn_player, self.users[0].id)
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(),
+                               self.room.turn_duration_seconds, delta=2)
 
     def test_advanced_claim_has_seven_second_response_and_wrong_defense_penalty(self):
         self.tournament.game_level = 2
@@ -470,7 +471,9 @@ class SpectatorGamesTest(unittest.TestCase):
         self.room.bet_type = 'tournament'
         self.room.turn_duration_seconds = 60
         self.room.current_turn_player = self.users[1].id
-        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=10)
+        # A reconnect may refresh the turn deadline while the game remains
+        # stuck in exactly the same state; the operator can still pause it.
+        self.room.turn_deadline = datetime.utcnow() + timedelta(seconds=60)
         db.session.commit()
 
         with patch.object(recovery, 'ROOM_ID', self.room.id), \

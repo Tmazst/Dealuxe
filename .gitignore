@@ -232,3 +232,4 @@ tests/test_advanced_starting_hand.py
 test_spectator_games.py
 test_spectator_games.py
 tests/security/test_game_state_serialization.py
+test_spectator_games.py

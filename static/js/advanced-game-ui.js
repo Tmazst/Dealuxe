@@ -144,7 +144,8 @@
         const timeExpired = remaining === 0;
         layer.querySelector('#starting-hand-count').textContent = count;
         const timer = layer.querySelector('#starting-hand-countdown');
-        timer.textContent = remaining === null ? 'Waiting for opponent to join' : `${remaining}s to choose`;
+        timer.textContent = remaining === null ? 'Waiting for setup timer' : selected
+            ? `Game starts in ${remaining}s` : `${remaining}s to choose`;
         timer.classList.toggle('urgent', remaining !== null && remaining <= 10);
         layer.querySelector('#starting-hand-status').textContent = selected
             ? 'Your cards are confirmed. Waiting for the other player…'
