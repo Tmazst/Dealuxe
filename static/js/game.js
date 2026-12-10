@@ -1066,6 +1066,7 @@ async function renderState(state) {
 }
 
 function showGameModal(){
+    window.advancedGameUI?.clearClaimDisplay();
     if (window.officialRulingPendingClose) return;
     if (window.pendingOfficialRuling && window.gameOfficial) {
         const ruling = window.pendingOfficialRuling;

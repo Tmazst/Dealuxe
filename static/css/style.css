@@ -764,7 +764,7 @@ a:focus-visible,
     position: fixed;
     top:0;left:0;right:0;bottom: 0;
     background-color: rgba(26, 8, 54,0.8);
-    z-index: 1999;
+    z-index: 9999;
     backdrop-filter: blur(10px);
     display: none;
     /* justify-content: flex-start !important; */
@@ -1493,7 +1493,8 @@ a:focus-visible,
 /* Push button for attack */
 .push-attack-btn {
     position: absolute;
-    bottom: 10px;
+    /* Anchor to the 170px card area, not the draw/claim controls below it. */
+    top: 115px;
     left: 50%;
     transform: translateX(-50%);
     padding: 12px 24px;
@@ -2039,10 +2040,10 @@ button.controller-focused {
     }
 }
 
-/* Defend confirm button positioned above hand at bottom */
+/* Defend confirmation stays anchored to the cards when lower controls appear. */
 #defend-confirm-btn {
     position: absolute;
-    bottom: 10px;
+    top: 115px;
     left: 50%;
     transform: translateX(-50%);
     padding: 12px 24px;

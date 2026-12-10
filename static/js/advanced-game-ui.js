@@ -30,7 +30,13 @@
     }
 
     function paintClaim() {
-        if (!claimState) return;
+        if (!claimState || claimState.game_over || claimState.phase === 'GAME_OVER'
+                || document.querySelector('.game-over-modal-cont.show-game-over')) {
+            if (claimFrame) claimFrame.hidden = true;
+            if (claimIndicator) claimIndicator.hidden = true;
+            if (claimButton) claimButton.hidden = true;
+            return;
+        }
         const remaining = secondsLeft();
         const awaitingDefense = claimState.claim_submitted && claimState.phase === 'DEFENSE';
         const responseRemaining = responseDeadline ? Math.max(0, Math.ceil((responseDeadline - Date.now()) / 1000)) : 0;
@@ -66,6 +72,16 @@
         claimFrame.hidden = true;
         document.documentElement.appendChild(claimFrame);
         setInterval(paintClaim, 250);
+    }
+
+    function clearClaimDisplay() {
+        claimState = null;
+        claimDeadline = null;
+        responseDeadline = null;
+        pendingClaim = false;
+        if (claimButton) claimButton.hidden = true;
+        if (claimIndicator) claimIndicator.hidden = true;
+        if (claimFrame) claimFrame.hidden = true;
     }
 
     function ensureModal() {
@@ -190,8 +206,6 @@
     }
 
     function ensureClaimButton(arena) {
-        const target = arena ? document.getElementById('live-player-controls') : document.querySelector('.player-cards-box');
-        if (!target) return null;
         const id = arena ? 'arena-claim-win' : 'game-claim-win';
         let button = document.getElementById(id);
         if (!button) {
@@ -200,7 +214,8 @@
             button.id = id;
             button.className = 'advanced-claim-button';
             button.textContent = 'Claim win';
-            target.appendChild(button);
+            button.hidden = true;
+            document.documentElement.appendChild(button);
             button.addEventListener('click', () => {
                 if (!socket || !socket.connected || button.disabled) return;
                 button.disabled = true;
@@ -268,24 +283,20 @@
         const button = ensureClaimButton(arena);
         if (button) {
             const eligible = state.claim_eligible === seat;
-            const myTurn = state.turn_actor === seat && state.phase !== 'SETUP';
-            const openAttackWindow = state.phase === 'DEFENSE' && state.attacker === seat
-                && claimDeadline && claimDeadline > Date.now() && !state.claim_submitted;
-            const canClaim = arena ? Boolean(player?.can_claim) : (openAttackWindow || myTurn);
+            const claimWindowOpen = eligible && !state.claim_submitted && (
+                (state.phase === 'DEFENSE' && claimDeadline && claimDeadline > Date.now())
+                || state.phase === 'CLAIM'
+            );
+            const canClaim = claimWindowOpen && (!arena || Boolean(player?.can_claim));
             claimToken = arena ? player?.claim_token : null;
-            const promoted = openAttackWindow || (eligible && state.phase === 'CLAIM');
-            button.classList.toggle('claim-ready', promoted);
-            const normalParent = arena ? document.getElementById('live-player-controls')
-                : document.querySelector('.player-cards-box');
-            const parent = promoted ? document.documentElement : normalParent;
-            if (parent && button.parentElement !== parent) parent.appendChild(button);
-            button.hidden = !(canClaim || (eligible && state.phase === 'CLAIM')) || setup || state.phase === 'GAME_OVER';
+            button.classList.toggle('claim-ready', Boolean(canClaim));
+            button.hidden = !canClaim || setup || state.phase === 'GAME_OVER';
             button.disabled = button.hidden || !socket?.connected || state.claim_submitted || pendingClaim;
         }
         paintClaim();
     }
 
-    window.advancedGameUI = {sync, claim() {
+    window.advancedGameUI = {sync, clearClaimDisplay, claim() {
         if (claimButton && !claimButton.hidden && !claimButton.disabled) claimButton.click();
     }};
 })();

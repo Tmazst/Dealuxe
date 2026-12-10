@@ -154,6 +154,35 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(),
                                self.room.turn_duration_seconds, delta=2)
 
+    def test_existing_offline_setup_clock_can_start_without_redealing_selected_cards(self):
+        import tools.start_setup_clock_729PM8 as recovery
+
+        manager.delete_game(self.game_id)
+        self.game_id, _ = manager.create_game('local', card_count=8, game_level=2)
+        self.room.game_id = self.game_id
+        self.room.card_count = 8
+        self.room.bet_type = 'tournament'
+        self.room.turn_deadline = None
+        self.room.current_turn_player = None
+        self.room.player1_connected = True
+        self.room.player2_connected = False
+        self.tournament.game_level = 2
+        chosen = ['A', '2', 'Q', '4', '5', '6', '7', '8']
+        engine = manager.get_game(self.game_id)
+        self.assertTrue(engine.select_starting_ranks(0, chosen)['ok'])
+        manager.update_game(self.game_id, engine)
+        db.session.commit()
+
+        with patch.object(recovery, 'ROOM_CODE', self.room.room_code), \
+             patch.object(sys, 'argv', ['start_setup_clock_729PM8.py', '--start-clock']):
+            recovery.main()
+        db.session.refresh(self.room)
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), 30, delta=2)
+        after = manager.get_game(self.game_id)
+        self.assertEqual(after.state.phase, 'SETUP')
+        self.assertEqual(after.state.starting_selected, [True, False])
+        self.assertEqual([card.rank for card in after.players[0].hand], chosen)
+
     def test_advanced_claim_has_seven_second_response_and_wrong_defense_penalty(self):
         self.tournament.game_level = 2
         self.engine.state.game_level = 2
