@@ -1,12 +1,58 @@
 """Tournament arena and public spectating routes."""
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, session, url_for
 from flask_socketio import emit, join_room, leave_room, rooms
-from database import GameRoom, User, db
+from database import GameRoom, Tournament, TournamentSchedule, User, db
 from security.session_security import authenticated_session_is_valid
 from services.spectator_service import get_public_snapshot, public_match, spectator_channel
 from services.live_broadcast_service import LIVE_CHANNEL, get_live_payload
+from services.tournament_show_service import show_control_payload
 
 spectator_bp = Blueprint('spectator', __name__)
+
+
+def _show_tournament():
+    value = request.args.get('tournament_id')
+    if value is not None:
+        if not value.isdecimal() or int(value) <= 0:
+            abort(400)
+        tournament = db.session.get(Tournament, int(value))
+        if (tournament is None or tournament.status == 'cancelled'
+                or not tournament.is_promotional or tournament.max_players != 16
+                or not tournament.schedule or tournament.schedule.start_option != 'host_controlled'):
+            abort(404)
+        return tournament
+    return Tournament.query.join(
+        TournamentSchedule, TournamentSchedule.tournament_id == Tournament.id,
+    ).filter(
+        Tournament.is_promotional.is_(True), Tournament.max_players == 16,
+        TournamentSchedule.start_option == 'host_controlled', Tournament.status != 'cancelled',
+    ).order_by(Tournament.created_at.desc(), Tournament.id.desc()).first()
+
+
+@spectator_bp.get('/live_tournament')
+def live_tournament():
+    preview = request.args.get('preview') == '1'
+    tournament = None if preview else _show_tournament()
+    user = db.session.get(User, session['user_id']) if not preview and session.get('user_id') else None
+    is_admin = bool(user and authenticated_session_is_valid(user)
+                    and (user.is_admin or user.is_super_admin))
+    response = current_app.make_response(render_template(
+        'live_tournament.html', tournament_id=tournament.id if tournament else None,
+        is_admin=is_admin, preview=preview,
+    ))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@spectator_bp.get('/api/live_tournament')
+def live_tournament_state():
+    tournament = _show_tournament()
+    response = jsonify({
+        'tournament_id': tournament.id if tournament else None,
+        'control': show_control_payload(tournament.id) if tournament else None,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 def _arena_tournament_id():

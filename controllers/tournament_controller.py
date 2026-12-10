@@ -16,6 +16,7 @@ from database import (
     TournamentParticipant,
     TournamentBracket,
     TournamentMatch,
+    TournamentShowControl,
     TournamentPrizePool,
     TournamentSchedule,
     CupQualification,
@@ -46,6 +47,7 @@ from services.tournament_broadcast_service import (
     queue_tournament_created, queue_tournament_started, queue_tournament_results,
 )
 from services.tournament_prize_service import ENTRY_FEES, LEGACY_PLACE_PCTS, calculate_prizes, prize_preview
+from services.tournament_show_service import fixture_start_error
 from services.festive_entry_pass_service import (
     PAYMENT_METHOD as FESTIVE_PASS_PAYMENT_METHOD,
     available_pass,
@@ -81,6 +83,8 @@ def _locks_when_full(tournament):
     auto-lock checkbox.
     """
     schedule = tournament.schedule
+    if schedule is not None and schedule.start_option == 'host_controlled':
+        return False
     return bool(
         tournament.is_auto_lock
         or (schedule is not None and schedule.start_option == 'seats_filled')
@@ -121,7 +125,7 @@ def _lock_consensus_info(tournament):
     }
 
 
-def _perform_tournament_lock(tournament):
+def _perform_tournament_lock(tournament, *, allow_host_controlled=False):
     """Lock a tournament at its current player count and build its bracket.
 
     Shared by the creator/admin lock path and the manual-lock consensus path.
@@ -131,6 +135,14 @@ def _perform_tournament_lock(tournament):
     tournament = Tournament.query.filter_by(id=tournament.id).populate_existing().with_for_update().one()
     if tournament.status != 'open':
         return False, 'Tournament already locked or completed'
+    if tournament.schedule and tournament.schedule.start_option == 'host_controlled':
+        if not allow_host_controlled:
+            return False, 'Only the administrator can start this live tournament'
+        registered = TournamentParticipant.query.filter_by(
+            tournament_id=tournament.id, status='registered',
+        ).count()
+        if registered != tournament.max_players:
+            return False, 'All 16 seats must be filled before starting this live tournament'
     if tournament_has_funding_conflict(tournament):
         return False, ENTRY_FUNDING_CONFLICT
     if tournament.prize_schedule and not current_app.config.get('REAL_MONEY_ENABLED'):
@@ -231,6 +243,11 @@ def _serialize_schedule(schedule):
 def _schedule_message(tournament):
     """Human-readable scheduling message shown when players join a tournament."""
     schedule = tournament.schedule
+    if schedule and schedule.start_option == 'host_controlled':
+        advertised = schedule.scheduled_start_at + timedelta(hours=2) if schedule.scheduled_start_at else None
+        time_label = advertised.strftime('%d %b at %H:%M SAST') if advertised else 'the advertised time'
+        return (f'{tournament.tournament_name} is advertised for {time_label}. The administrator starts the '
+                'full 16-player bracket when the live broadcast is ready.')
     if tournament.prize_schedule and schedule and schedule.scheduled_start_at:
         if tournament.status == 'cancelled':
             return 'Tournament cancelled. Paid entries are returned to your uMshova wallet.'
@@ -257,6 +274,7 @@ def _serialize_tournament(tournament):
     return {
         'id': tournament.id,
         'is_promotional': bool(tournament.is_promotional),
+        'show_event': bool(tournament.schedule and tournament.schedule.start_option == 'host_controlled'),
         'wallet_payouts_enabled': not tournament.is_promotional or bool(tournament.promotional_wallet_payouts),
         'code': tournament.tournament_code,
         'name': tournament.tournament_name,
@@ -1302,7 +1320,7 @@ def init_tournament_events(socketio, app=None):
             emit('tournament_error', {'message': 'Tournament is already locked or completed'})
             return
 
-        ok, error = _perform_tournament_lock(tournament)
+        ok, error = _perform_tournament_lock(tournament, allow_host_controlled=True)
         if not ok:
             emit('tournament_error', {'message': error})
 
@@ -1319,6 +1337,9 @@ def init_tournament_events(socketio, app=None):
             return
         tournament = get_tournament_from_payload(data)
         if tournament is None:
+            return
+        if tournament.schedule and tournament.schedule.start_option == 'host_controlled':
+            emit('tournament_error', {'message': 'The administrator starts this live tournament'})
             return
         participant = TournamentParticipant.query.filter_by(
             tournament_id=tournament.id, user_id=user_id, status='registered'
@@ -1495,6 +1516,10 @@ def init_tournament_events(socketio, app=None):
             return
         if user_id not in {match.player1_id, match.player2_id}:
             emit('tournament_error', {'message': 'Only match participants can roll the game'})
+            return
+        gate_error = fixture_start_error(tournament, match)
+        if gate_error:
+            emit('tournament_error', {'message': gate_error})
             return
         roll, payload = _start_roll(match, user_id)
         emit('match_roll_started_response', payload or {
@@ -1683,11 +1708,28 @@ def create_tournament():
     if tournament_type not in {'standard', 'premium', 'deluxe'}:
         return jsonify({'error': 'Invalid tournament type'}), 400
 
+    show_event = data.get('show_event', False)
+    if type(show_event) is not bool or (show_event and not (promotional and tournament_type == 'deluxe')):
+        return jsonify({'error': 'Live show requires a 16-player promotional tournament'}), 400
+
     # Validate the start-time schedule BEFORE creating anything.
     try:
-        scheduled_start_at, normalized_option, normalized_custom_time = _resolve_schedule_time(
-            data.get('start_option', 'seats_filled'), data.get('custom_time_str')
-        )
+        if show_event:
+            local_text = data.get('event_start_local', '')
+            if not isinstance(local_text, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}', local_text):
+                raise ValueError('Enter the advertised date and time in South Africa time')
+            local_start = datetime.fromisoformat(local_text)
+            if local_start.tzinfo is not None:
+                raise ValueError('Enter an unambiguous South Africa local date and time')
+            scheduled_start_at = local_start - timedelta(hours=2)
+            if not datetime.utcnow() < scheduled_start_at < datetime.utcnow() + timedelta(days=14):
+                raise ValueError('Choose a live event time within the next 14 days')
+            normalized_option = 'host_controlled'
+            normalized_custom_time = local_start.strftime('%H:%M')
+        else:
+            scheduled_start_at, normalized_option, normalized_custom_time = _resolve_schedule_time(
+                data.get('start_option', 'seats_filled'), data.get('custom_time_str')
+            )
         if promotional and normalized_option == 'custom':
             # Promotional host times are explicitly South African local time.
             local_now = datetime.utcnow() + timedelta(hours=2)
@@ -1781,6 +1823,12 @@ def create_tournament():
         tournament.current_player_count = 0
         tournament.prize_pool_amount = 0.0
         _ensure_prize_pool(tournament)
+        if show_event:
+            tournament.is_auto_lock = False
+            db.session.add(TournamentShowControl(
+                tournament_id=tournament.id, sequential_enabled=True, scene='auto',
+                updated_by=user_id,
+            ))
         queue_tournament_created(tournament, _get_username(user_id))
         db.session.commit()
         _emit_tournament_updated(tournament)
@@ -1935,7 +1983,7 @@ def lock_tournament(tournament_id):
     if tournament.status != 'open':
         return jsonify({'error': 'Tournament already locked or completed'}), 400
 
-    ok, error = _perform_tournament_lock(tournament)
+    ok, error = _perform_tournament_lock(tournament, allow_host_controlled=True)
     if not ok:
         return jsonify({'error': error}), 400
 
@@ -1950,6 +1998,8 @@ def vote_tournament_lock_rest(tournament_id):
         return jsonify({'error': 'Authentication required'}), 401
 
     tournament = Tournament.query.get_or_404(tournament_id)
+    if tournament.schedule and tournament.schedule.start_option == 'host_controlled':
+        return jsonify({'error': 'The administrator starts this live tournament'}), 403
     participant = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id, user_id=user_id, status='registered'
     ).first()
@@ -1978,6 +2028,8 @@ def vote_tournament_lock_rest(tournament_id):
 @tournament_bp.route('/<int:tournament_id>/generate-bracket', methods=['POST'])
 def generate_bracket(tournament_id):
     tournament = Tournament.query.get_or_404(tournament_id)
+    if tournament.schedule and tournament.schedule.start_option == 'host_controlled':
+        return lock_tournament(tournament_id)
     if tournament_has_funding_conflict(tournament):
         return jsonify({'error': ENTRY_FUNDING_CONFLICT}), 409
     if tournament.prize_schedule:
@@ -2260,6 +2312,8 @@ def process_scheduled_events():
         tournament = Tournament.query.get(schedule.tournament_id)
         if tournament is None or tournament.status != 'open':
             continue
+        if schedule.start_option == 'host_controlled':
+            continue
         if tournament.prize_schedule:
             if not current_app.config.get('REAL_MONEY_ENABLED'):
                 continue
@@ -2332,7 +2386,7 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
     from database import GameRoom
     from controllers.multiplayer_controller import generate_room_code
 
-    tournament = Tournament.query.get(tournament_id)
+    tournament = Tournament.query.filter_by(id=tournament_id).with_for_update().first()
     if not tournament:
         return None, {'error': 'Tournament not found'}, 404
     if tournament_has_funding_conflict(tournament):
@@ -2340,7 +2394,7 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
     if not current_app.config.get('REAL_MONEY_ENABLED') and _has_paid_entries(tournament.id):
         return None, {'error': 'Paid tournament matches are paused'}, 503
 
-    match = TournamentMatch.query.filter_by(id=match_id, tournament_id=tournament.id).first()
+    match = TournamentMatch.query.filter_by(id=match_id, tournament_id=tournament.id).with_for_update().first()
     if not match:
         return None, {'error': 'Match not found'}, 404
 
@@ -2364,6 +2418,10 @@ def start_tournament_match_helper(tournament_id, match_id, user_id=None):
                 'room_code': room.room_code,
                 'status': match.status,
             }, 200
+
+    gate_error = fixture_start_error(tournament, match)
+    if gate_error:
+        return None, {'error': gate_error}, 409
 
     # Generate a unique room code
     room_code = generate_room_code()
@@ -2477,6 +2535,10 @@ def roll_match_endpoint(tournament_id, match_id):
         return jsonify({'error': 'Match is already finished'}), 400
     if user_id not in {match.player1_id, match.player2_id}:
         return jsonify({'error': 'Only match participants can roll the game'}), 403
+
+    gate_error = fixture_start_error(tournament, match)
+    if gate_error:
+        return jsonify({'error': gate_error}), 409
 
     # Rolling is not allowed when the opponent is already connected.
     from database import GameRoom

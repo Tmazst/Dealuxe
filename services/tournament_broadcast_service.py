@@ -91,6 +91,8 @@ def queue_tournament_created(tournament, creator_username):
         if schedule and schedule.scheduled_start_at:
             start = schedule.scheduled_start_at + timedelta(hours=2)
             lines.append(f'Start Time: {start:%d %B %Y at %H:%M} SAST.')
+            if schedule.start_option == 'host_controlled':
+                lines.append('The administrator will start the bracket when the live show is ready.')
     prizes_enabled = (credit_entry or current_app.config.get('REAL_MONEY_ENABLED')) and (
         not tournament.is_promotional or tournament.promotional_wallet_payouts
     )
@@ -105,6 +107,8 @@ def queue_tournament_created(tournament, creator_username):
     public_url = str(current_app.config.get('PUBLIC_APP_URL') or '').strip().rstrip('/')
     if public_url:
         lines.extend(['', f'Join on the tournament board: {public_url}/tournaments#tournaments'])
+        if tournament.schedule and tournament.schedule.start_option == 'host_controlled':
+            lines.append(f'Follow the live tournament: {public_url}/live_tournament?tournament_id={tournament.id}')
     if pilot and current_app.config.get('CUP_QUALIFICATION_ENABLED'):
         lines.extend(['', 'Winner qualifies to contest in the upcoming uMshova Cup Tournament.'])
     return _queue(tournament, 'created', '\n'.join(lines))
@@ -134,7 +138,10 @@ def queue_tournament_started(tournament):
     if tournament.tournament_type in ORDINARY_TYPES:
         credit_entry = tournament_entry_balance_type(tournament) == 'promotional'
         lines.append(f'Entry was {_amount(tournament.entry_fee, credit_entry)} per player.')
-    lines.extend(['', f'Watch on uMshova Dealuxe Live (no login required): {public_url}/arena'])
+    watch_url = (f'{public_url}/live_tournament?tournament_id={tournament.id}'
+                 if tournament.schedule and tournament.schedule.start_option == 'host_controlled'
+                 else f'{public_url}/arena')
+    lines.extend(['', f'Watch on uMshova Dealuxe Live (no login required): {watch_url}'])
     tiktok_url = _tiktok_live_url()
     if tiktok_url:
         lines.append(f'Watch on TikTok (when we are on air): {tiktok_url}')

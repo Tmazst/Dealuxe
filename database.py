@@ -1620,6 +1620,19 @@ class LiveBroadcastSettings(db.Model):
                            nullable=False)
 
 
+class TournamentShowControl(db.Model):
+    """Admin presentation and one-at-a-time fixture gate for a featured event."""
+    __tablename__ = 'tournament_show_controls'
+
+    tournament_id = db.Column(db.Integer, db.ForeignKey('tournaments.id'), primary_key=True)
+    sequential_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    released_match_id = db.Column(db.Integer, db.ForeignKey('tournament_matches.id'), nullable=True)
+    scene = db.Column(db.String(20), nullable=False, default='auto')
+    updated_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    updated_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+                           nullable=False)
+
+
 class WalletNotification(db.Model):
     """Durable direct WhatsApp notifications for wallet activity."""
     __tablename__ = 'wallet_notifications'

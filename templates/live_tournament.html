@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Ke-Dezemba · uMshova Live Tournament</title>
+    {% include '_pwa_head.html' %}
+    {% include '_security_head.html' %}
+    <link rel="stylesheet" href="{{ stylesheet_url('css/live-tournament.css') }}">
+</head>
+<body>
+<main id="live-tournament-app" data-tournament-id="{{ tournament_id or '' }}" data-admin="{{ 'true' if is_admin else 'false' }}" data-preview="{{ 'true' if preview else 'false' }}">
+    <header class="show-header">
+        <div class="show-brand"><img src="{{ url_for('static', filename='pwa/icon-192.png') }}" alt=""><div><small>UMSHOVA PRESENTS</small><strong id="show-name">KE-DEZEMBA</strong></div></div>
+        <div class="show-live-badge"><i></i> {{ 'DEMO PREVIEW' if preview else 'LIVE TOURNAMENT' }}</div>
+        <a class="show-home" href="/tournaments">Tournaments</a>
+    </header>
+
+    {% if preview %}
+    <section class="preview-controls" aria-label="Tournament preview controls">
+        <div><strong>Preview only</strong><span>Sample players and results. These controls do not change a real tournament.</span></div>
+        <div class="preview-actions">
+            <button type="button" id="preview-previous">Previous stage</button>
+            <strong id="preview-stage" role="status">Registration</strong>
+            <button type="button" id="preview-next">Next stage</button>
+            <label>Presentation <select id="preview-scene"><option value="auto">Automatic</option><option value="roster">Players</option><option value="fixtures">Fixtures</option><option value="results">Results</option><option value="playoffs">Playoff</option><option value="champion">Champion</option></select></label>
+            <button type="button" id="preview-game">Show game overlay</button>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="show-hero" aria-labelledby="show-heading">
+        <div class="show-hero-copy"><span class="show-eyebrow">16 PLAYERS · ONE CHAMPION</span><h1 id="show-heading">Ke-Dezemba</h1><p id="show-intro">The road from sixteen players to the final table.</p></div>
+        <div class="show-status-card"><span id="show-status-label">PREPARING THE ARENA</span><strong id="show-stage-label">Registration</strong><small id="show-next-label">Players can register before showtime.</small></div>
+    </section>
+
+    <nav class="stage-track" aria-label="Tournament stages" id="stage-track"></nav>
+
+    <section class="show-panel" id="roster-panel"><div class="panel-title"><div><small>THE CONTENDERS</small><h2>Starting sixteen</h2></div><strong id="roster-count">0 / 16</strong></div><div class="roster-grid" id="roster-grid"></div></section>
+    <section class="show-panel champion-panel" id="champion-panel" hidden><small>KE-DEZEMBA CHAMPION</small><h2 id="champion-name"></h2><p id="runner-up-name"></p></section>
+    <section class="show-panel" id="fixtures-panel"><div class="panel-title"><div><small>ROAD TO THE FINAL</small><h2>Fixtures &amp; results</h2></div><span id="fixture-summary"></span></div><div class="rounds-grid" id="rounds-grid"></div></section>
+
+    {% if is_admin %}
+    <section class="show-panel show-admin" id="show-admin" aria-label="Admin tournament controls">
+        <div class="panel-title"><div><small>ADMIN ONLY</small><h2>Broadcast control</h2></div><span id="admin-status" role="status"></span></div>
+        <div id="admin-create" hidden>
+            <p>Create the promotional event now. Players can join before Saturday; only an admin starts the bracket.</p>
+            <div class="admin-fields"><label>Event name <input id="event-name" value="Ke-Dezemba"></label><label>Advertised start · SAST <input id="event-start" type="datetime-local"></label><label>Game level <select id="event-level"><option value="1">Level 1 Basic</option><option value="2">Level 2 Advanced</option></select></label></div>
+            <button type="button" id="create-event">Create 16-player event</button>
+        </div>
+        <div id="admin-operations" hidden>
+            <div class="admin-fields"><label>Presentation scene <select id="admin-scene"><option value="auto">Automatic</option><option value="roster">Players</option><option value="fixtures">Fixtures</option><option value="results">Results</option><option value="playoffs">Playoff</option><option value="champion">Champion</option></select></label><label>Next fixture <select id="admin-fixture"><option value="">Hold all fixtures</option></select></label></div>
+            <div class="admin-actions"><button type="button" id="admin-save-scene">Show scene</button><button type="button" id="admin-release">Release fixture</button><button type="button" id="admin-start">Start tournament</button></div>
+            <p>Only the released fixture can start. The semifinal losers' playoff must finish before the final.</p>
+        </div>
+    </section>
+    {% endif %}
+</main>
+
+<section class="featured-game" id="featured-game" aria-label="Featured live game" hidden>
+    <div class="featured-game-bar"><div><span class="featured-live-dot"></span><strong id="featured-label">Featured match</strong></div><span>{{ 'SAMPLE ARENA VIEW' if preview else 'KE-DEZEMBA LIVE' }}</span></div>
+    <iframe id="featured-arena" title="Ke-Dezemba live Arena game" loading="eager" allow="autoplay"></iframe>
+    {% if preview %}<div class="preview-arena" id="preview-arena" hidden><button type="button" id="preview-close-game">Close preview</button><div class="preview-arena-table"><small>ARENA BROADCAST PREVIEW</small><strong id="preview-game-title">Player 1 vs Player 2</strong><p>A live Arena match will appear here when the released fixture starts.</p></div></div>{% endif %}
+</section>
+<script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+<script src="{{ static_asset_url('js/live-tournament.js') }}"></script>
+</body>
+</html>

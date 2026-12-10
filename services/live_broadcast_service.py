@@ -129,6 +129,13 @@ def select_tournament_live_match(tournament_id, settings):
     )
     candidates = [match for match in query.all() if _eligible(match)]
     if not candidates:
+        recent = TournamentMatch.query.filter_by(tournament_id=tournament_id, status='completed').order_by(
+            TournamentMatch.completed_at.desc(), TournamentMatch.id.desc(),
+        ).limit(3).all()
+        for match in recent:
+            if (match.completed_at and (datetime.utcnow() - match.completed_at).total_seconds() <= 15
+                    and _eligible(match, include_recent_completed=True)):
+                return match
         return None
     candidates.sort(key=lambda match: (
         _round_priority(match, settings),

@@ -51,12 +51,13 @@ from admin.service import (
     start_allocated_cup,
     update_cup_allocations,
 )
-from database import User, db
+from database import Tournament, User, db
 from services.live_broadcast_service import (
     LIVE_CHANNEL, get_live_settings, list_live_options, settings_dict,
     update_live_settings,
 )
 from admin.service import log_admin_action
+from services.tournament_show_service import show_control_payload, update_show_control
 from hybrid.match_chat_push import push_enabled, send_broadcast_push, send_user_push
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin', template_folder='templates')
@@ -145,6 +146,51 @@ def update_live_console():
         'live_refresh', {'settings_changed': True}, room=LIVE_CHANNEL,
     )
     return jsonify({'settings': payload})
+
+
+@admin_bp.get('/live-tournament/<int:tournament_id>')
+@admin_required
+def get_tournament_show_console(tournament_id):
+    tournament = db.session.get(Tournament, tournament_id)
+    if tournament is None:
+        return jsonify({'error': 'Tournament not found'}), 404
+    response = jsonify({'control': show_control_payload(tournament_id)})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@admin_bp.patch('/live-tournament/<int:tournament_id>')
+@admin_required
+def update_tournament_show_console(tournament_id):
+    tournament = Tournament.query.filter_by(id=tournament_id).with_for_update().first()
+    if tournament is None:
+        return jsonify({'error': 'Tournament not found'}), 404
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Send a JSON object'}), 400
+    try:
+        control = update_show_control(
+            tournament, user_id=session['user_id'],
+            sequential_enabled=data.get('sequential_enabled'),
+            released_match_id=data.get('released_match_id'),
+            release_specified='released_match_id' in data,
+            scene=data.get('scene'),
+        )
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
+    log_admin_action(
+        session['user_id'], 'live_tournament.update', entity_type='tournament',
+        entity_id=tournament_id, summary='Updated live tournament presentation',
+        details=json.dumps(control, sort_keys=True),
+    )
+    db.session.commit()
+    socketio = current_app.extensions['socketio']
+    socketio.emit('tournament_updated', {'id': tournament_id}, to=None)
+    socketio.emit('live_refresh', {'tournament_id': tournament_id}, room=LIVE_CHANNEL)
+    response = jsonify({'control': control})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @admin_bp.post('/notifications')

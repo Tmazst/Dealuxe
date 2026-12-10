@@ -699,7 +699,7 @@
                     <div class="card-actions">
                         <button class="button button-primary" type="button" onclick="viewCup(${Number(tournament.id)})"><i class="fa-solid fa-circle-info"></i> Cup details</button>
                         <button class="button button-detail" type="button" onclick="viewBracket(${Number(tournament.id)})"><i class="fa-solid fa-diagram-project"></i> View bracket</button>
-                        ${tournament.status === 'in_progress' ? `<a class="button button-watch-tournament" href="/arena?tournament_id=${Number(tournament.id)}"><i class="fa-solid fa-eye"></i> Watch tournament</a>` : ''}
+                        ${tournament.show_event ? `<a class="button button-watch-tournament" href="/live_tournament?tournament_id=${Number(tournament.id)}"><i class="fa-solid fa-eye"></i> Follow live tournament</a>` : tournament.status === 'in_progress' ? `<a class="button button-watch-tournament" href="/arena?tournament_id=${Number(tournament.id)}"><i class="fa-solid fa-eye"></i> Watch tournament</a>` : ''}
                     </div>
                 </article>`;
             }).join('');
@@ -794,7 +794,7 @@
                                 </button>`
                                 : ''
                             }
-                            ${tournament.status === 'in_progress' ? `<a class="button button-watch-tournament" href="/arena?tournament_id=${Number(tournament.id)}"><i class="fa-solid fa-eye"></i> Watch tournament</a>` : ''}
+                            ${tournament.show_event ? `<a class="button button-watch-tournament" href="/live_tournament?tournament_id=${Number(tournament.id)}"><i class="fa-solid fa-eye"></i> Follow live tournament</a>` : tournament.status === 'in_progress' ? `<a class="button button-watch-tournament" href="/arena?tournament_id=${Number(tournament.id)}"><i class="fa-solid fa-eye"></i> Watch tournament</a>` : ''}
                     </div>
                 </article>`;
             }).join('');
