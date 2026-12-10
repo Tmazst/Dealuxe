@@ -187,8 +187,10 @@ class CardGameEngine:
         self.state.claim_submitted = False
         self.state.phase = phase
 
-    def _miss_claim(self, player_id):
-        self._official('missed_claim', player_id, 'A winning hand was not claimed in time.',
+    def _miss_claim(self, player_id, reason='deadline'):
+        message = ('The defender drew before you claimed the winning hand.'
+                   if reason == 'defender_draw' else 'A winning hand was not claimed in time.')
+        self._official('missed_claim', player_id, message,
                        'The win is forfeited. Your opponent takes the next attack.')
         self._clear_claim()
         self.state.attack_card = None
@@ -510,7 +512,7 @@ class CardGameEngine:
                 result['drawn'] = str(card) if card else None
                 return result
             if claimant == self.state.attacker:
-                result = self._miss_claim(claimant)
+                result = self._miss_claim(claimant, reason='defender_draw')
                 result['drawn'] = str(card) if card else None
                 return result
             self.state.attack_card = None

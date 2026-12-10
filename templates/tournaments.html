@@ -56,6 +56,8 @@
         .button-secondary { color: white; background: rgba(255,255,255,.06); border-color: var(--line); }
         .hero-note { color: var(--muted); font-size: .79rem; margin: 14px 0 0; }
         .hero-note i { color: var(--success); margin-right: 6px; }
+        .watch-live-button { margin-top: 12px; }
+        .watch-live-button[hidden] { display: none; }
         .next-match-info { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .next-match-info .live-dot { font-size: .55rem; }
         .next-match-info .opponent { color: white; font-weight: 800; }
@@ -227,6 +229,9 @@
             <a class="button button-secondary" href="#" id="nextMatchBtn"><i class="fa-regular fa-circle-play"></i> Next Match</a>
         </div>
         <p style="max-width:1200px;margin:0 auto;" class="hero-note" id="nextMatchInfo" style="display:none;"></p>
+        <div style="max-width:1200px;margin:0 auto;">
+            <a class="button button-secondary watch-live-button" id="watchLiveGameBtn" href="/live" hidden><i class="fa-solid fa-eye" aria-hidden="true"></i> Watch live game</a>
+        </div>
 
         <!-- Seats-full / tournament-starting prompt (visible to participants) -->
         <div class="arena-notice" id="arenaNotice" style="display:none; align-items:center; gap:14px; margin:0 auto; padding:14px 18px; border:1px solid rgba(250,204,21,.45); border-radius:14px; background:rgba(250,204,21,.10); color:#fff; max-width:1250px; justify-content:space-between;">
@@ -1152,12 +1157,25 @@
                 tournamentBtn.style.display="flex";
             }
         }
+        async function loadWatchLiveGame() {
+            const button = document.getElementById('watchLiveGameBtn');
+            try {
+                const response = await fetch('/api/live', { cache: 'no-store', headers: { 'Accept': 'application/json' } });
+                if (!response.ok) throw new Error('Live feed unavailable');
+                const live = await response.json();
+                button.hidden = !(live.status === 'in_progress' && ['intro', 'gameplay'].includes(live.scene));
+            } catch (_) {
+                button.hidden = true;
+            }
+        }
 
         if (new URL(window.location.href).searchParams.get('create') === '1') beginCreateTournament();
 
         loadActiveTournaments();
         loadNextMatch();
         setInterval(loadNextMatch, 30000);
+        loadWatchLiveGame();
+        setInterval(loadWatchLiveGame, 30000);
     </script>
 </body>
 </html>

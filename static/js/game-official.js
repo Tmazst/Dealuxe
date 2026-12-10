@@ -24,7 +24,7 @@
                 close();
             }
         });
-        document.body.appendChild(backdrop);
+        document.documentElement.appendChild(backdrop);
         return backdrop;
     }
 

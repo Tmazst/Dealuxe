@@ -752,8 +752,11 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         # Rejected moves keep the current turn's original deadline.
         next_actor = state['turn_actor']
         room.current_turn_player = (room.player1_id, room.player2_id)[next_actor] if next_actor is not None else None
+        winning_attack = (action_type == 'attack' and state.get('game_level') == 2
+                          and state.get('claim_eligible') == actor_index
+                          and state.get('phase') == 'DEFENSE')
         if not result_data.get('error') and (
-            result_data.get('claim_submitted') or result_data.get('claim_available')
+            result_data.get('claim_submitted') or result_data.get('claim_available') or winning_attack
         ):
             room.turn_deadline = datetime.utcnow() + timedelta(seconds=7)
         elif not result_data.get('error') and result_data.get('game_ready'):

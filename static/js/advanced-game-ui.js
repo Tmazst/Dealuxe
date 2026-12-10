@@ -14,6 +14,46 @@
     let claimButton;
     let claimToken = null;
     let lastOfficialKey = null;
+    let claimIndicator;
+    let claimDeadline = null;
+    let claimState = null;
+    let pendingClaim = false;
+
+    function secondsLeft() {
+        return claimDeadline ? Math.max(0, Math.ceil((claimDeadline - Date.now()) / 1000)) : 0;
+    }
+
+    function paintClaim() {
+        if (!claimState) return;
+        const remaining = secondsLeft();
+        const awaitingDefense = claimState.claim_submitted && claimState.phase === 'DEFENSE';
+        document.body.classList.toggle('advanced-claim-active', awaitingDefense);
+        if (claimIndicator) {
+            claimIndicator.hidden = !awaitingDefense;
+            if (awaitingDefense) claimIndicator.textContent = claimState.claim_eligible === seat
+                ? `Claim sent - waiting for defense (${remaining}s)`
+                : `Win claimed! Defend within ${remaining}s`;
+        }
+        if (claimButton && !claimButton.hidden) {
+            if (pendingClaim) claimButton.textContent = 'Sending claim...';
+            else if (awaitingDefense && claimState.claim_eligible === seat)
+                claimButton.textContent = `Claimed - ${remaining}s`;
+            else if (claimState.claim_eligible === seat)
+                claimButton.textContent = `Claim win - ${remaining}s`;
+            else claimButton.textContent = 'Claim win';
+        }
+    }
+
+    function ensureClaimIndicator() {
+        if (claimIndicator) return;
+        claimIndicator = document.createElement('div');
+        claimIndicator.className = 'advanced-claim-indicator';
+        claimIndicator.setAttribute('role', 'status');
+        claimIndicator.setAttribute('aria-live', 'polite');
+        claimIndicator.hidden = true;
+        document.documentElement.appendChild(claimIndicator);
+        setInterval(paintClaim, 250);
+    }
 
     function ensureModal() {
         if (layer) return layer;
@@ -109,10 +149,14 @@
             button.addEventListener('click', () => {
                 if (!socket || !socket.connected || button.disabled) return;
                 button.disabled = true;
+                pendingClaim = true;
+                paintClaim();
                 const request = {room_code: activeRoom, action: 'claim', data: {}};
                 if (claimToken) request.live_turn_token = claimToken;
                 socket.timeout(5000).emit('game_action', request, (error, reply) => {
+                    pendingClaim = false;
                     if (error || (reply && reply.error)) button.disabled = false;
+                    paintClaim();
                 });
             });
         }
@@ -128,12 +172,21 @@
             draft = [];
             selected = false;
             lastOfficialKey = null;
+            pendingClaim = false;
         }
         if (!state || state.game_level !== 2 || seat == null || !room) {
             if (layer) layer.hidden = true;
             if (claimButton) claimButton.hidden = true;
+            if (claimIndicator) claimIndicator.hidden = true;
+            document.body.classList.remove('advanced-claim-active');
+            claimState = null;
             return;
         }
+        ensureClaimIndicator();
+        claimState = state;
+        const deadlineSource = turnDeadline && !/(?:Z|[+-]\d\d:\d\d)$/i.test(turnDeadline)
+            ? turnDeadline + 'Z' : turnDeadline;
+        claimDeadline = deadlineSource ? Date.parse(deadlineSource) : null;
         showOfficial(state.official_event, room);
         const modal = ensureModal();
         const setup = state.phase === 'SETUP';
@@ -148,13 +201,14 @@
         }
         const button = ensureClaimButton(arena);
         if (button) {
-            const eligible = state.claim_eligible === seat && !state.claim_submitted;
+            const eligible = state.claim_eligible === seat;
             const myTurn = state.turn_actor === seat && state.phase !== 'SETUP';
             const canClaim = arena ? Boolean(player?.can_claim) : (eligible || myTurn);
             claimToken = arena ? player?.claim_token : null;
-            button.hidden = !canClaim || setup || state.phase === 'GAME_OVER';
-            button.disabled = button.hidden || !socket?.connected;
+            button.hidden = !(canClaim || eligible) || setup || state.phase === 'GAME_OVER';
+            button.disabled = button.hidden || !socket?.connected || state.claim_submitted || pendingClaim;
         }
+        paintClaim();
     }
 
     window.advancedGameUI = {sync, claim() {

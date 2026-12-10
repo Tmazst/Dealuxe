@@ -15,7 +15,7 @@ from controllers.multiplayer_controller import handle_game_over, _auto_play_expi
 from services.spectator_service import (
     _cache, get_public_snapshot, masked_player_state, publish_spectator_update, player_action_result,
 )
-from services.live_broadcast_service import _private_frames, record_private_frame
+from services.live_broadcast_service import _private_frames, record_private_frame, list_live_options
 from services.tournament_broadcast_service import process_tournament_broadcasts
 from services.tournament_live_status import process_tournament_live_status
 
@@ -128,6 +128,9 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertTrue(attacker.emit('game_action', {
             'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0},
         }, callback=True)['ok'])
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), 7, delta=2)
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        self.assertIsNone(manager.get_game(self.game_id).state.official_event)
         arena_attacker = self.client(self.users[0]).get('/api/arena/player').get_json()
         self.assertTrue(arena_attacker['player']['can_claim'])
         self.assertIsNone(arena_attacker['player']['turn_token'])
@@ -213,12 +216,21 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertNotIn('hand', payload['players'][1])
 
     def test_private_games_and_cancelled_events_are_not_watchable(self):
+        self.assertIn(b'id="watchLiveGameBtn" href="/live" hidden', self.guest.get('/tournaments').data)
         self.room.is_tournament_game = False; db.session.commit()
         self.assertEqual(self.guest.get('/watch/WATCH1').status_code, 404)
         self.assertEqual(self.guest.get('/api/watch/WATCH1').status_code, 404)
         client = self.socket(); self.assertFalse(client.emit('watch_game', {'room_code':'WATCH1'}, callback=True)['ok'])
         self.room.is_tournament_game = True; self.tournament.status = 'cancelled'; db.session.commit()
         self.assertEqual(self.guest.get('/api/watch/WATCH1').status_code, 404)
+        live = self.guest.get('/api/live').get_json()
+        self.assertEqual(live['scene'], 'standby')
+        self.assertNotIn('match_id', live)
+        self.assertNotIn(self.match.id, [match['id'] for match in list_live_options()['matches']])
+        self.tournament.status = 'in_progress'; self.match.status = 'cancelled'; db.session.commit()
+        self.assertEqual(self.guest.get('/api/live').get_json()['scene'], 'standby')
+        self.match.status = 'in_progress'; self.room.status = 'cancelled'; db.session.commit()
+        self.assertEqual(self.guest.get('/api/live').get_json()['scene'], 'standby')
 
     def test_live_attack_is_public_and_socket_results_do_not_reveal_hands(self):
         viewer = self.socket(); viewer.emit('watch_game', {'room_code':'WATCH1'})

@@ -2,16 +2,22 @@
 .game-official-backdrop {
     position: fixed;
     inset: 0;
+    box-sizing: border-box;
+    width: 100vw;
+    height: 100dvh;
     z-index: 10000;
     display: grid;
     place-items: center;
-    padding: 20px;
+    padding: 16px;
+    overflow: hidden;
     background: rgba(16, 9, 31, .78);
 }
 .game-official-dialog {
     position: relative;
+    box-sizing: border-box;
+    min-width: 0;
     width: min(100%, 440px);
-    max-height: min(90vh, 680px);
+    max-height: calc(100dvh - 32px);
     overflow: auto;
     padding: 26px;
     border: 2px solid #dfb65b;

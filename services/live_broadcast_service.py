@@ -186,6 +186,8 @@ def list_live_options():
     ).order_by(Tournament.started_at.desc(), Tournament.id.desc()).all()
     matches = TournamentMatch.query.filter(
         TournamentMatch.status.in_(('scheduled', 'in_progress', 'paused', 'completed'))
+    ).join(Tournament, Tournament.id == TournamentMatch.tournament_id).filter(
+        Tournament.status != 'cancelled',
     ).order_by(TournamentMatch.id.desc()).limit(250).all()
     return {
         'tournaments': [
@@ -374,7 +376,8 @@ def get_live_payload(manager, *, player_id=None, tournament_id=None):
         return base
     room = _room(match)
     tournament = db.session.get(Tournament, match.tournament_id)
-    if room is None or tournament is None:
+    if (room is None or tournament is None or tournament.status == 'cancelled'
+            or match.status == 'cancelled' or room.status == 'cancelled'):
         return base
     viewer_seat = None if personal_match is None else (0 if match.player1_id == player_id else 1)
     player_state = None
