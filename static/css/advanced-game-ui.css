@@ -1,6 +1,6 @@
-.starting-hand-backdrop[hidden], .advanced-claim-button[hidden], .advanced-claim-indicator[hidden] { display: none; }
-.starting-hand-backdrop { position: fixed; inset: 0; z-index: 9500; display: grid; place-items: center; padding: 16px; background: rgba(12, 8, 26, .88); }
-.starting-hand-dialog { width: min(100%, 500px); max-height: 94vh; overflow: auto; padding: 22px; border: 2px solid #e7bd5c; border-radius: 20px; background: #261440; color: white; text-align: center; box-shadow: 0 25px 75px #0009; }
+.starting-hand-backdrop[hidden], .advanced-claim-button[hidden], .advanced-claim-indicator[hidden], .advanced-claim-frame[hidden] { display: none; }
+.starting-hand-backdrop { position: fixed; inset: 0; z-index: 9500; box-sizing: border-box; width: 100vw; height: 100dvh; display: grid; place-items: center; padding: 16px; overflow: hidden; background: rgba(12, 8, 26, .88); }
+.starting-hand-dialog { box-sizing: border-box; min-width: 0; width: min(100%, 500px); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px; border: 2px solid #e7bd5c; border-radius: 20px; background: #261440; color: white; text-align: center; box-shadow: 0 25px 75px #0009; }
 .starting-hand-dialog > img { width: 68px; height: 68px; border: 2px solid #e7bd5c; border-radius: 50%; object-fit: cover; }
 .starting-hand-dialog h2 { margin: 10px 0; font-size: clamp(1.25rem, 5vw, 1.8rem); }
 .starting-hand-dialog p { line-height: 1.4; }
@@ -16,10 +16,11 @@
 .starting-hand-actions button:disabled { opacity: .48; cursor: default; }
 .advanced-claim-button { display: block; width: min(90vw, 400px); margin: 10px auto; min-height: 45px; border: 2px solid #ffe083; border-radius: 9px; background: #542b80; color: #fff; font: inherit; font-weight: 900; cursor: pointer; }
 .advanced-claim-button:disabled { opacity: .5; cursor: default; }
+.advanced-claim-button.claim-ready { position: fixed; z-index: 9200; top: 50%; left: 50%; width: min(86vw, 360px); margin: 0; transform: translate(-50%, -50%); border-color: #40dcca; background: #103c43; box-shadow: 0 0 24px rgba(64, 220, 202, .65); }
 .advanced-claim-button:not(:disabled) { box-shadow: 0 0 0 0 rgba(64, 220, 202, .65); animation: advanced-claim-button-pulse 1.4s ease-out infinite; }
-.advanced-claim-indicator { position: fixed; z-index: 9101; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(92vw, 430px); padding: 10px 16px; border: 2px solid #40dcca; border-radius: 999px; background: #102b31; color: #e5fffa; text-align: center; font: 800 14px/1.3 sans-serif; box-shadow: 0 0 24px rgba(64, 220, 202, .55); pointer-events: none; }
-body.advanced-claim-active::after { content: ''; position: fixed; inset: 0; z-index: 9100; box-sizing: border-box; border: 5px solid #40dcca; box-shadow: inset 0 0 30px rgba(64, 220, 202, .65), 0 0 30px rgba(64, 220, 202, .65); pointer-events: none; animation: advanced-claim-ring-pulse 1s ease-in-out infinite alternate; }
+.advanced-claim-indicator { position: fixed; z-index: 9101; top: max(64px, calc(env(safe-area-inset-top) + 52px)); left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(92vw, 430px); padding: 8px 14px; border: 2px solid #40dcca; border-radius: 999px; background: #102b31; color: #e5fffa; text-align: center; font: 800 13px/1.3 sans-serif; box-shadow: 0 0 24px rgba(64, 220, 202, .55); pointer-events: none; }
+.advanced-claim-frame { position: fixed; inset: 0; z-index: 9100; box-sizing: border-box; width: 100vw; height: 100dvh; border: 4px solid #40dcca; box-shadow: inset 0 0 18px rgba(64, 220, 202, .45); pointer-events: none; animation: advanced-claim-ring-pulse 1s ease-in-out infinite alternate; }
 @keyframes advanced-claim-button-pulse { 50% { box-shadow: 0 0 0 7px rgba(64, 220, 202, 0); } }
 @keyframes advanced-claim-ring-pulse { to { border-color: #9af9ed; box-shadow: inset 0 0 44px rgba(64, 220, 202, .85), 0 0 44px rgba(64, 220, 202, .85); } }
-@media (prefers-reduced-motion: reduce) { .advanced-claim-button:not(:disabled), body.advanced-claim-active::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .advanced-claim-button:not(:disabled), .advanced-claim-frame { animation: none; } }
 .player-card.penalty-locked, .hand .card.penalty-locked { opacity: .48; filter: grayscale(.8); cursor: not-allowed; }

@@ -191,7 +191,7 @@ class CardGameEngine:
         message = ('The defender drew before you claimed the winning hand.'
                    if reason == 'defender_draw' else 'A winning hand was not claimed in time.')
         self._official('missed_claim', player_id, message,
-                       'The win is forfeited. Your opponent takes the next attack.')
+                       'The win is forfeited. Your opponent takes the next turn.')
         self._clear_claim()
         self.state.attack_card = None
         self.state.trail_value = None
@@ -274,6 +274,9 @@ class CardGameEngine:
         ):
             return False
         attacker = self.players[self.state.attacker]
+        if self.state.game_level == 2 and is_winner(attacker):
+            self._claim_opportunity(self.state.attacker, 'turnover', 'CLAIM')
+            return True
         if not has_attack_card(attacker) and is_low_only(attacker) and len(attacker.hand) > 3:
             self.state.phase = "RULE_8"
             self.state.trail_value = None

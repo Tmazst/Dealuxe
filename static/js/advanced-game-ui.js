@@ -11,12 +11,17 @@
     let deadline = null;
     let count = 6;
     let selected = false;
+    let submitting = false;
+    let selectionError = '';
     let socket;
+    let arenaMode = false;
     let claimButton;
     let claimToken = null;
     let lastOfficialKey = null;
     let claimIndicator;
+    let claimFrame;
     let claimDeadline = null;
+    let responseDeadline = null;
     let claimState = null;
     let pendingClaim = false;
 
@@ -28,18 +33,21 @@
         if (!claimState) return;
         const remaining = secondsLeft();
         const awaitingDefense = claimState.claim_submitted && claimState.phase === 'DEFENSE';
-        document.body.classList.toggle('advanced-claim-active', awaitingDefense);
+        const responseRemaining = responseDeadline ? Math.max(0, Math.ceil((responseDeadline - Date.now()) / 1000)) : 0;
+        if (claimFrame) claimFrame.hidden = !awaitingDefense;
         if (claimIndicator) {
             claimIndicator.hidden = !awaitingDefense;
             if (awaitingDefense) claimIndicator.textContent = claimState.claim_eligible === seat
-                ? `Claim sent - waiting for defense (${remaining}s)`
-                : `Win claimed! Defend within ${remaining}s`;
+                ? `Claim sent - waiting for defense (${responseRemaining}s)`
+                : `Win claimed! Defend within ${responseRemaining}s`;
         }
         if (claimButton && !claimButton.hidden) {
             if (pendingClaim) claimButton.textContent = 'Sending claim...';
             else if (awaitingDefense && claimState.claim_eligible === seat)
-                claimButton.textContent = `Claimed - ${remaining}s`;
-            else if (claimState.claim_eligible === seat)
+                claimButton.textContent = `Claimed - ${responseRemaining}s`;
+            else if (claimState.phase === 'DEFENSE' && claimState.attacker === seat && remaining > 0)
+                claimButton.textContent = `Claim win - ${remaining}s`;
+            else if (claimState.claim_eligible === seat && claimState.phase === 'CLAIM')
                 claimButton.textContent = `Claim win - ${remaining}s`;
             else claimButton.textContent = 'Claim win';
         }
@@ -53,6 +61,10 @@
         claimIndicator.setAttribute('aria-live', 'polite');
         claimIndicator.hidden = true;
         document.documentElement.appendChild(claimIndicator);
+        claimFrame = document.createElement('div');
+        claimFrame.className = 'advanced-claim-frame';
+        claimFrame.hidden = true;
+        document.documentElement.appendChild(claimFrame);
         setInterval(paintClaim, 250);
     }
 
@@ -70,7 +82,7 @@
             <p class="starting-hand-status" id="starting-hand-status" role="status"></p>
             <div class="starting-hand-actions"><button type="button" id="starting-hand-confirm">Use these cards</button><button type="button" id="starting-hand-skip">Skip to game</button></div>
         </section>`;
-        document.body.appendChild(layer);
+        document.documentElement.appendChild(layer);
         const grid = layer.querySelector('#starting-hand-ranks');
         ranks.forEach(rank => {
             const button = document.createElement('button');
@@ -78,7 +90,7 @@
             button.dataset.rank = rank;
             grid.appendChild(button);
             button.addEventListener('click', () => {
-                if (selected || !socket || !socket.connected) return;
+                if (selected || submitting || !socket || !socket.connected) return;
                 const matches = draft.filter(item => item === rank).length;
                 const next = draft.filter(item => item !== rank);
                 for (let index = 0; index < (matches + 1) % 3; index++) next.push(rank);
@@ -96,47 +108,75 @@
     }
 
     function submit(action, data) {
-        if (!socket || !socket.connected || selected) return;
-        selected = true;
+        if (!socket || !socket.connected || selected || submitting) return;
+        submitting = true;
+        selectionError = '';
         paint();
         socket.timeout(5000).emit('game_action', {room_code: activeRoom, action, data}, (error, reply) => {
-            if (error || (reply && reply.error)) {
-                selected = false;
-                layer.querySelector('#starting-hand-status').textContent = reply && reply.error || 'Connection lost. Try again.';
+            if (selected) return;
+            if (!error && reply?.ok) {
+                selected = true;
+                submitting = false;
                 paint();
+                return;
             }
+            if (error) {
+                selectionError = 'Checking your selection with the game...';
+                socket.emit('reconnect_to_room', {room_code: activeRoom, live_arena: arenaMode});
+                setTimeout(() => {
+                    if (submitting && !selected) {
+                        submitting = false;
+                        selectionError = 'Selection was not confirmed. Please try again.';
+                        paint();
+                    }
+                }, 6000);
+            } else {
+                submitting = false;
+                selectionError = reply?.error || 'Selection was not accepted. Please try again.';
+            }
+            paint();
         });
     }
 
     function paint() {
         if (!layer || layer.hidden) return;
         const remaining = deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - Date.now()) / 1000)) : null;
+        const timeExpired = remaining === 0;
         layer.querySelector('#starting-hand-count').textContent = count;
         const timer = layer.querySelector('#starting-hand-countdown');
         timer.textContent = remaining === null ? 'Waiting for opponent to join' : `${remaining}s to choose`;
         timer.classList.toggle('urgent', remaining !== null && remaining <= 10);
         layer.querySelector('#starting-hand-status').textContent = selected
-            ? 'Waiting for the other player…'
-            : `${draft.length} of ${count} selected`;
+            ? 'Your cards are confirmed. Waiting for the other player…'
+            : submitting ? 'Confirming your cards…'
+            : timeExpired ? 'Time is up. Ref Mvelo is completing the hands…'
+            : selectionError || `${draft.length} of ${count} selected`;
         layer.querySelectorAll('[data-rank]').forEach(button => {
             const quantity = draft.filter(item => item === button.dataset.rank).length;
             button.textContent = button.dataset.rank + (quantity ? ` ×${quantity}` : '');
             button.setAttribute('aria-pressed', quantity ? 'true' : 'false');
-            button.disabled = selected;
+            button.disabled = selected || submitting || timeExpired;
         });
-        layer.querySelector('#starting-hand-confirm').disabled = selected || draft.length !== count;
-        layer.querySelector('#starting-hand-skip').disabled = selected;
+        layer.querySelector('#starting-hand-confirm').disabled = selected || submitting || timeExpired || draft.length !== count;
+        layer.querySelector('#starting-hand-skip').disabled = selected || submitting || timeExpired;
     }
 
-    function showOfficial(event, room) {
+    function showOfficial(event, room, state) {
         if (!event || !room) return;
         const key = `${room}:${event.id}`;
+        // A newly eligible claimant must not spend their claim window closing
+        // the other player's penalty modal.
+        if (event.offender !== seat && state.phase === 'CLAIM' && state.claim_eligible === seat) {
+            lastOfficialKey = key;
+            window.gameOfficial?.close();
+            return;
+        }
         if (key === lastOfficialKey) return;
         lastOfficialKey = key;
         const opponentPenalty = {
             wrong_defense: 'One card added to their hand. They must defend again.',
             wrong_claim: 'One card added to their hand. Their turn continues.',
-            missed_claim: 'Their win is forfeited. You take the next attack.',
+            missed_claim: 'Their win is forfeited. You take the next turn.',
             attack_draw: 'One card added to their hand. You take the next attack.',
         };
         const opponentOffended = event.offender !== seat;
@@ -180,12 +220,15 @@
 
     function sync({state, player, playerSeat, room, turnDeadline, gameSocket, arena = false}) {
         socket = gameSocket;
+        arenaMode = arena;
         if (room !== activeRoom || playerSeat !== seat) {
             activeRoom = room;
             seat = playerSeat;
             draft = [];
             draftTouched = false;
             selected = false;
+            submitting = false;
+            selectionError = '';
             lastOfficialKey = null;
             pendingClaim = false;
         }
@@ -193,7 +236,7 @@
             if (layer) layer.hidden = true;
             if (claimButton) claimButton.hidden = true;
             if (claimIndicator) claimIndicator.hidden = true;
-            document.body.classList.remove('advanced-claim-active');
+            if (claimFrame) claimFrame.hidden = true;
             claimState = null;
             return;
         }
@@ -201,8 +244,11 @@
         claimState = state;
         const deadlineSource = turnDeadline && !/(?:Z|[+-]\d\d:\d\d)$/i.test(turnDeadline)
             ? turnDeadline + 'Z' : turnDeadline;
-        claimDeadline = deadlineSource ? Date.parse(deadlineSource) : null;
-        showOfficial(state.official_event, room);
+        responseDeadline = deadlineSource ? Date.parse(deadlineSource) : null;
+        const claimSource = state.claim_deadline && !/(?:Z|[+-]\d\d:\d\d)$/i.test(state.claim_deadline)
+            ? state.claim_deadline + 'Z' : state.claim_deadline;
+        claimDeadline = claimSource ? Date.parse(claimSource) : null;
+        showOfficial(state.official_event, room, state);
         const modal = ensureModal();
         const setup = state.phase === 'SETUP';
         modal.hidden = !setup;
@@ -211,16 +257,28 @@
             deadline = turnDeadline && !/[zZ]|[+-]\d\d:\d\d$/.test(turnDeadline) ? turnDeadline + 'Z' : turnDeadline;
             const serverDraft = arena ? player?.starting_draft : state.starting_draft;
             if (!draftTouched && Array.isArray(serverDraft)) draft = serverDraft.slice();
-            selected = arena ? Boolean(player?.starting_selected) : Boolean(state.starting_selected?.[seat]);
+            if (arena ? Boolean(player?.starting_selected) : Boolean(state.starting_selected?.[seat])) {
+                selected = true;
+                submitting = false;
+                selectionError = '';
+            }
             paint();
         }
         const button = ensureClaimButton(arena);
         if (button) {
             const eligible = state.claim_eligible === seat;
             const myTurn = state.turn_actor === seat && state.phase !== 'SETUP';
-            const canClaim = arena ? Boolean(player?.can_claim) : (eligible || myTurn);
+            const openAttackWindow = state.phase === 'DEFENSE' && state.attacker === seat
+                && claimDeadline && claimDeadline > Date.now() && !state.claim_submitted;
+            const canClaim = arena ? Boolean(player?.can_claim) : (openAttackWindow || myTurn);
             claimToken = arena ? player?.claim_token : null;
-            button.hidden = !(canClaim || eligible) || setup || state.phase === 'GAME_OVER';
+            const promoted = openAttackWindow || (eligible && state.phase === 'CLAIM');
+            button.classList.toggle('claim-ready', promoted);
+            const normalParent = arena ? document.getElementById('live-player-controls')
+                : document.querySelector('.player-cards-box');
+            const parent = promoted ? document.documentElement : normalParent;
+            if (parent && button.parentElement !== parent) parent.appendChild(button);
+            button.hidden = !(canClaim || (eligible && state.phase === 'CLAIM')) || setup || state.phase === 'GAME_OVER';
             button.disabled = button.hidden || !socket?.connected || state.claim_submitted || pendingClaim;
         }
         paintClaim();

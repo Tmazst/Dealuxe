@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
+import json
 import random
 import re
 
@@ -971,6 +972,7 @@ def _serialize_match(match):
         'started_at': match.started_at.isoformat() if match.started_at else None,
         'completed_at': match.completed_at.isoformat() if match.completed_at else None,
         'win_type': match.win_type,
+        'has_official_ruling': bool(match.official_ruling),
         'player1_connected': player1_connected,
         'player2_connected': player2_connected,
         'roll': {
@@ -979,6 +981,24 @@ def _serialize_match(match):
             'deadline': roll.deadline.isoformat() if roll and roll.deadline else None,
         },
     }
+
+
+@tournament_bp.route('/<int:tournament_id>/matches/<int:match_id>/ruling', methods=['GET'])
+def match_official_ruling(tournament_id, match_id):
+    """Share the completed result; reveal final cards only to its players."""
+    match = TournamentMatch.query.filter_by(id=match_id, tournament_id=tournament_id).first_or_404()
+    if match.status != 'completed' or not match.official_ruling:
+        return jsonify({'error': 'No referee ruling is available for this match'}), 404
+    try:
+        ruling = json.loads(match.official_ruling)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'The referee ruling is unavailable'}), 500
+    if _get_current_user_id() not in {match.player1_id, match.player2_id}:
+        ruling = {**ruling, 'message': f"{ruling.get('title', 'Ref Mvelo')} by {ruling.get('win_type', 'standard').replace('_', ' ')} win. {len(ruling.get('penalties', []))} penalties were recorded.", 'players': [
+            {'name': player['name'], 'user_id': player['user_id']}
+            for player in ruling.get('players', [])
+        ]}
+    return jsonify({'ruling': ruling})
 
 
 def _build_rounds(tournament):

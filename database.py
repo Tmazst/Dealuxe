@@ -1540,6 +1540,7 @@ class TournamentMatch(db.Model):
     started_at = db.Column(PRECISE_DATETIME, nullable=True)
     completed_at = db.Column(PRECISE_DATETIME, nullable=True)
     win_type = db.Column(db.String(50), nullable=True)
+    official_ruling = db.Column(db.Text, nullable=True)
     duration_seconds = db.Column(db.Integer, nullable=True)
     player1_timeout = db.Column(db.Boolean, default=False)
     player2_timeout = db.Column(db.Boolean, default=False)
@@ -1951,6 +1952,8 @@ class GameRoom(db.Model):
     status = db.Column(db.String(20), default='waiting')  # waiting, in_progress, paused, completed, abandoned
     current_turn_player = db.Column(db.Integer, nullable=True)  # user_id whose turn it is
     turn_deadline = db.Column(PRECISE_DATETIME, nullable=True)  # when current turn expires
+    claim_deadline = db.Column(PRECISE_DATETIME, nullable=True)  # independent Level 2 attack claim window
+    official_history = db.Column(db.Text, nullable=True)  # durable referee events for the final ruling
     turn_duration_seconds = db.Column(db.Integer, default=300)  # time limit per turn (5 minutes)
     
     # Pause/Resume

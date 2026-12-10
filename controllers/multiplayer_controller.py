@@ -26,8 +26,10 @@ from services.live_broadcast_service import LIVE_CHANNEL, assigned_arena_player_
 active_rooms = {}  # room_code -> {game_manager_ref, player_sockets, etc.}
 
 
-def live_player_state(state, player_index):
+def live_player_state(state, player_index, room=None):
     payload = masked_player_state(state, player_index)
+    if room is not None:
+        payload['claim_deadline'] = room.claim_deadline.isoformat() + 'Z' if room.claim_deadline else None
     payload['ui_log'] = state.get('ui_log', [])
     payload['attack_pile'] = [state['attack_card']] if state.get('attack_card') else []
     return payload
@@ -41,11 +43,27 @@ def generate_room_code():
             return code
 
 
+def _record_official_event(room, state):
+    event = state.get('official_event')
+    if not event or event.get('id') is None:
+        return
+    try:
+        history = json.loads(room.official_history or '[]')
+    except (TypeError, ValueError):
+        history = []
+    if history and history[-1].get('id') == event['id']:
+        return
+    history.append(dict(event))
+    room.official_history = json.dumps(history)
+
+
 def handle_game_over(room, state, socketio):
     """Handle game completion: finalize session, award DB balances, and notify clients"""
     if room.bet_type == 'real':
         return
     winner_index = state.get('winner')
+    from services.win_ruling import build_win_ruling
+    ruling = build_win_ruling(room, state)
     winner_id = room.player1_id if winner_index == 0 else room.player2_id
     loser_id = room.player2_id if winner_index == 0 else room.player1_id
 
@@ -94,6 +112,9 @@ def handle_game_over(room, state, socketio):
     from database import TournamentMatch, TournamentBracket
     tournament_match = TournamentMatch.query.filter_by(game_room_id=room.id).first()
     if tournament_match:
+        if ruling:
+            tournament_match.official_ruling = json.dumps(ruling)
+            db.session.commit()
         from controllers.tournament_controller import record_tournament_match_result
         match, err = record_tournament_match_result(
             match_id=tournament_match.id,
@@ -155,11 +176,14 @@ def handle_game_over(room, state, socketio):
         'winner_id': winner_id,
         'winner_index': winner_index,
         'state': masked_player_state(state),
-        'prize_pool': room.bet_amount * 2 if room.bet_session_id else 0
+        'prize_pool': room.bet_amount * 2 if room.bet_session_id else 0,
     }
     if tournament_info:
         game_over_payload['tournament_info'] = tournament_info
 
+    if ruling:
+        for pid in (room.player1_id, room.player2_id):
+            socketio.emit('official_ruling', ruling, room=f'user_{pid}')
     socketio.emit('game_over', game_over_payload, room=room.room_code)
     publish_spectator_update(socketio, room, state, action='completed')
 
@@ -550,7 +574,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'your_username': player1_username,
                 'opponent_username': player2_username,
                 'your_turn': state['turn_actor'] == 0,
-                'state': live_player_state(state, 0),
+                'state': live_player_state(state, 0, room),
                 'bet_total': (room.bet_amount or 0) * 2,
                 'turn_deadline': turn_deadline_iso
             }, room=f"user_{player1_id}")
@@ -562,7 +586,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'your_username': player2_username,
                 'opponent_username': player1_username,
                 'your_turn': state['turn_actor'] == 1,
-                'state': live_player_state(state, 1),
+                'state': live_player_state(state, 1, room),
                 'bet_total': (room.bet_amount or 0) * 2,
                 'turn_deadline': turn_deadline_iso
             }, room=f"user_{player2_id}")
@@ -622,6 +646,12 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         state = engine.get_state()
         public_before_state = {key: state.get(key) for key in ('attack_card', 'attack_card_value', 'attacker', 'defender')}
         player_index = 0 if user_id == room.player1_id else 1
+        if (room.claim_deadline and datetime.utcnow() >= room.claim_deadline
+                and state.get('phase') == 'DEFENSE' and not state.get('claim_submitted')):
+            if state.get('claim_eligible') == state.get('attacker'):
+                _auto_play_expired_room(socketio, game_manager, room, datetime.utcnow())
+                return {'error': 'The claim window has ended. Refresh your move.'}
+            room.claim_deadline = None
         if 'live_turn_token' in data and data['live_turn_token'] != live_turn_token(room, state, player_index):
             return {'error': 'The turn changed. Choose your cards again.'}
 
@@ -632,7 +662,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             if existing:
                 print(f"[MULTIPLAYER] Duplicate action ignored for idempotency_key={idempotency_key}")
                 emit('game_update', {
-                    'game_state': live_player_state(state, player_index),
+                    'game_state': live_player_state(state, player_index, room),
                     'player_index': player_index,
                     'your_username': db.session.get(User, user_id).username,
                     'opponent_username': db.session.get(
@@ -751,12 +781,16 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         result_data = action_result_data(result)
         # Rejected moves keep the current turn's original deadline.
         next_actor = state['turn_actor']
+        _record_official_event(room, state)
         room.current_turn_player = (room.player1_id, room.player2_id)[next_actor] if next_actor is not None else None
-        winning_attack = (action_type == 'attack' and state.get('game_level') == 2
-                          and state.get('claim_eligible') == actor_index
-                          and state.get('phase') == 'DEFENSE')
+        if not result_data.get('error') and state.get('game_level') == 2:
+            if action_type == 'attack' and not result_data.get('penalty'):
+                room.claim_deadline = datetime.utcnow() + timedelta(seconds=7)
+            elif action_type in {'defend', 'draw', 'claim'} and not result_data.get('penalty'):
+                room.claim_deadline = None
         if not result_data.get('error') and (
-            result_data.get('claim_submitted') or result_data.get('claim_available') or winning_attack
+            result_data.get('claim_submitted') or result_data.get('claim_available')
+            or (state.get('game_level') == 2 and state.get('phase') == 'CLAIM')
         ):
             room.turn_deadline = datetime.utcnow() + timedelta(seconds=7)
         elif not result_data.get('error') and result_data.get('game_ready'):
@@ -789,7 +823,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             is_my_turn = room.current_turn_player == pid
             print(f"[MULTIPLAYER] Broadcasting game_update to user_{pid} (player_index={player_index})")
             socketio.emit('game_update', {
-                'game_state': live_player_state(state, player_index),
+                'game_state': live_player_state(state, player_index, room),
                 'player_index': player_index,
                 'actor_index': actor_index,
                 'is_my_turn': is_my_turn,
@@ -961,7 +995,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 setup_state = setup_engine.get_state()
                 for setup_seat, setup_user_id in enumerate((room.player1_id, room.player2_id)):
                     socketio.emit('game_update', {
-                        'game_state': live_player_state(setup_state, setup_seat),
+                        'game_state': live_player_state(setup_state, setup_seat, room),
                         'player_index': setup_seat,
                         'actor_index': None,
                         'is_my_turn': False,
@@ -1020,7 +1054,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 print(f"[MULTIPLAYER] Sending game state to user {user_id}, player index {player_index}")
                 
                 emit('game_update', {
-                    'game_state': live_player_state(state, player_index),
+                    'game_state': live_player_state(state, player_index, room),
                     'player_index': player_index,
                     'actor_index': None,  # reconnect update has no immediate actor
                     'is_my_turn': is_my_turn,
@@ -1068,14 +1102,48 @@ def init_multiplayer_events(socketio, game_manager, app=None):
 
 def _auto_play_expired_room(socketio, game_manager, room, now):
     """Resolve one expired turn without playing cards for either player."""
+    claim_expired = bool(room.claim_deadline and room.claim_deadline <= now)
+    turn_expired = bool(room.turn_deadline and room.turn_deadline <= now)
     if (room.bet_type == 'real' or room.status != 'in_progress' or not room.game_id or
-            room.turn_deadline is None or room.turn_deadline > now):
+            not (claim_expired or turn_expired)):
         return
 
     engine = game_manager.get_game(room.game_id)
     state = engine.get_state()
     public_before_state = {key: state.get(key) for key in ('attack_card', 'attack_card_value', 'attacker', 'defender')}
     if not state or state.get('game_over'):
+        return
+
+    if claim_expired and state.get('game_level') == 2 and state['phase'] == 'DEFENSE' and not state.get('claim_submitted'):
+        room.claim_deadline = None
+        if state.get('claim_eligible') == state.get('attacker'):
+            expired_attacker = state['attacker']
+            result = engine._miss_claim(expired_attacker)
+            game_manager.update_game(room.game_id, engine)
+            state = engine.get_state()
+            _record_official_event(room, state)
+            room.current_turn_player = (room.player1_id, room.player2_id)[state['turn_actor']]
+            room.turn_deadline = now + timedelta(seconds=7 if state['phase'] == 'CLAIM' else room.turn_duration_seconds)
+            db.session.commit()
+            publish_spectator_update(socketio, room, state, action='missed_claim', actor_index=expired_attacker)
+            for seat, pid in enumerate((room.player1_id, room.player2_id)):
+                socketio.emit('game_update', {
+                    'game_state': live_player_state(state, seat, room), 'player_index': seat,
+                    'actor_index': expired_attacker, 'is_my_turn': state['turn_actor'] == seat,
+                    'action': 'missed_claim', 'result': public_action_result(result),
+                    'turn_deadline': room.turn_deadline.isoformat(),
+                    'bet_total': (room.bet_amount or 0) * 2,
+                }, room=f'user_{pid}')
+        else:
+            db.session.commit()
+            for seat, pid in enumerate((room.player1_id, room.player2_id)):
+                socketio.emit('game_update', {
+                    'game_state': live_player_state(state, seat, room), 'player_index': seat,
+                    'actor_index': None, 'is_my_turn': state['turn_actor'] == seat,
+                    'action': 'claim_window_expired', 'result': {'ok': True},
+                    'turn_deadline': room.turn_deadline.isoformat(),
+                    'bet_total': (room.bet_amount or 0) * 2,
+                }, room=f'user_{pid}')
         return
 
     if state['phase'] == 'SETUP' and state.get('game_level') == 2:
@@ -1090,7 +1158,7 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
         publish_spectator_update(socketio, room, state, action='starting_selection_expired')
         for seat, pid in enumerate((room.player1_id, room.player2_id)):
             socketio.emit('game_update', {
-                'game_state': live_player_state(state, seat),
+                'game_state': live_player_state(state, seat, room),
                 'player_index': seat,
                 'actor_index': None,
                 'is_my_turn': seat == 0,
@@ -1114,6 +1182,7 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
     print(f"[MULTIPLAYER] Turn passed without card play for user {user_id} (room {room.room_code})")
 
     state = engine.get_state()
+    _record_official_event(room, state)
 
     # Persist move to DB for history/idempotency
     try:
@@ -1139,8 +1208,10 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
     next_actor = state['turn_actor']
     room.current_turn_player = (room.player1_id, room.player2_id)[next_actor] if next_actor is not None else None
     room.turn_deadline = datetime.utcnow() + timedelta(
-        seconds=7 if result.get('claim_available') else room.turn_duration_seconds
+        seconds=7 if state.get('game_level') == 2 and state.get('phase') == 'CLAIM'
+        else room.turn_duration_seconds
     )
+    room.claim_deadline = None
     db.session.commit()
 
     # Notify clients that the opportunity passed; no card was auto-played.
@@ -1174,7 +1245,7 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
         is_my_turn = room.current_turn_player == pid
         print(f"[MULTIPLAYER] Broadcasting auto-play game_update to user_{pid} (player_index={pidx})")
         socketio.emit('game_update', {
-            'game_state': live_player_state(state, pidx),
+            'game_state': live_player_state(state, pidx, room),
             'player_index': pidx,
             'actor_index': player_index,
             'is_my_turn': is_my_turn,
@@ -1192,8 +1263,7 @@ def process_expired_room_turns(socketio, game_manager, grace_seconds=0):
     cutoff = now - timedelta(seconds=grace_seconds)
     room_ids = db.session.query(GameRoom.id).filter(
         GameRoom.status == 'in_progress',
-        GameRoom.turn_deadline.isnot(None),
-        GameRoom.turn_deadline <= cutoff,
+        db.or_(GameRoom.turn_deadline <= cutoff, GameRoom.claim_deadline <= cutoff),
     ).all()
 
     for (room_id,) in room_ids:

@@ -501,6 +501,10 @@ if (socket) {
         }
     });
 
+    socket.on('official_ruling', function(ruling) {
+        if (isGamePage()) window.pendingOfficialRuling = ruling;
+    });
+
     // Show game-over modal on both clients simultaneously (multiplayer)
     socket.on('game_over', function(data) {
         if (typeof stopTurnCountdown === 'function') stopTurnCountdown();

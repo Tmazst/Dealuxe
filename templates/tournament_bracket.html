@@ -7,7 +7,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tournament Bracket</title>
     <link rel="stylesheet" href="{{ stylesheet_url('css/style.css') }}">
+    <link rel="stylesheet" href="{{ stylesheet_url('css/game-official.css') }}">
     <style>
+        .match-ruling-info { border: 0; background: transparent; color: #43d5cb; cursor: pointer; font-size: 1.1rem; padding: 6px; }
+        .match-ruling-info:focus-visible { outline: 2px solid currentColor; border-radius: 50%; }
         .bracket-container {
             min-height: 100vh;
             background: linear-gradient(135deg, var(--bg-1) 0%, var(--bg-2) 100%);
@@ -695,6 +698,7 @@
     </div>
     
     <script src="/static/js/socket.io.min.js"></script>
+    <script src="{{ static_asset_url('js/game-official.js') }}"></script>
 
     <script>
         const socket = io({
@@ -705,6 +709,19 @@
         let tournamentData = {};
         const tournamentCode = '{{ tournament_code }}';
         const currentUserId = {{ current_user_id|tojson }};
+
+        async function showMatchRuling(matchId) {
+            try {
+                const response = await fetch(`/api/tournaments/{{ tournament_id }}/matches/${matchId}/ruling`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Ruling unavailable');
+                const ruling = data.ruling;
+                const penalties = (ruling.penalties || []).map((item) => `${item.player}: ${item.reason} ${item.ruling}`).join(' ');
+                window.gameOfficial.show({title: ruling.title, message: ruling.message, penalty: penalties});
+            } catch (error) {
+                showNotification(error.message || 'Ruling unavailable');
+            }
+        }
 
         socket.on('connect', () => {
             console.log('✅ Connected to bracket viewer');
@@ -1056,7 +1073,7 @@
                             { name: slot.player2_name, url: slot.player2_avatar_url }
                         );
                         return `<div class="match-box ${escapeHtml(status)}">
-                            <div class="match-header"><span class="match-round">Match ${slot.match_number}</span><span class="match-time">${escapeHtml(statusLabel(status))}</span></div>
+                            <div class="match-header"><span class="match-round">Match ${slot.match_number}</span><span class="match-time">${escapeHtml(statusLabel(status))}</span>${match && match.has_official_ruling ? `<button type="button" class="match-ruling-info" aria-label="Read Ref Mvelo's ruling for match ${slot.match_number}" title="Ref Mvelo's ruling" onclick="showMatchRuling(${Number(match.id)})"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></button>` : ''}</div>
                             <div class="match-players">
                                 <div class="player-slot${firstWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player1_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player1_name)}</div></div>${prizeByUser[slot.player1_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player1_id])}</span>` : ''}</div>
                                 <div class="player-slot${secondWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player2_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player2_name)}</div></div>${prizeByUser[slot.player2_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player2_id])}</span>` : ''}</div>

@@ -422,7 +422,9 @@ def get_live_payload(manager, *, player_id=None, tournament_id=None):
                 and (
                     can_play or (
                         player_state['phase'] == 'DEFENSE'
-                        and player_state.get('claim_eligible') == viewer_seat
+                        and player_state.get('attacker') == viewer_seat
+                        and room.claim_deadline is not None
+                        and room.claim_deadline > datetime.utcnow()
                         and not player_state.get('claim_submitted')
                     )
                 )
@@ -445,6 +447,11 @@ def get_live_payload(manager, *, player_id=None, tournament_id=None):
                 ),
             }
     if room.status == 'completed':
+        if viewer_seat is not None and match.official_ruling:
+            try:
+                payload['official_ruling'] = json.loads(match.official_ruling)
+            except (TypeError, ValueError):
+                pass
         winner = payload['winner_index']
         if winner in (0, 1):
             try:

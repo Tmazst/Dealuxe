@@ -1066,6 +1066,20 @@ async function renderState(state) {
 }
 
 function showGameModal(){
+    if (window.officialRulingPendingClose) return;
+    if (window.pendingOfficialRuling && window.gameOfficial) {
+        const ruling = window.pendingOfficialRuling;
+        window.pendingOfficialRuling = null;
+        window.officialRulingPendingClose = true;
+        const penalties = (ruling.penalties || []).map((item) => `${item.player}: ${item.reason} ${item.ruling}`).join(' ');
+        window.gameOfficial.show({
+            title: ruling.title,
+            message: ruling.message,
+            penalty: penalties,
+            onClose: () => { window.officialRulingPendingClose = false; showGameModal(); },
+        });
+        return;
+    }
     console.log("[FRONTEND] showGameModal() called");
     if (!currentState) {
         console.log("[FRONTEND] No currentState, aborting modal");

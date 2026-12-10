@@ -253,18 +253,21 @@ def start_background_scheduler(app, socketio):
 
     def _run():
         with app.app_context():
+            next_tournament_sweep = 0
             while True:
-                try:
-                    from controllers.tournament_controller import process_scheduled_events
-                    process_scheduled_events()
-                except Exception as exc:
-                    print(f'[SCHEDULER] error: {exc}')
+                if time.monotonic() >= next_tournament_sweep:
+                    next_tournament_sweep = time.monotonic() + 20
+                    try:
+                        from controllers.tournament_controller import process_scheduled_events
+                        process_scheduled_events()
+                    except Exception as exc:
+                        print(f'[SCHEDULER] error: {exc}')
                 try:
                     from controllers.multiplayer_controller import process_expired_room_turns
                     process_expired_room_turns(socketio, manager)
                 except Exception as exc:
                     print(f'[SCHEDULER] multiplayer turn sweep error: {exc}')
-                time.sleep(20)
+                time.sleep(1)
 
     threading.Thread(target=_run, daemon=True).start()
     print('[APP] Background scheduler started')

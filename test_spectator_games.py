@@ -103,19 +103,21 @@ class SpectatorGamesTest(unittest.TestCase):
         public = self.guest.get('/api/watch/WATCH1').get_json()
         self.assertNotIn('starting_draft', json.dumps(public))
 
+        skipped = second.emit('game_action', {
+            'room_code': 'WATCH1', 'action': 'skip_starting', 'data': {},
+        }, callback=True)
+        self.assertTrue(skipped['ok'])
+        self.assertEqual(manager.get_game(self.game_id).state.phase, 'SETUP')
         chosen = first.emit('game_action', {
             'room_code': 'WATCH1', 'action': 'select_starting',
             'data': {'ranks': ['A', '2', 'Q', '4', '5', '6']},
         }, callback=True)
         self.assertTrue(chosen['ok'])
-        self.assertEqual(manager.get_game(self.game_id).state.phase, 'SETUP')
-        skipped = second.emit('game_action', {
-            'room_code': 'WATCH1', 'action': 'skip_starting', 'data': {},
-        }, callback=True)
-        self.assertTrue(skipped['ok'])
         self.assertEqual(manager.get_game(self.game_id).state.phase, 'ATTACK')
         self.assertEqual(self.room.current_turn_player, self.users[0].id)
         self.assertEqual([len(player.hand) for player in manager.get_game(self.game_id).players], [6, 6])
+        self.assertEqual([card.rank for card in manager.get_game(self.game_id).players[0].hand],
+                         ['A', '2', 'Q', '4', '5', '6'])
 
     def test_skip_before_opponent_joins_preserves_their_full_selection_window(self):
         manager.delete_game(self.game_id)
@@ -157,7 +159,8 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertTrue(attacker.emit('game_action', {
             'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0},
         }, callback=True)['ok'])
-        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), 7, delta=2)
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(),
+                               self.room.turn_duration_seconds, delta=2)
         _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
         self.assertIsNone(manager.get_game(self.game_id).state.official_event)
         arena_attacker = self.client(self.users[0]).get('/api/arena/player').get_json()
@@ -183,6 +186,80 @@ class SpectatorGamesTest(unittest.TestCase):
             'room_code': 'WATCH1', 'action': 'draw', 'data': {},
         }, callback=True)['ok'])
         self.assertEqual(manager.get_game(self.game_id).state.winner, 0)
+        db.session.refresh(self.match)
+        self.assertTrue(self.match.official_ruling)
+        player_ruling = self.client(self.users[0]).get(
+            f'/api/tournaments/{self.tournament.id}/matches/{self.match.id}/ruling'
+        ).get_json()['ruling']
+        self.assertEqual(player_ruling['winner_id'], self.users[0].id)
+        self.assertEqual(len(player_ruling['players']), 2)
+        self.assertIn('cards', player_ruling['players'][0])
+        self.assertEqual(len(player_ruling['penalties']), 1)
+        self.assertEqual(player_ruling['penalties'][0]['player'], self.users[1].username)
+        guest_ruling = self.guest.get(
+            f'/api/tournaments/{self.tournament.id}/matches/{self.match.id}/ruling'
+        ).get_json()['ruling']
+        self.assertNotIn('cards', guest_ruling['players'][0])
+        self.assertNotIn('A♦', guest_ruling['message'])
+
+    def test_advanced_attack_claim_clock_is_separate_and_private(self):
+        self.tournament.game_level = 2
+        self.engine.state.game_level = 2
+        self.engine.players[0].hand = [Card('5', '♥', 5), Card('4', '♦', 4)]
+        self.engine.players[1].hand = [Card('2', '♣', 2), Card('3', '♠', 3), Card('7', '♥', 7)]
+        manager.update_game(self.game_id, self.engine)
+        db.session.commit()
+        attacker, defender = self.socket(self.users[0]), self.socket(self.users[1])
+        self.assertTrue(attacker.emit('game_action', {'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0}}, callback=True)['ok'])
+        self.assertAlmostEqual((self.room.claim_deadline - datetime.utcnow()).total_seconds(), 7, delta=2)
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), self.room.turn_duration_seconds, delta=2)
+        self.assertIsNone(self.client(self.users[1]).get('/api/arena/player').get_json()['claim_eligible'])
+        self.room.claim_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        self.assertEqual(manager.get_game(self.game_id).state.phase, 'DEFENSE')
+        self.assertIsNone(self.room.claim_deadline)
+        self.assertTrue(defender.emit('game_action', {'room_code': 'WATCH1', 'action': 'defend', 'data': {'card_indices': [0, 1]}}, callback=True)['ok'])
+        self.assertIsNone(manager.get_game(self.game_id).state.official_event)
+
+    def test_winning_attack_early_defense_cancels_claim_without_card(self):
+        self.tournament.game_level = 2
+        self.engine.state.game_level = 2
+        self.engine.players[0].hand = [Card('5', '♥', 5), Card('A', '♦', 1), Card('2', '♣', 2)]
+        self.engine.players[1].hand = [Card('2', '♣', 2), Card('3', '♠', 3), Card('7', '♥', 7)]
+        manager.update_game(self.game_id, self.engine)
+        db.session.commit()
+        attacker, defender = self.socket(self.users[0]), self.socket(self.users[1])
+        self.assertTrue(attacker.emit('game_action', {'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0}}, callback=True)['ok'])
+        private = masked_player_state(manager.get_game(self.game_id).get_state(), 1)
+        self.assertIsNone(private['claim_eligible'])
+        self.assertIsNone(private['claim_kind'])
+        self.assertTrue(defender.emit('game_action', {'room_code': 'WATCH1', 'action': 'defend', 'data': {'card_indices': [0, 1]}}, callback=True)['ok'])
+        state = manager.get_game(self.game_id).get_state()
+        self.assertEqual(state['phase'], 'ATTACK')
+        self.assertEqual(state['turn_actor'], 1)
+        self.assertEqual(len(state['hands'][0]), 2)
+        self.assertIsNone(self.room.claim_deadline)
+        self.assertIsNone(state['official_event'])
+
+    def test_winning_claim_clock_expires_before_defender_turn_clock(self):
+        self.tournament.game_level = 2
+        self.engine.state.game_level = 2
+        self.engine.players[0].hand = [Card('5', '♥', 5), Card('A', '♦', 1), Card('2', '♣', 2)]
+        self.engine.players[1].hand = [Card('4', '♠', 4), Card('7', '♥', 7)]
+        manager.update_game(self.game_id, self.engine)
+        db.session.commit()
+        attacker = self.socket(self.users[0])
+        self.assertTrue(attacker.emit('game_action', {'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0}}, callback=True)['ok'])
+        self.assertEqual(self.room.turn_deadline > self.room.claim_deadline, True)
+        self.room.claim_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        state = manager.get_game(self.game_id).get_state()
+        self.assertEqual(state['official_event']['code'], 'missed_claim')
+        self.assertEqual(state['turn_actor'], 1)
+        self.assertEqual(len(state['hands'][0]), 2)
+        self.assertIsNone(self.room.claim_deadline)
 
     def test_four_left_after_five_attack_has_no_automatic_penalty(self):
         self.tournament.game_level = 2
@@ -221,6 +298,24 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertEqual([card[0] for card in state['hands'][0][:3]], ['A', '2', 'Q'])
         self.assertEqual([len(state['hands'][seat]) for seat in (0, 1)], [6, 6])
         self.assertEqual(self.room.current_turn_player, self.users[0].id)
+
+    def test_missed_claim_gives_low_only_defender_seven_seconds_to_claim(self):
+        self.tournament.game_level = 2
+        self.engine.state.game_level = 2
+        self.engine.players[0].hand = [Card('Q', '♥', 12), Card('A', '♦', 1), Card('2', '♣', 2)]
+        self.engine.players[1].hand = [Card('A', '♠', 1), Card('2', '♥', 2)]
+        manager.update_game(self.game_id, self.engine)
+        db.session.commit()
+        attacker = self.socket(self.users[0])
+        self.assertTrue(attacker.emit('game_action', {
+            'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0},
+        }, callback=True)['ok'])
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        state = manager.get_game(self.game_id).get_state()
+        self.assertEqual((state['phase'], state['attacker'], state['claim_eligible']), ('CLAIM', 1, 1))
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), 7, delta=2)
 
     def test_guest_page_and_snapshot_have_only_public_state(self):
         response = self.guest.get('/watch/WATCH1')

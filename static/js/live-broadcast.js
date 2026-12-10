@@ -404,6 +404,8 @@
         clock.textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`; clock.classList.toggle('danger',left<=15);
     }
 
+    let ruledMatchId = null;
+    let rulingOpen = false;
     function render({player, player_seat: playerSeat = player?.seat ?? null, ...payload}) {
         const previous = state.payload;
         const sameMatch = !!payload.match_id && previous?.match_id === payload.match_id;
@@ -471,6 +473,15 @@
         const winner=payload.winner_index==null?null:players[payload.winner_index]; text('winner-name',winner&&winner.name); text('champion-name',winner&&winner.name); text('championship-name',payload.tournament_name);
         renderResultHand($('winner-hand'), payload.scene === 'winner' ? payload.winner_hand : null);
         renderResultHand($('champion-hand'), payload.scene === 'championship' ? payload.winner_hand : null);
+        if (isResultScene(payload.scene) && payload.official_ruling && playerSeat !== null
+                && ruledMatchId !== payload.match_id && !rulingOpen && window.gameOfficial) {
+            rulingOpen = true;
+            const ruling = payload.official_ruling;
+            const penalties = (ruling.penalties || []).map((item) => `${item.player}: ${item.reason} ${item.ruling}`).join(' ');
+            window.gameOfficial.show({title: ruling.title, message: ruling.message, penalty: penalties,
+                onClose: () => { rulingOpen = false; ruledMatchId = payload.match_id; showScene(payload.scene, true); }});
+        }
+        if (rulingOpen) { showScene('gameplay'); return; }
         const remaining = state.sceneAfter - Date.now();
         if (remaining > 0 && isResultScene(payload.scene) && !isResultScene(visibleScene)) {
             showScene('gameplay');

@@ -88,6 +88,12 @@ def masked_player_state(state, player_index=None):
         'game_level', 'starting_card_count', 'starting_selected',
         'claim_eligible', 'claim_kind', 'claim_submitted', 'official_event',
     )}
+    # An unsubmitted winning hand is private to the attacker. The claim window
+    # is shown on every attack, so its deadline reveals no hand information.
+    if not state.get('claim_submitted') and player_index != state.get('claim_eligible'):
+        payload['claim_eligible'] = None
+        payload['claim_kind'] = None
+    payload['claim_deadline'] = state.get('claim_deadline')
     payload['starting_draft'] = list(state.get('starting_drafts', [[], []])[player_index]) if player_index in (0, 1) else []
     own_hand = state.get('hands', {}).get(player_index, state.get('hands', {}).get(str(player_index), []))
     locked = state.get('penalty_locked_cards', [[], []])[player_index] if player_index in (0, 1) else []
@@ -284,8 +290,9 @@ def _snapshot(room, manager, previous, state=None):
         'game_level': state.get('game_level', 1) if state else tournament.game_level,
         'starting_card_count': state.get('starting_card_count', room.card_count) if state else room.card_count,
         'starting_selected': state.get('starting_selected') if state else None,
-        'claim_eligible': state.get('claim_eligible') if state else None,
-        'claim_kind': state.get('claim_kind') if state else None,
+        'claim_eligible': state.get('claim_eligible') if state and state.get('claim_submitted') else None,
+        'claim_kind': state.get('claim_kind') if state and state.get('claim_submitted') else None,
+        'claim_deadline': _utc(room.claim_deadline) if available else None,
         'claim_submitted': state.get('claim_submitted', False) if state else False,
         'official_event': state.get('official_event') if state else None,
         'attacker': state.get('attacker') if state else None,

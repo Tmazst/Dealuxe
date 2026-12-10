@@ -110,6 +110,18 @@ def test_unclaimed_attack_is_forfeited_when_response_time_expires():
     assert engine.state.attacker == 1
 
 
+def test_next_player_with_only_winning_cards_gets_their_own_claim_turn():
+    engine = advanced_engine()
+    engine.players[0].hand = hand('Q', 'A', '2')
+    engine.players[1].hand = hand('A', '2')
+    assert engine.attack(0, 0)['ok']
+    assert engine.expire_turn()['missed_claim']
+    assert engine.state.attacker == 1
+    assert engine.state.phase == 'CLAIM'
+    assert engine.state.claim_eligible == 1
+    assert engine.claim_win(1)['winner'] == 1
+
+
 def test_successful_defense_cancels_attacker_claim_and_escape_needs_claim():
     engine = advanced_engine()
     engine.players[0].hand = hand('Q', 'A', '2')

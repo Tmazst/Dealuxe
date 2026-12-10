@@ -3,6 +3,7 @@
 
     let backdrop;
     let previousFocus;
+    let afterClose = null;
 
     function playRefereeSound() {
         if (typeof window.playOfficialCue === 'function') {
@@ -67,9 +68,12 @@
         backdrop.hidden = true;
         if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
         previousFocus = null;
+        const callback = afterClose;
+        afterClose = null;
+        if (typeof callback === 'function') callback();
     }
 
-    function show({title = 'Judgement', message = '', penalty = ''} = {}) {
+    function show({title = 'Judgement', message = '', penalty = '', onClose = null} = {}) {
         const layer = ensureModal();
         if (layer.hidden) previousFocus = document.activeElement;
         layer.querySelector('#game-official-title').textContent = title;
@@ -78,6 +82,7 @@
         penaltyElement.textContent = penalty;
         penaltyElement.hidden = !penalty;
         layer.hidden = false;
+        afterClose = onClose;
         layer.querySelector('.game-official-close').focus();
         playRefereeSound();
     }

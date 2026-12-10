@@ -226,3 +226,7 @@ test_spectator_games.py
 test_spectator_games.py
 test_spectator_games.py
 test_tournament_schedule.py
+tests/test_advanced_starting_hand.py
+test_spectator_games.py
+tests/test_advanced_starting_hand.py
+test_spectator_games.py
