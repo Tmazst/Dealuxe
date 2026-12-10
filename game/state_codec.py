@@ -157,7 +157,7 @@ def _validate_state(data, version=SCHEMA_VERSION):
                 raise GameStateCodecError('invalid_state')
         if data['claim_eligible'] is not None:
             _integer(data['claim_eligible'], 0, 1, 'invalid_state')
-        if data['claim_kind'] not in (None, 'dealuxe', 'crazy_escape', 'escape', 'trail'):
+        if data['claim_kind'] not in (None, 'dealuxe', 'crazy_escape', 'escape', 'trail', 'turnover'):
             raise GameStateCodecError('invalid_state')
         if not isinstance(data['claim_submitted'], bool):
             raise GameStateCodecError('invalid_state')

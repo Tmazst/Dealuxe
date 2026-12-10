@@ -150,6 +150,42 @@ class SafeGameStateSerializationTests(unittest.TestCase):
         self.assertTrue(again.state.claim_submitted)
         self.assertEqual(again.state.phase, 'DEFENSE')
 
+    def test_expired_attack_to_empty_hand_preserves_turnover_claim_in_redis(self):
+        game_id, _ = self.manager.create_game('local', card_count=8, game_level=2)
+        engine = self.manager.get_game(game_id)
+        # A player can miss an empty-hand claim, then get the next attack after
+        # the opponent's turn expires. This transition must survive Redis.
+        engine.players[0].hand = []
+        engine.players[1].hand = [
+            engine.deck.cards.pop(next(i for i, card in enumerate(engine.deck.cards) if card.rank == rank))
+            for rank in ('4', 'A', '2')
+        ]
+        engine.state.phase = 'ATTACK'
+        engine.state.attacker = 1
+        engine.state.defender = 0
+        engine.state.starting_selected = [True, True]
+        self.manager.update_game(game_id, engine)
+
+        timed_out = self.manager.get_game(game_id)
+        self.assertTrue(timed_out.expire_turn()['timeout'])
+        self.assertEqual(timed_out.state.phase, 'CLAIM')
+        self.assertEqual(timed_out.state.claim_kind, 'turnover')
+        self.assertTrue(self.manager.update_game(game_id, timed_out))
+
+        second_worker = GameManager(
+            redis_client=self.redis, security_mode='monitor', ttl_seconds=900,
+            max_payload_bytes=262144, local_environment=True,
+        )
+        restored = second_worker.get_game(game_id)
+        self.assertEqual(restored.state.claim_eligible, 0)
+        self.assertEqual(restored.state.claim_kind, 'turnover')
+        self.assertEqual(restored.state.phase, 'CLAIM')
+
+        document = session_to_document(second_worker._read_redis_session(game_id))
+        document['session']['engine']['state']['claim_kind'] = 'unknown_claim'
+        with self.assertRaisesRegex(GameStateCodecError, 'invalid_state'):
+            decode_session(json.dumps(document).encode('utf-8'))
+
     def test_running_level_one_version_one_sessions_remain_readable(self):
         _, session = self.manager.create_game('local', card_count=6)
         document = session_to_document(session)

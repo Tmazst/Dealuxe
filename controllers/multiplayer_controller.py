@@ -24,6 +24,7 @@ from services.live_broadcast_service import LIVE_CHANNEL, assigned_arena_player_
 
 # In-memory room cache for fast access
 active_rooms = {}  # room_code -> {game_manager_ref, player_sockets, etc.}
+_missing_game_last_log = {}  # room id -> last warning; orphaned DB rows need separate review
 
 
 def live_player_state(state, player_index, room=None):
@@ -1271,6 +1272,15 @@ def process_expired_room_turns(socketio, game_manager, grace_seconds=0):
             room = GameRoom.query.filter_by(id=room_id).populate_existing().with_for_update().first()
             if room is not None:
                 _auto_play_expired_room(socketio, game_manager, room, cutoff)
+        except KeyError as exc:
+            if exc.args == ('Game not found',):
+                last_log = _missing_game_last_log.get(room_id)
+                if last_log is None or cutoff - last_log >= timedelta(hours=1):
+                    print(f"[MULTIPLAYER] Missing game state for expired room id {room_id}; "
+                          "room left unchanged for review")
+                    _missing_game_last_log[room_id] = cutoff
+            else:
+                print(f"[MULTIPLAYER] Auto-play sweep error for room id {room_id}: {exc}")
         except Exception as exc:
             print(f"[MULTIPLAYER] Auto-play sweep error for room id {room_id}: {exc}")
         finally:

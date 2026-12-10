@@ -1,7 +1,9 @@
 """Spectator privacy and live transport regression tests (isolated test DB)."""
 import json
+import os
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import call, patch
@@ -11,7 +13,10 @@ from app import app, socketio, manager
 from database import db, DiscoveryProfile, User, Player, Tournament, TournamentBracket, TournamentMatch, GameRoom, LiveBroadcastSettings
 from database import TournamentBroadcast, TournamentParticipant
 from game.models import Card
-from controllers.multiplayer_controller import handle_game_over, _auto_play_expired_room
+from controllers.multiplayer_controller import (
+    handle_game_over, _auto_play_expired_room, process_expired_room_turns,
+    _missing_game_last_log,
+)
 from services.spectator_service import (
     _cache, get_public_snapshot, masked_player_state, publish_spectator_update, player_action_result,
 )
@@ -434,6 +439,64 @@ class SpectatorGamesTest(unittest.TestCase):
         payload = self.guest.get('/api/watch/WATCH1').get_json()
         self.assertFalse(payload['available'])
         self.assertEqual([p['hand_count'] for p in payload['players']], [None,None])
+
+    def test_expired_room_without_engine_is_left_for_review_and_logged_once(self):
+        manager.delete_game(self.game_id)
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=120)
+        db.session.commit()
+        _missing_game_last_log.clear()
+        with patch('builtins.print') as output:
+            process_expired_room_turns(socketio, manager)
+            process_expired_room_turns(socketio, manager)
+        missing = [call for call in output.call_args_list if 'Missing game state' in str(call)]
+        self.assertEqual(len(missing), 1)
+        db.session.refresh(self.room)
+        self.assertEqual(self.room.status, 'in_progress')
+
+    def test_incident_recovery_pauses_then_resumes_same_cards_with_fresh_turn(self):
+        import tools.pause_stalled_room_782 as recovery
+
+        engine = manager.get_game(self.game_id)
+        engine.players[0].hand = []
+        engine.state.phase = 'ATTACK'
+        engine.state.game_level = 2
+        engine.state.attacker = 1
+        engine.state.defender = 0
+        held = {(card.rank, card.suit) for card in engine.players[1].hand}
+        engine.deck.cards = [card for card in engine.deck.cards
+                             if (card.rank, card.suit) not in held]
+        manager.update_game(self.game_id, engine)
+        before = engine.get_state()['hands']
+        self.room.bet_type = 'tournament'
+        self.room.turn_duration_seconds = 60
+        self.room.current_turn_player = self.users[1].id
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=10)
+        db.session.commit()
+
+        with patch.object(recovery, 'ROOM_ID', self.room.id), \
+             patch.object(recovery, 'MATCH_ID', self.match.id), \
+             patch.object(recovery, 'ROOM_CODE', self.room.room_code), \
+             patch.object(recovery, 'PLAYER_IDS', (self.users[0].id, self.users[1].id)), \
+             patch.dict(os.environ, {}, clear=False), \
+             patch.object(sys, 'argv', ['pause_stalled_room_782.py', '--pause']):
+            recovery.main()
+        db.session.refresh(self.room)
+        self.assertEqual(self.room.status, 'paused')
+        self.assertEqual(manager.get_game(self.game_id).get_state()['hands'], before)
+
+        with patch.object(recovery, 'ROOM_ID', self.room.id), \
+             patch.object(recovery, 'MATCH_ID', self.match.id), \
+             patch.object(recovery, 'ROOM_CODE', self.room.room_code), \
+             patch.object(recovery, 'PLAYER_IDS', (self.users[0].id, self.users[1].id)), \
+             patch.dict(os.environ, {}, clear=False), \
+             patch.object(sys, 'argv', ['pause_stalled_room_782.py', '--resume', '--both-ready']):
+            recovery.main()
+        db.session.refresh(self.room)
+        self.assertEqual(self.room.status, 'in_progress')
+        self.assertEqual(manager.get_game(self.game_id).get_state()['hands'], before)
+        self.assertEqual(self.room.current_turn_player, self.users[1].id)
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(),
+                               self.room.turn_duration_seconds, delta=3)
 
     def test_failed_defense_and_draw_results_cannot_leak_private_cards(self):
         failed = {'error':'Wrong sum','cards_played':['2♣','3♣'],'hands':{0:['K♥'],1:['J♠']}}

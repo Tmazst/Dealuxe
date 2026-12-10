@@ -46,6 +46,7 @@ def build_win_ruling(room, state):
         'crazy escape': 'The attacker played their final card, claimed the empty-hand win, and the defender did not stop that claim.',
         'escape': 'The defender answered the attack with cards adding to its value, kept a winning hand, and claimed the escape win.',
         'trail': 'The final trail was resolved in the winner’s favour under Rule 8.',
+        'turnover': 'The turn reached the winner with a qualifying hand, and they claimed it before their opportunity expired.',
         'standard': 'The winning hand met the Level 1 rules when the exchange ended.',
     }
     reason = explanations.get(win_type.replace('_', ' '), 'The final hand met the winning condition for this match.')

@@ -1,12 +1,12 @@
 # uMshova Dealuxe — Terms of Use
 
-**Draft for review — not effective or published**  
-**Effective date:** [insert after approval]  
-**Operator:** [TechX registered legal name], trading as uMshova Dealuxe ("uMshova", "we", "us")  
-**Registered address:** [insert]  
-**Support and privacy contact:** [insert email or support address]
 
-These Terms of Use govern access to the uMshova website, progressive web app, games, accounts, wallets, chat and related services. Tournament participation is also governed by the [Tournament Terms and Conditions](tournament-terms-and-conditions.md) and the rules and prize details shown for the particular event. Please read the privacy notice when available; these Terms do not replace it.
+**Effective date:** 30 November 2026 
+**Operator:** tech Xolutions Pty Ltd, trading as uMshova Dealuxe ("uMshova", "we", "us")  
+**Registered address:** Lomalanga Building, Corner of Mbhabha and Du Toit streets, Manzini 
+**Support and privacy contact:** queries@umshova.eswtn.com
+
+These Terms of Use govern access to the uMshova website, progressive web app, games, accounts, wallets, chat and related services. Tournament participation is also governed by the Tournament Terms and Conditions and the rules and prize details shown for the particular event. Please read the privacy notice when available; these Terms do not replace it.
 
 ## 1. Accepting these Terms
 
@@ -20,11 +20,11 @@ Users under 18 may use only non-cash features that we expressly make available t
 
 ## 3. Accounts and security
 
-Provide accurate registration details and keep them current. Use your own account, protect your login details and notify us promptly if you suspect unauthorized access. Do not sell, lend or transfer your account. We may limit one account per person and verify accounts to prevent abuse. You are responsible for activity under your account to the extent permitted by law, except activity caused by our failure to meet our obligations.
+Provide accurate registration details and keep them current. Use your own account, protect your login details and notify us promptly if you suspect unauthorized access. Do not sell, lend or transfer your account. We may limit one account per person (this may not be applicable to game testors, members, employees and stakeholders) and verify accounts to prevent abuse. You are responsible for activity under your account to the extent permitted by law, except activity caused by our failure to meet our obligations.
 
 ## 4. Gameplay and fair conduct
 
-Follow the game rules, turn timers and tournament instructions shown in the service. Gameplay depends on a working device and connection; a missed turn, disconnection or failure to join may have the consequence stated in the applicable event rules. Do not cheat, collude, exploit bugs, manipulate results, use unauthorized automation, impersonate another person, harass players or staff, or post unlawful or infringing content. Report suspected abuse through [insert support channel]. We may investigate, pause a match, correct a demonstrable technical error, disqualify an entrant or restrict an account, with a reasonable opportunity to appeal where practical.
+Follow the game rules, turn timers and tournament instructions shown in the service. Gameplay depends on a working device and connection; a missed turn, disconnection or failure to join may have the consequence stated in the applicable event rules. Do not cheat, collude, exploit bugs, manipulate results, use unauthorized automation, impersonate another person, harass players or staff, or post unlawful or infringing content. Report suspected abuse through queries@umshova.eswtn.com. We may investigate, pause a match, correct a demonstrable technical error, disqualify an entrant or restrict an account, with a reasonable opportunity to appeal where practical.
 
 ## 5. Credits, real-money wallets and payments
 
@@ -44,7 +44,7 @@ Tournament gameplay, public brackets, usernames and results may be shown to othe
 
 ## 7. Privacy and communications
 
-We process account, gameplay, payment, identity-verification and support information to operate the service, comply with law and protect users, as explained in our [privacy notice — insert link before publication]. Identity documents and payment details are not public profile content. We may send necessary service messages about account security, matches, entries and payments. Promotional marketing messages require the applicable permission and an opt-out method. External services, including payment providers and WhatsApp, may have their own terms and privacy practices.
+We process account, gameplay, payment, identity-verification and support information to operate the service, we strive to comply with law and protect users. Identity documents and payment details are not public profile content. We may send necessary service messages about account security, matches, entries and payments. Promotional marketing messages require the applicable permission and an opt-out method. External services, including payment providers and WhatsApp, may have their own terms and privacy practices.
 
 ## 8. Availability, suspension and ending an account
 

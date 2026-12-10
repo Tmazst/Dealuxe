@@ -1,0 +1,42 @@
+mayib / Do More Level 2 match recovery - room OCPRO7, DB room 782, match 777
+
+The public match is in_progress with Do More attacking, mayib holding zero cards,
+and a turn deadline long past. Redis rejects the engine's next `turnover` claim
+because that claim type was missing from the safe-state validator. This change
+adds the type, tests the Redis round trip, and reduces repeated warnings from
+unrelated old rooms whose Redis game has disappeared.
+
+IMPORTANT: Pause room 782 before restarting web workers with the fix. Otherwise
+the stale deadline will resolve immediately and neither player can respond.
+
+1. Copy tools/pause_stalled_room_782.py to the current VPS checkout without
+   restarting the web service. From the project directory, inspect it:
+
+     ./venv-v3/bin/python -B tools/pause_stalled_room_782.py
+
+   This only prints the room status, phase, attacker, hand counts, and deadline.
+
+2. Pause the room while the old web code is still running:
+
+     ./venv-v3/bin/python -B tools/pause_stalled_room_782.py --pause
+
+   The command refuses to act if room, match, players, hand counts, phase,
+   or deadline have changed. It leaves all cards, roles, payments, and results
+   untouched.
+
+3. Deploy the validated code and restart the web service using the established
+   deployment procedure. No Alembic migration is needed for this change.
+
+4. Inspect the room again with the first command. Arrange for mayib and Do More
+   to reconnect to /game/OCPRO7 and agree on the restart time.
+
+5. When both are connected, give Do More a fresh 60-second attack turn:
+
+     ./venv-v3/bin/python -B tools/pause_stalled_room_782.py --resume --both-ready
+
+   The command requires both players' connected flags and the same game state.
+   It resumes the existing match without dealing or moving cards. Verify the
+   spectator view shows in_progress, Do More attacking, and a fresh deadline.
+
+Do not force a winner or run the stale timeout as compensation for this outage.
+If the inspection command refuses, stop and review the new state first.
