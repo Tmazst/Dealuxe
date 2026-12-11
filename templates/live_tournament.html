@@ -11,9 +11,9 @@
 <body>
 <main id="live-tournament-app" data-tournament-id="{{ tournament_id or '' }}" data-admin="{{ 'true' if is_admin else 'false' }}" data-preview="{{ 'true' if preview else 'false' }}">
     <header class="show-header">
-        <div class="show-brand"><img src="{{ url_for('static', filename='pwa/icon-192.png') }}" alt=""><div><small>UMSHOVA PRESENTS</small><strong id="show-name">KE-DEZEMBA</strong></div></div>
+        <div class="show-brand"><img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt=""><div><small>UMSHOVA PRESENTS</small><strong id="show-name">KE-DEZEMBA</strong></div></div>
         <div class="show-live-badge"><i></i> {{ 'DEMO PREVIEW' if preview else 'LIVE TOURNAMENT' }}</div>
-        <a class="show-home" href="/tournaments">Tournaments</a>
+        <a class="show-home" href="/tournaments">Join Tournament</a>
     </header>
 
     {% if preview %}

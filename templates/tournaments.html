@@ -219,7 +219,7 @@
             </form>
         </dialog>
         <section class="three_cards" >
-            <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 150px; height:auto; ">
+            <img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt="uMshova Dealuxe festive logo" style="width: 100%; max-width: 150px; height:auto; ">
         </section><br>
 
         <div style="max-width:1200px;margin:0 auto;" class="hero-actions">
@@ -229,8 +229,9 @@
             <a class="button button-secondary" href="#" id="nextMatchBtn"><i class="fa-regular fa-circle-play"></i> Next Match</a>
         </div>
         <p style="max-width:1200px;margin:0 auto;" class="hero-note" id="nextMatchInfo" style="display:none;"></p>
-        <div style="max-width:1200px;margin:0 auto;">
+        <div style="max-width:1200px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
             <a class="button button-secondary watch-live-button" id="watchLiveGameBtn" href="/live" hidden><i class="fa-solid fa-eye" aria-hidden="true"></i> Watch live game</a>
+            <a class="button button-secondary watch-live-button" id="watchLiveTournamentBtn" href="/live_tournament" hidden><i class="fa-solid fa-trophy" aria-hidden="true"></i> Watch live tournament</a>
         </div>
 
         <!-- Seats-full / tournament-starting prompt (visible to participants) -->
@@ -265,7 +266,7 @@
             <aside class="prize-board" aria-label="{% if config.PILOT_MODE %}Pilot qualification path{% else %}Tournament prize breakdown{% endif %}">
                 {% if config.PILOT_MODE %}
                 <div class="board-top"><span class="board-title">Pilot Session</span><span class="live-pill"><i class="fa-solid fa-circle"></i> Completed</span></div>
-                <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 70px; height:auto; ">
+                <img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt="uMshova Dealuxe festive logo" style="width: 100%; max-width: 70px; height:auto; ">
                 <div class="prize-total"><span>uMshova Cup 2 - November</span><strong>E1000</strong><small>Cash prize</small></div>
                 <div class="prize-ladder">
                     <div class="ladder-row"><i class="fa-solid fa-chess-knight"></i><span>Practice</span><strong>28 November 2026</strong></div>
@@ -274,7 +275,7 @@
                 </div>
                 {% else %}
                 <div class="board-top"><span class="board-title">Prize pool breakdown</span><span class="live-pill"><i class="fa-solid fa-circle"></i> LIVE GAMES</span></div>
-                <img src="{{ url_for('static', filename='images/3_cards.png') }}" alt="uMshova Deluxe tournament arena" style="width: 100%; max-width: 70px; height:auto; ">
+                <img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt="uMshova Dealuxe festive logo" style="width: 100%; max-width: 70px; height:auto; ">
                 {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}
                 <div class="prize-total"><span>Get Free</span><strong>E2 Signup Bonus</strong><small></small></div>
                 {% else %}
@@ -627,6 +628,7 @@
                 renderTournaments();
             } catch (error) {
                 console.error('Unable to load tournament board:', error);
+                document.getElementById('watchLiveTournamentBtn').hidden = true;
                 cupsGrid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i><h3>Tournament Cups unavailable</h3><p>Please refresh the page or try again shortly.</p></div>';
                 grid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i><h3>Tournament board unavailable</h3><p>Please refresh the page or try again shortly.</p></div>';
             }
@@ -706,6 +708,11 @@
         }
 
         function renderTournaments() {
+            const liveTournamentButton = document.getElementById('watchLiveTournamentBtn');
+            const showTournament = tournamentsData.find((tournament) =>
+                tournament.show_event && ['open', 'locked', 'in_progress'].includes(tournament.status));
+            liveTournamentButton.hidden = !showTournament;
+            if (showTournament) liveTournamentButton.href = `/live_tournament?tournament_id=${Number(showTournament.id)}`;
             const ordinaryTournaments = tournamentsData.filter((tournament) =>
                 tournament.type !== 'cup'
                 && (currentFilter === 'all' || tournament.status === currentFilter)

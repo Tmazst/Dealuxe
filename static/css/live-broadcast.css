@@ -1,4 +1,4 @@
-:root { color-scheme: dark; --brand-deep:#1a0836; --brand-surface:#2e0b4f; --brand-purple:#8b5cf6; --brand-gold:#ffe46b; --brand-red:#ef4036; --brand-success:#3ee6b5; --brand-shadow:#0e0520; --brand-logo:url("../pwa/icon-192.png"); }
+:root { color-scheme: dark; --brand-deep:#1a0836; --brand-surface:#2e0b4f; --brand-purple:#8b5cf6; --brand-gold:#ffe46b; --brand-red:#ef4036; --brand-success:#3ee6b5; --brand-shadow:#0e0520; --brand-logo:url("../images/umshova-logo-festive.png"); }
 * { box-sizing:border-box; }
 html, body { margin:0; width:100%; min-height:100%; background:var(--brand-shadow); font-family:Inter,Segoe UI,Arial,sans-serif; overflow:hidden; }
 body { display:grid; place-items:center; }

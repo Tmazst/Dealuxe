@@ -48,7 +48,7 @@ We process account, gameplay, payment, identity-verification and support informa
 
 ## 8. Availability, suspension and ending an account
 
-We aim to keep the service available but may need maintenance or respond to outages, fraud or security incidents. We may suspend or close access for a material breach, suspected fraud, legal requirement or significant security risk. We will use a proportionate response and provide reasons and an appeal route where appropriate. You may request account closure through [insert channel]. Closure does not erase records that we must retain for lawful, payment, dispute or security reasons; any remaining real-money balance will be handled under applicable law and verified payout procedures.
+We aim to keep the service available but may need maintenance or respond to outages, fraud or security incidents. We may suspend or close access for a material breach, suspected fraud, legal requirement or significant security risk. We will use a proportionate response and provide reasons and an appeal route where appropriate. You may request account closure through queries@umshova.eswtn.com. Closure does not erase records that we must retain for lawful, payment, dispute or security reasons; any remaining real-money balance will be handled under applicable law and verified payout procedures.
 
 ## 9. Responsibility and disputes
 

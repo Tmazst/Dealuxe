@@ -91,7 +91,7 @@ self.addEventListener('push', event => {
     event.waitUntil(self.registration.showNotification(title, {
         body: message.body,
         tag: type + '-' + message.id,
-        icon: new URL('static/pwa/icon-192.png', self.registration.scope).href,
+        icon: new URL('static/pwa/festive-icon-192.png', self.registration.scope).href,
         data: {url}
     }));
 });
