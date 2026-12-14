@@ -95,8 +95,13 @@
         $('roster-count').textContent = `${players.length} / 16`;
         $('roster-grid').replaceChildren(...players.map((player, index) => {
             const row = el('div', 'roster-player');
-            row.append(el('span', 'roster-number', String(index + 1).padStart(2, '0')),
-                el('strong', '', player.username || 'Player'));
+            const identity = el('div', 'roster-identity');
+            identity.append(el('strong', '', player.username || 'Player'));
+            const rank = el('span', `roster-rank roster-rank--${player.credit_rank?.slug || 'bronze'}`,
+                `${player.credit_rank?.name || 'Bronze'} · ${Number(player.credit_points || 0).toLocaleString(undefined, {maximumFractionDigits:2})} pts`);
+            if (player.credit_rank?.color) rank.style.setProperty('--rank-color', player.credit_rank.color);
+            identity.append(rank);
+            row.append(el('span', 'roster-number', String(index + 1).padStart(2, '0')), identity);
             return row;
         }));
     }

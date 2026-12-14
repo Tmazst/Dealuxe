@@ -26,6 +26,9 @@
     .account-modal .account-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eef1f6; font-size: .9rem; }
     .account-modal .account-row span { color: #6b7280; }
     .account-modal .account-row strong { color: #111827; word-break: break-word; }
+    .account-modal .account-credit-rank { --rank-color:#cd7f32; display:flex; align-items:center; justify-content:space-between; gap:12px; margin:13px 0 4px; padding:12px; border:1px solid color-mix(in srgb,var(--rank-color) 55%,#fff); border-radius:11px; background:color-mix(in srgb,var(--rank-color) 10%,#fff); }
+    .account-modal .account-credit-rank strong { color:var(--rank-color); font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; }
+    .account-modal .account-credit-rank span { color:#374151; font-size:.78rem; font-weight:800; }
     .account-modal .account-logout { width: 100%; margin-top: 18px; padding: 11px; border: none; border-radius: 10px; background: #dc2626; color: #fff; font-weight: 700; cursor: pointer; }
     .account-modal .account-logout:hover { background: #b91c1c; }
     .account-manage-btn { display: block; text-align: center; padding: 11px; border-radius: 10px; background: #2953bb; color: #fff; font-weight: 700; text-decoration: none; margin-top: 12px; transition: .2s; }
@@ -104,6 +107,8 @@
             var real = p.real_balance != null ? 'E' + Number(p.real_balance).toFixed(2) : '—';
             var promotionalValue = p.promotional_credit_balance != null ? p.promotional_credit_balance : p.fake_balance;
             var promotional = promotionalValue != null ? 'E' + Number(promotionalValue).toFixed(2) : '—';
+            var creditRank = p.credit_rank || {name:'Bronze', color:'#cd7f32'};
+            var creditPoints = p.credit_points != null ? Number(p.credit_points) : Number(promotionalValue || 0);
 
             body.innerHTML =
                 '<div class="account-row"><span>Username</span><strong>' + esc(u.username) + '</strong></div>' +
@@ -111,7 +116,9 @@
                 '<div class="account-row"><span>Phone</span><strong>' + esc(u.phone || '—') + '</strong></div>' +
                 '<div class="account-row"><span>Real balance</span><strong>' + real + '</strong></div>' +
                 '<div class="account-row"><span>Promotional credits</span><strong>' + promotional + '</strong></div>' +
+                '<div class="account-credit-rank" style="--rank-color:' + esc(creditRank.color) + '"><strong>◆ ' + esc(creditRank.name) + ' rank</strong><span>' + esc(creditPoints.toLocaleString(undefined, {maximumFractionDigits:2})) + ' points</span></div>' +
                 '<div style="padding-top:6px;">' + roles + '</div>' +
+                '<a class="account-manage-btn" href="/credits" style="background:#4c1d95">View credit ranks</a>' +
                 '<a class="account-manage-btn" href="/account">⚙️ Manage account</a>';
         } catch (e) {
             showGuest();

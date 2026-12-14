@@ -43,6 +43,7 @@ from controllers.session_controller import session_bp
 from controllers.auth_controller import auth_bp, admin_required
 from controllers.tournament_controller import tournament_bp, init_tournament_events
 from controllers.spectator_controller import spectator_bp, init_spectator_events
+from controllers.player_credit_controller import player_credit_bp
 from services.spectator_service import masked_player_state
 from services.festive_entry_pass_service import campaign_public_active
 from admin.routes import admin_bp
@@ -187,6 +188,7 @@ app.register_blueprint(hybrid_bp)
 configure_match_chat_push(app)
 app.register_blueprint(pricing_bp)
 app.register_blueprint(spectator_bp)
+app.register_blueprint(player_credit_bp)
 
 # Ensure the upload directory exists for user KYC / ID files
 try:

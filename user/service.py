@@ -112,6 +112,10 @@ def get_account_json(user):
     """Full JSON view of a user's account (for the widget and account page)."""
     player = get_player_by_user_id(user.id)
     cup_event_key = current_app.config.get('CUP_EVENT_KEY')
+    player_payload = player.to_dict() if player else None
+    if player_payload is not None:
+        from services.player_credit_rank_service import public_credit_summary
+        player_payload.update(public_credit_summary(player))
     payload = {
         'id': user.id,
         'username': user.username,
@@ -133,7 +137,7 @@ def get_account_json(user):
         'is_super_admin': user.is_super_admin,
         'created_at': user.created_at.isoformat() if user.created_at else None,
         'last_login': user.last_login.isoformat() if user.last_login else None,
-        'player': player.to_dict() if player else None,
+        'player': player_payload,
         'cup_qualification': qualification_summary(user.id, cup_event_key),
     }
     from hybrid.service import get_profile_payload, hybrid_profile_enabled

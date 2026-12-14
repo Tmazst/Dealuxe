@@ -897,6 +897,11 @@ def get_current_user_api():
     
     player = get_player_by_user_id(user.id)
     
+    player_payload = player.to_dict() if player else None
+    if player_payload is not None:
+        from services.player_credit_rank_service import public_credit_summary
+        player_payload.update(public_credit_summary(player))
+
     return jsonify({
         'user': {
             'id': user.id,
@@ -917,5 +922,5 @@ def get_current_user_api():
             'created_at': user.created_at.isoformat(),
             'last_login': user.last_login.isoformat() if user.last_login else None
         },
-        'player': player.to_dict() if player else None
+        'player': player_payload
     })

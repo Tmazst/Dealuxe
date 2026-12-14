@@ -56,6 +56,7 @@ from services.festive_entry_pass_service import (
     redeem_signup_pass,
     refund_signup_pass,
 )
+from services.player_credit_rank_service import public_credit_summary
 
 
 tournament_bp = Blueprint('tournament', __name__, url_prefix='/api/tournaments')
@@ -796,6 +797,7 @@ def _serialize_podium(tournament):
 
 
 def _serialize_participant(participant):
+    player = participant.user.player if participant.user else None
     return {
         'user_id': participant.user_id,
         'username': _get_username(participant.user_id),
@@ -805,6 +807,7 @@ def _serialize_participant(participant):
         'lock_voted': bool(participant.lock_voted),
         'paid_amount': participant.paid_amount,
         'registered_at': participant.registered_at.isoformat() if participant.registered_at else None,
+        **public_credit_summary(player),
     }
 
 

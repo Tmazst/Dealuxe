@@ -47,6 +47,7 @@ from hybrid.service import (
 from pricing.referrals import referral_summary
 from pricing.catalog import serialize_catalog
 from pricing.service import entitlement_payload
+from services.player_credit_rank_service import public_credit_summary
 
 user_bp = Blueprint('user', __name__, url_prefix='/account', template_folder='templates')
 
@@ -89,6 +90,7 @@ def account_page():
         'account.html',
         user=user,
         player=player,
+        public_credit=public_credit_summary(player),
         account_credit_claim_status=account_credit_claim_status(player) if user.is_active else 'unavailable',
         account=get_account_json(user),
         profile_form=profile_form,

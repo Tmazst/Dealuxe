@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include '_pwa_head.html' %}
+    {% include '_security_head.html' %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="See every uMshova player's public promotional-credit rank.">
+    <title>Player Credit Ranks | uMshova Dealuxe</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root { color-scheme: dark; --bg:#090615; --panel:#17112e; --line:#584575; --text:#faf8ff; --muted:#b9adc9; --purple:#8b5cf6; --mint:#55dfd2; }
+        * { box-sizing: border-box; }
+        body { min-height:100vh; margin:0; overflow-x:hidden; color:var(--text); background:radial-gradient(circle at 50% -10%,#512b73 0,#17102e 36%,var(--bg) 75%); font-family:Montserrat,Arial,sans-serif; }
+        body::before { position:fixed; inset:0; z-index:-1; opacity:.22; pointer-events:none; content:''; background-image:radial-gradient(#fff 1px,transparent 1px); background-size:28px 28px; mask-image:linear-gradient(to bottom,#000,transparent 75%); }
+        a { color:inherit; }
+        .rank-page { width:min(1180px,calc(100% - 30px)); margin:auto; padding:22px 0 70px; }
+        .rank-nav { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; }
+        .rank-brand { color:#fff; text-decoration:none; font-weight:900; letter-spacing:.09em; }
+        .rank-nav-actions { display:flex; align-items:center; gap:12px; }
+        .rank-nav-link { padding:9px 13px; border:1px solid var(--line); border-radius:10px; color:#e6ddf0; text-decoration:none; font-size:.78rem; font-weight:800; }
+        .rank-hero { padding:clamp(50px,9vw,100px) 0 38px; text-align:center; }
+        .eyebrow { display:inline-flex; align-items:center; gap:8px; margin:0; color:var(--mint); font-size:.72rem; font-weight:900; letter-spacing:.17em; text-transform:uppercase; }
+        .eyebrow::before { width:8px; height:8px; border-radius:50%; background:var(--mint); box-shadow:0 0 14px var(--mint); content:''; animation:signal 1.8s ease-in-out infinite; }
+        h1 { max-width:900px; margin:15px auto; font-size:clamp(2.6rem,8vw,6.5rem); line-height:.88; letter-spacing:-.065em; text-transform:uppercase; }
+        h1 span { color:#f5c542; text-shadow:0 0 35px rgba(245,197,66,.26); }
+        .hero-copy { max-width:700px; margin:0 auto; color:var(--muted); line-height:1.65; }
+        .rank-legend { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:28px 0 34px; }
+        .tier-card { --tier:#fff; position:relative; overflow:hidden; padding:22px; border:1px solid color-mix(in srgb,var(--tier) 55%,transparent); border-radius:18px; background:linear-gradient(145deg,color-mix(in srgb,var(--tier) 18%,transparent),rgba(18,13,41,.9)); box-shadow:inset 0 1px rgba(255,255,255,.1),0 18px 45px rgba(0,0,0,.2); }
+        .tier-card::after { position:absolute; width:90px; height:180%; top:-40%; left:-130px; transform:rotate(20deg); background:linear-gradient(90deg,transparent,rgba(255,255,255,.17),transparent); content:''; animation:shine 6s ease-in-out infinite; }
+        .tier-card--bronze { --tier:#cd7f32; }
+        .tier-card--silver { --tier:#c0c7d1; animation-delay:.1s; }
+        .tier-card--gold { --tier:#f5c542; animation-delay:.2s; }
+        .tier-medal { display:grid; width:52px; height:58px; place-items:center; margin:auto; clip-path:polygon(50% 0,92% 18%,84% 75%,50% 100%,16% 75%,8% 18%); color:#100b20; background:linear-gradient(145deg,#fff,var(--tier) 35%,color-mix(in srgb,var(--tier) 72%,#000)); font-size:1.35rem; font-weight:900; filter:drop-shadow(0 8px 14px color-mix(in srgb,var(--tier) 32%,transparent)); }
+        .tier-card h2 { margin:13px 0 5px; color:var(--tier); font-size:1.2rem; text-align:center; text-transform:uppercase; }
+        .tier-card p { margin:0; color:#d5cbe2; font-size:.82rem; text-align:center; }
+        .rank-panel { overflow:hidden; border:1px solid var(--line); border-radius:22px; background:rgba(20,14,40,.9); box-shadow:0 25px 65px rgba(0,0,0,.35); }
+        .rank-panel-head { display:flex; align-items:end; justify-content:space-between; gap:20px; padding:24px; border-bottom:1px solid var(--line); }
+        .rank-panel-head h2 { margin:4px 0 0; font-size:clamp(1.4rem,4vw,2.25rem); }
+        .rank-panel-head small { color:var(--mint); font-weight:900; letter-spacing:.13em; text-transform:uppercase; }
+        .rank-search { width:min(300px,100%); padding:12px 14px; border:1px solid #725990; border-radius:11px; outline:none; color:#fff; background:#0f0b20; font:inherit; }
+        .rank-search:focus { border-color:var(--mint); box-shadow:0 0 0 3px rgba(85,223,210,.13); }
+        .podium { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding:20px 20px 0; }
+        .podium-card { --tier:#cd7f32; display:grid; grid-template-columns:auto 1fr; gap:12px; align-items:center; min-width:0; padding:16px; border:1px solid color-mix(in srgb,var(--tier) 50%,transparent); border-radius:15px; background:linear-gradient(135deg,color-mix(in srgb,var(--tier) 13%,transparent),rgba(255,255,255,.025)); animation:rise .45s both; }
+        .podium-card:nth-child(2) { animation-delay:.08s; }.podium-card:nth-child(3) { animation-delay:.16s; }
+        .podium-place { display:grid; width:42px; height:42px; place-items:center; border-radius:50%; color:#130d22; background:var(--tier); font-weight:900; box-shadow:0 0 20px color-mix(in srgb,var(--tier) 30%,transparent); }
+        .podium-copy { min-width:0; }.podium-copy strong,.podium-copy small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.podium-copy small { margin-top:4px; color:var(--tier); font-size:.7rem; font-weight:900; text-transform:uppercase; }
+        .rank-list { padding:14px 20px 20px; }
+        .rank-row { --tier:#cd7f32; display:grid; grid-template-columns:55px minmax(0,1fr) auto auto; align-items:center; gap:14px; min-height:66px; margin-top:8px; padding:10px 14px; border:1px solid rgba(255,255,255,.08); border-radius:13px; background:rgba(255,255,255,.035); animation:rise .35s both; transition:transform .2s,border-color .2s,background .2s; }
+        .rank-row:hover { transform:translateX(4px); border-color:color-mix(in srgb,var(--tier) 52%,transparent); background:color-mix(in srgb,var(--tier) 8%,transparent); }
+        .rank-row:first-child { border-color:rgba(245,197,66,.58); box-shadow:0 0 25px rgba(245,197,66,.08); }
+        .place { color:#b5a8c7; font-weight:900; font-variant-numeric:tabular-nums; }
+        .player-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .credit-total { color:#fff; font-weight:900; font-variant-numeric:tabular-nums; }
+        .credit-total small { color:#a99dbb; font-size:.68rem; font-weight:700; text-transform:uppercase; }
+        .rank-badge { display:inline-flex; align-items:center; gap:7px; min-width:92px; justify-content:center; padding:8px 10px; border:1px solid color-mix(in srgb,var(--tier) 60%,transparent); border-radius:999px; color:var(--tier); background:color-mix(in srgb,var(--tier) 12%,transparent); font-size:.69rem; font-weight:900; letter-spacing:.07em; text-transform:uppercase; }
+        .rank-badge::before { width:9px; height:11px; clip-path:polygon(50% 0,100% 22%,88% 78%,50% 100%,12% 78%,0 22%); background:var(--tier); content:''; }
+        .empty { padding:45px 20px; color:var(--muted); text-align:center; }
+        .rank-note { margin:18px 4px 0; color:#9488a8; font-size:.75rem; line-height:1.55; text-align:center; }
+        @keyframes signal { 50% { opacity:.45; transform:scale(.72); } }
+        @keyframes shine { 0%,55% { left:-130px; } 75%,100% { left:calc(100% + 80px); } }
+        @keyframes rise { from { opacity:0; transform:translateY(10px); } }
+        @media (max-width:760px) { .rank-legend,.podium { grid-template-columns:1fr; }.rank-panel-head { align-items:stretch; flex-direction:column; }.rank-search { width:100%; }.rank-row { grid-template-columns:38px minmax(0,1fr) auto; }.rank-badge { grid-column:2/4; justify-self:start; }.rank-nav-link { display:none; } }
+        @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; animation:none!important; transition:none!important; } }
+    </style>
+</head>
+<body>
+    <main class="rank-page">
+        <nav class="rank-nav" aria-label="Main navigation">
+            <a class="rank-brand" href="/">♠ uMSHOVA DEALUXE</a>
+            <div class="rank-nav-actions">
+                <a class="rank-nav-link" href="/">Tournaments</a>
+                {% include '_account_widget.html' %}
+            </div>
+        </nav>
+
+        <header class="rank-hero">
+            <p class="eyebrow">Public player credits</p>
+            <h1>Build credits.<br><span>Climb the ranks.</span></h1>
+            <p class="hero-copy">Every {{ rank_band_size }} promotional credits earns a new badge level. Follow the field, find your name and see who is setting the pace.</p>
+        </header>
+
+        <section class="rank-legend" aria-label="Credit rank thresholds">
+            {% for rank in ranks %}
+            <article class="tier-card tier-card--{{ rank.slug }}">
+                <div class="tier-medal" aria-hidden="true">{{ rank.name[0] }}</div>
+                <h2>{{ rank.name }}</h2>
+                <p>{% if rank.maximum is none %}{{ rank.minimum }}+ credits{% else %}{{ rank.minimum }}–{{ rank.maximum|int }} credits{% endif %}</p>
+            </article>
+            {% endfor %}
+        </section>
+
+        <section class="rank-panel" aria-labelledby="leaderboard-title">
+            <div class="rank-panel-head">
+                <div><small>Community standings</small><h2 id="leaderboard-title">Credits leaderboard</h2></div>
+                <input class="rank-search" id="rank-search" type="search" placeholder="Find a player…" aria-label="Find a player">
+            </div>
+            <div class="podium" id="credit-podium" aria-label="Leading players"></div>
+            <div class="rank-list" id="credit-rank-list" aria-live="polite"><div class="empty">Loading player ranks…</div></div>
+        </section>
+        <p class="rank-note">Only non-withdrawable promotional credits are public. Real wallet balances and personal account details stay private.</p>
+    </main>
+
+    <script>
+    (() => {
+        'use strict';
+        const list = document.getElementById('credit-rank-list');
+        const podium = document.getElementById('credit-podium');
+        const search = document.getElementById('rank-search');
+        let players = [];
+
+        const node = (tag, className, text) => {
+            const element = document.createElement(tag);
+            if (className) element.className = className;
+            if (text != null) element.textContent = text;
+            return element;
+        };
+        const pointsLabel = value => Number(value || 0).toLocaleString(undefined, {maximumFractionDigits:2});
+        const tierStyle = (element, player) => element.style.setProperty('--tier', player.credit_rank.color);
+
+        function renderPodium() {
+            podium.replaceChildren(...players.slice(0, 3).map(player => {
+                const card = node('article', 'podium-card');
+                tierStyle(card, player);
+                card.append(node('span', 'podium-place', `#${player.position}`));
+                const copy = node('div', 'podium-copy');
+                copy.append(node('strong', '', player.username), node('small', '', `${player.credit_rank.name} · ${pointsLabel(player.credit_points)} credits`));
+                card.append(copy);
+                return card;
+            }));
+        }
+
+        function renderList(query = '') {
+            const value = query.trim().toLocaleLowerCase();
+            const visible = players.filter(player => player.username.toLocaleLowerCase().includes(value));
+            if (!visible.length) {
+                list.replaceChildren(node('div', 'empty', players.length ? 'No player matches that search.' : 'No players to rank yet.'));
+                return;
+            }
+            list.replaceChildren(...visible.map((player, index) => {
+                const row = node('article', 'rank-row');
+                row.style.animationDelay = `${Math.min(index, 12) * 35}ms`;
+                tierStyle(row, player);
+                row.append(node('span', 'place', `#${player.position}`), node('strong', 'player-name', player.username));
+                const total = node('span', 'credit-total', pointsLabel(player.credit_points));
+                total.append(node('small', '', ' credits'));
+                row.append(total, node('span', 'rank-badge', player.credit_rank.name));
+                return row;
+            }));
+        }
+
+        fetch('/api/player-credits', {headers:{Accept:'application/json'}, cache:'no-store'})
+            .then(response => { if (!response.ok) throw new Error(); return response.json(); })
+            .then(data => { players = Array.isArray(data.players) ? data.players : []; renderPodium(); renderList(); })
+            .catch(() => list.replaceChildren(node('div', 'empty', 'Player ranks are temporarily unavailable.')));
+        search.addEventListener('input', () => renderList(search.value));
+    })();
+    </script>
+</body>
+</html>
