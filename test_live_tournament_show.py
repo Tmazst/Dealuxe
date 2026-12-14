@@ -72,6 +72,10 @@ class LiveTournamentShowTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'Preview only', response.data)
         self.assertIn(b'data-preview="true"', response.data)
+        self.assertIn(b'id="focus-card"', response.data)
+        self.assertIn(b'id="latest-result-title"', response.data)
+        self.assertIn(b'id="tournament-progress"', response.data)
+        self.assertIn(b'id="featured-arena-fallback"', response.data)
         self.assertNotIn(b'Create 16-player event', response.data)
 
     def test_host_starts_after_advertised_time_and_public_page_hides_admin_controls(self):

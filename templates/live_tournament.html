@@ -36,9 +36,38 @@
 
     <nav class="stage-track" aria-label="Tournament stages" id="stage-track"></nav>
 
+    <section class="show-pulse" id="show-pulse" aria-label="Live tournament status">
+        <article class="pulse-card pulse-featured" id="focus-card">
+            <div class="pulse-card-head">
+                <small id="focus-kicker">TOURNAMENT DESK</small>
+                <span class="pulse-state" id="focus-state">STANDBY</span>
+            </div>
+            <h2 id="focus-title">Waiting for the first fixture</h2>
+            <p id="focus-meta">The host will call the next match.</p>
+            <div class="pulse-actions">
+                <a id="focus-watch" href="#" hidden>Watch live match</a>
+                <span id="focus-note">The live Arena opens automatically when play starts.</span>
+            </div>
+        </article>
+        <article class="pulse-card result-card">
+            <small>LATEST RESULT</small>
+            <h2 id="latest-result-title">No results yet</h2>
+            <p id="latest-result-meta">Completed matches will appear here.</p>
+        </article>
+        <article class="pulse-card progress-card">
+            <div class="pulse-card-head">
+                <small>TOURNAMENT PROGRESS</small>
+                <strong id="progress-count">0 / 0</strong>
+            </div>
+            <div class="tournament-progress" role="progressbar" aria-label="Completed tournament matches" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" id="tournament-progress"><span id="progress-bar"></span></div>
+            <p id="progress-stage">Registration</p>
+            <span id="progress-remaining">Waiting for the bracket.</span>
+        </article>
+    </section>
+
     <section class="show-panel" id="roster-panel"><div class="panel-title"><div><small>THE CONTENDERS</small><h2>Starting sixteen</h2></div><strong id="roster-count">0 / 16</strong></div><div class="roster-grid" id="roster-grid"></div></section>
     <section class="show-panel champion-panel" id="champion-panel" hidden><small>KE-DEZEMBA CHAMPION</small><h2 id="champion-name"></h2><p id="runner-up-name"></p></section>
-    <section class="show-panel" id="fixtures-panel"><div class="panel-title"><div><small>ROAD TO THE FINAL</small><h2>Fixtures &amp; results</h2></div><span id="fixture-summary"></span></div><div class="rounds-grid" id="rounds-grid"></div></section>
+    <section class="show-panel" id="fixtures-panel"><div class="panel-title"><div><small>ROAD TO THE FINAL</small><h2>Fixtures &amp; results</h2><p class="bracket-help">The current stage opens automatically. Choose any stage above to inspect its fixtures.</p></div><span id="fixture-summary"></span></div><div class="rounds-grid" id="rounds-grid"></div></section>
 
     {% if is_admin %}
     <section class="show-panel show-admin" id="show-admin" aria-label="Admin tournament controls">
@@ -58,7 +87,11 @@
 </main>
 
 <section class="featured-game" id="featured-game" aria-label="Featured live game" hidden>
-    <div class="featured-game-bar"><div><span class="featured-live-dot"></span><strong id="featured-label">Featured match</strong></div><span>{{ 'SAMPLE ARENA VIEW' if preview else 'KE-DEZEMBA LIVE' }}</span></div>
+    <div class="featured-game-bar">
+        <div><span class="featured-live-dot"></span><span class="featured-match-copy"><strong id="featured-label">Featured match</strong><small id="featured-round-label">Live Arena</small></span></div>
+        <a id="featured-arena-fallback" href="#" hidden>Open Arena</a>
+        <span>{{ 'SAMPLE ARENA VIEW' if preview else 'KE-DEZEMBA LIVE' }}</span>
+    </div>
     <iframe id="featured-arena" title="Ke-Dezemba live Arena game" loading="eager" allow="autoplay"></iframe>
     {% if preview %}<div class="preview-arena" id="preview-arena" hidden><button type="button" id="preview-close-game">Close preview</button><div class="preview-arena-table"><small>ARENA BROADCAST PREVIEW</small><strong id="preview-game-title">Player 1 vs Player 2</strong><p>A live Arena match will appear here when the released fixture starts.</p></div></div>{% endif %}
 </section>

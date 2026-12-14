@@ -236,3 +236,4 @@ tests/security/test_game_state_serialization.py
 test_spectator_games.py
 test_spectator_games.py
 tools/start_setup_clock_729PM8.py
+test_live_tournament_show.py
