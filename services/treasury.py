@@ -5,10 +5,11 @@ from decimal import Decimal
 import re
 
 from flask import current_app
-from sqlalchemy import case, cast, func, select
+from sqlalchemy import and_, case, cast, func, or_, select
 from sqlalchemy.orm import joinedload
 
-from database import GatewayBalanceSnapshot, Player, db
+from database import GatewayBalanceSnapshot, Player, Transaction, TX_WALLET_TOPUP, db
+from user.service import PENDING_TOPUP_STATUSES
 
 
 SAST = timezone(timedelta(hours=2))
@@ -32,6 +33,38 @@ def wallet_summary():
         func.count(case((cents < 0, 1))),
     )).one()
     return int(total), wallet_count, negative_count
+
+
+def live_topup_summary():
+    """Report gross top-ups from Dealuxe's existing live transaction records."""
+    completed = and_(
+        Transaction.status == 'completed',
+        Transaction.gateway_transaction_id.is_not(None),
+        Transaction.gateway_transaction_id != '',
+    )
+    pending = Transaction.status.in_(PENDING_TOPUP_STATUSES)
+    cents = cast(func.round(Transaction.amount * 100), db.BigInteger)
+    completed_cents, completed_count, pending_cents, pending_count = db.session.execute(
+        select(
+            func.coalesce(func.sum(case((completed, cents), else_=0)), 0),
+            func.count(case((completed, 1))),
+            func.coalesce(func.sum(case((pending, cents), else_=0)), 0),
+            func.count(case((pending, 1))),
+        ).where(
+            Transaction.transaction_type == TX_WALLET_TOPUP,
+            Transaction.balance_type == 'real',
+            Transaction.payment_environment == 'LIVE',
+            Transaction.currency == 'SZL',
+            Transaction.amount > 0,
+            or_(completed, pending),
+        )
+    ).one()
+    return {
+        'completed_cents': int(completed_cents),
+        'completed_count': completed_count,
+        'pending_cents': int(pending_cents),
+        'pending_count': pending_count,
+    }
 
 
 def merchant_snapshots(scope):
