@@ -8,7 +8,8 @@ if (withdrawalDialog) {
     const withdrawalAmount = document.getElementById('withdrawalAmount');
     let activeBalanceCheck;
 
-    openWithdrawal.addEventListener('click', async () => {
+    async function showWithdrawal() {
+        if (withdrawalDialog.open) return;
         withdrawalDialog.showModal();
         const check = new AbortController();
         activeBalanceCheck = check;
@@ -34,8 +35,9 @@ if (withdrawalDialog) {
             if (check.signal.aborted || activeBalanceCheck !== check) return;
             withdrawalStatus.textContent = 'The balance could not be refreshed. Close this form and try again.';
         }
-    });
+    }
 
+    openWithdrawal.addEventListener('click', showWithdrawal);
     closeWithdrawal.addEventListener('click', () => withdrawalDialog.close());
     withdrawalDialog.addEventListener('close', () => {
         activeBalanceCheck?.abort();
@@ -45,4 +47,8 @@ if (withdrawalDialog) {
     withdrawalDialog.querySelector('form').addEventListener('submit', () => {
         submitWithdrawal.disabled = true;
     });
+
+    if (withdrawalDialog.dataset.autoOpen === 'true') {
+        showWithdrawal();
+    }
 }

@@ -106,6 +106,23 @@ class TestUserAccount(unittest.TestCase):
         self.assertIn(b'My Account', r.data)
         self.assertIn(b'+26876000000', r.data)
 
+    def test_direct_withdrawal_link_opens_the_modal_without_submitting(self):
+        response = self.client.get('/account/withdraw')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers['Location'], '/login?next=/account/withdraw')
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+
+        self._login(self.user)
+        response = self.client.get('/account/withdraw')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers['Location'], '/account?withdraw=open#wallet-withdrawal')
+        self.assertIn(b'id="withdrawalDialog"', self.client.get('/account').data)
+        self.assertNotIn(b'data-auto-open="true"', self.client.get('/account').data)
+        direct = self.client.get('/account/withdraw', follow_redirects=True)
+        self.assertEqual(direct.status_code, 200)
+        self.assertIn(b'data-auto-open="true"', direct.data)
+        self.assertEqual(WalletWithdrawal.query.count(), 0)
+
     def _seed_paid_wallet_match(self):
         player = self.user.player
         now = datetime.utcnow()

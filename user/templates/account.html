@@ -503,7 +503,7 @@
                     {% if user.is_active %}
                     <button class="btn gold" type="button" id="openWithdrawalDialog" aria-haspopup="dialog" aria-controls="withdrawalDialog">Withdraw</button>
                     <dialog class="withdrawal-dialog" id="withdrawalDialog" aria-labelledby="withdrawalTitle"
-                            data-status-url="{{ url_for('user.wallet_withdraw_status') }}">
+                            data-status-url="{{ url_for('user.wallet_withdraw_status') }}"{% if open_withdrawal %} data-auto-open="true"{% endif %}>
                         <h2 id="withdrawalTitle">Request a withdrawal</h2>
                         <div class="info-row"><span>Real balance</span><strong id="withdrawalRealBalance">E{{ '%.2f'|format(player.real_balance or 0) }}</strong></div>
                         <div class="info-row"><span>Available to withdraw</span><strong id="withdrawalEligibleBalance">{{ format_szl(withdrawable_cents) }}</strong></div>

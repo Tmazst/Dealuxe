@@ -111,6 +111,7 @@ def account_page():
         withdrawable_cents=withdrawal_limit(player),
         withdrawal_history=player_withdrawals(player),
         withdrawal_token=uuid4().hex,
+        open_withdrawal=request.args.get('withdraw') == 'open',
         withdrawal_hours=WITHDRAWAL_HOURS,
         withdrawal_labels=WITHDRAWAL_LABELS,
         format_szl=format_szl,
@@ -254,6 +255,18 @@ def wallet_topup_status():
     response.headers['Cache-Control'] = 'no-store'
     if reference is not None and payment is None:
         response.status_code = 404
+    return response
+
+
+@user_bp.get('/withdraw')
+def wallet_withdraw_page():
+    """Open the account's withdrawal dialog from a direct link."""
+    if session.get('user_id'):
+        destination = url_for('user.account_page', withdraw='open', _anchor='wallet-withdrawal')
+    else:
+        destination = url_for('auth.login', next=url_for('user.wallet_withdraw_page'))
+    response = redirect(destination)
+    response.headers['Cache-Control'] = 'no-store'
     return response
 
 

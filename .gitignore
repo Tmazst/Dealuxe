@@ -243,3 +243,4 @@ deploy/dealuxe-production.service
 deploy/dealuxe-worker2.service
 tests/test_treasury.py
 test_user_account.py
+test_user_account.py
