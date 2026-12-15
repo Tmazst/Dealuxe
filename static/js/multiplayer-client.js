@@ -112,6 +112,16 @@ function updateMatchupNames(myName, opponentName) {
     });
 }
 
+function updateMatchupCredits(yourCredit, opponentCredit) {
+    if (!window.PlayerCredit) return;
+    [['me', yourCredit], ['opponent', opponentCredit]].forEach(function ([role, credit]) {
+        if (typeof credit === 'undefined') return;
+        document.querySelectorAll('[data-game-credit="' + role + '"]').forEach(function (target) {
+            window.PlayerCredit.set(target, credit, target.hasAttribute('data-show-points'));
+        });
+    });
+}
+
 function setPlayerAvatar(role, url) {
     var images = document.querySelectorAll('[data-player-avatar="' + role + '"]');
     Array.prototype.forEach.call(images, function (image) {
@@ -319,6 +329,7 @@ if (socket) {
                 console.log('It is your turn');
             }
             updateMatchupNames(data.your_username, data.opponent_username);
+            updateMatchupCredits(data.your_credit, data.opponent_credit);
             // Update brand with current bet total if provided
             try {
                 var betTotal = data.bet_total;
@@ -425,11 +436,13 @@ if (socket) {
             // back to the single-player REST endpoints and the local AI can play our hand.
             window.currentMultiplayer.room_code = payload.room_code || window.currentMultiplayer.room_code || window.tournamentRoomCode || null;
             if (payload.game_id) window.currentMultiplayer.game_id = payload.game_id;
+            if (payload.player_index === 0 || payload.player_index === 1) window.currentMultiplayer.player_index = payload.player_index;
             window.currentMultiplayer.your_turn = payload.is_my_turn;
             window.currentMultiplayer.turn_deadline = payload.turn_deadline;
             window.advancedGameUI?.sync({state: payload.game_state, playerSeat: payload.player_index,
                 room: window.currentMultiplayer.room_code, turnDeadline: payload.turn_deadline, gameSocket: socket});
             updateMatchupNames(payload.your_username, payload.opponent_username);
+            updateMatchupCredits(payload.your_credit, payload.opponent_credit);
             // Start/stop the turn countdown timer
             try {
                 if (typeof startTurnCountdown === 'function') startTurnCountdown(payload.turn_deadline, !!payload.is_my_turn);
@@ -497,6 +510,7 @@ if (socket) {
         if (data && typeof data.opponent_username === 'string') {
             window.opponentName = data.opponent_username;
             updateMatchupNames(null, data.opponent_username);
+            updateMatchupCredits(undefined, data.opponent_credit);
             setPlayerAvatar('opponent', data.opponent_avatar_url || null);
         }
     });
@@ -510,6 +524,10 @@ if (socket) {
         if (typeof stopTurnCountdown === 'function') stopTurnCountdown();
         console.debug('[multiplayer-client] game_over', data);
         if (!isGamePage()) return;
+        var seat = window.currentMultiplayer?.player_index;
+        if ((seat === 0 || seat === 1) && Array.isArray(data?.player_credits)) {
+            updateMatchupCredits(data.player_credits[seat], data.player_credits[1 - seat]);
+        }
         try {
             // persist prize pool for modal display logic
             if (typeof sessionStorage !== 'undefined' && data && typeof data.prize_pool !== 'undefined') {

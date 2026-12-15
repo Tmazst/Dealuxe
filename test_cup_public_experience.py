@@ -298,9 +298,14 @@ class CupPublicExperienceTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_ordinary_tournament_still_uses_waiting_room(self):
-        response = self.client.get('/tournaments/{0}'.format(self.ordinary.id))
+        url = '/tournaments/{0}'.format(self.ordinary.id)
+        self.assertEqual(self.client.get(url).status_code, 302)
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.player.id
+        response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertIn(str(self.ordinary.id), response.get_data(as_text=True))
+        self.assertIn(b'player-credit.js?v=', response.data)
 
 
 if __name__ == '__main__':

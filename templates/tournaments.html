@@ -4,6 +4,7 @@
 <head>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="{% if config.PILOT_MODE %}Practice, learn and qualify through uMshova Deluxe pilot tournaments.{% else %}Join uMshova Deluxe tournaments, compete in live matches, and claim the prize pool.{% endif %}">
@@ -753,7 +754,7 @@
                     const resultLabel = tournament.is_promotional && !tournament.wallet_payouts_enabled ? `Position ${p}`
                         : creditEntry && !pilotMode ? `${amount(entry.amount).toFixed(2)} credits`
                         : cashPrizesEnabled ? `E${amount(entry.amount).toFixed(2)}` : (p === 1 ? qualifierLabel : `Position ${p}`);
-                    return `<div class="podium-row podium-${p}"><span class="podium-medal">${medal}</span><span class="podium-name">${escapeHtml(entry.username || '—')}</span><strong class="podium-prize">${resultLabel}</strong></div>`;
+                    return `<div class="podium-row podium-${p}"><span class="podium-medal">${medal}</span><span class="podium-name">${escapeHtml(entry.username || '—')} ${window.PlayerCredit?.html(entry.credit) || ''}</span><strong class="podium-prize">${resultLabel}</strong></div>`;
                 }).join('')}</div>` : null;
                 const badge = tournament.type === "standard"
                         ? "standard"
@@ -782,7 +783,7 @@
                         ${entryBadge}
                     </div>
                     <div class="card-meta"><span class="type-badge ${escapeHtml(tournament.type)}">${escapeHtml(labelForType(tournament.type))}</span><span class="status ${escapeHtml(tournament.status)}">${escapeHtml(labelForStatus(tournament.status))}</span></div>
-                    <h3>${escapeHtml(tournament.name)}</h3><p class="creator"><i class="fa-solid fa-user"></i>Hosted by ${escapeHtml(tournament.creator || 'uMshova')}</p><p class="card-created-at"><i class="fa-regular fa-clock"></i>${escapeHtml(createdAtLabel)}</p><p class="card-created-at"><i class="fa-solid fa-layer-group"></i>Level ${gameLevel} · ${gameLevel === 2 ? 'Advanced' : 'Basic'}</p>
+                    <h3>${escapeHtml(tournament.name)}</h3><p class="creator"><i class="fa-solid fa-user"></i>Hosted by ${escapeHtml(tournament.creator || 'uMshova')} ${window.PlayerCredit?.html(tournament.creator_credit) || ''}</p><p class="card-created-at"><i class="fa-regular fa-clock"></i>${escapeHtml(createdAtLabel)}</p><p class="card-created-at"><i class="fa-solid fa-layer-group"></i>Level ${gameLevel} · ${gameLevel === 2 ? 'Advanced' : 'Basic'}</p>
                     ${tournament.is_promotional ? '<div class="card-promotion"><p class="card-promotion-label">Promotional Tournament · Open to everyone</p><p class="card-promotion-schedule">' + escapeHtml((tournament.schedule_message || '').replace('If seats are not filled by then, it will start as soon as they are.', '').trim()) + '</p></div>' : ''}
                     ${resultBody}
                     <div class="card-actions">
@@ -1140,7 +1141,7 @@
                     nextMatchInfo.className = 'hero-note next-match-info';
                     nextMatchInfo.innerHTML = `
                         <i class="fa-solid fa-circle live-dot" style="color:${live ? '#4ade80' : '#ffe46b'};"></i>
-                        <span><span class="opponent">${escapeHtml(selfName)}</span> vs <span class="opponent">${escapeHtml(opponent)}</span></span>
+                        <span><span class="opponent">${escapeHtml(selfName)} ${window.PlayerCredit?.html(match.self_credit) || ''}</span> vs <span class="opponent">${escapeHtml(opponent)} ${window.PlayerCredit?.html(match.opponent_credit) || ''}</span></span>
                         <span>${live ? '<span style="color:#4ade80;">Match Live</span>' : '<span style="color:#ffe46b;">Game Scheduled</span>'}</span>
                         <span class="countdown" id="matchCountdown"></span>`;
 

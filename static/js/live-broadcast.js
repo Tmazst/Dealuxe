@@ -383,6 +383,7 @@
     function renderUpcoming(tournament) {
         text('upcoming-name', tournament.name);
         text('upcoming-host', tournament.host);
+        window.PlayerCredit?.set($('player-credit-upcoming'), tournament.host_credit);
         text('upcoming-joined', tournament.joined);
         text('upcoming-left', tournament.seats_left);
         const progress = $('upcoming-progress');
@@ -435,6 +436,7 @@
         if (payload.assignment) {
             text('assigned-name', payload.assignment.name);
             text('assigned-opponent', 'Opponent: ' + payload.assignment.opponent);
+            window.PlayerCredit?.set($('player-credit-assigned'), payload.assignment.opponent_credit);
             $('assigned-bracket').href = payload.assignment.bracket_url;
         }
         const players=payload.players || [{name:'Challenger'},{name:'Challenger'}];
@@ -445,6 +447,7 @@
             text('player-label-' + slot, playerSeat === null ? (seat === 0 ? 'PLAYER A' : 'PLAYER B')
                 : seat === playerSeat ? 'YOU' : 'OPPONENT');
             text('player-name-' + slot, entrant.name);
+            window.PlayerCredit?.set($('player-credit-' + slot), entrant.credit, true);
             text('player-cards-' + slot, entrant.hand_count == null ? 'HAND HIDDEN' : entrant.hand_count + ' CARDS REMAINING');
             text('player-score-' + slot, entrant.score ?? '—');
             renderAvatar(slot, entrant.avatar_url, entrant.name);
@@ -470,7 +473,11 @@
         const sponsor=payload.settings||{}; text('sponsor-name',sponsor.sponsor_name||'uMshova Dealuxe');
         const logo=$('sponsor-logo'); if(sponsor.sponsor_logo_url){logo.src=sponsor.sponsor_logo_url;logo.hidden=false}else{logo.hidden=true;logo.removeAttribute('src')}
         text('intro-player-0',players[0].name); text('intro-player-1',players[1].name); text('intro-round',payload.round_name||'TOURNAMENT MATCH');
+        window.PlayerCredit?.set($('player-credit-intro-0'), players[0].credit);
+        window.PlayerCredit?.set($('player-credit-intro-1'), players[1].credit);
         const winner=payload.winner_index==null?null:players[payload.winner_index]; text('winner-name',winner&&winner.name); text('champion-name',winner&&winner.name); text('championship-name',payload.tournament_name);
+        window.PlayerCredit?.set($('player-credit-winner'), winner?.credit);
+        window.PlayerCredit?.set($('player-credit-champion'), winner?.credit);
         renderResultHand($('winner-hand'), payload.scene === 'winner' ? payload.winner_hand : null);
         renderResultHand($('champion-hand'), payload.scene === 'championship' ? payload.winner_hand : null);
         if (isResultScene(payload.scene) && payload.official_ruling && playerSeat !== null

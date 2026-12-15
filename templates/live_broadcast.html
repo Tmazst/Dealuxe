@@ -7,6 +7,7 @@
     {% include '_pwa_head.html' %}
     <title>uMshova Dealuxe Live</title>
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <link rel="stylesheet" href="{{ stylesheet_url('css/live-broadcast.css') }}">
     <link rel="stylesheet" href="{{ stylesheet_url('css/game-official.css') }}">
     <link rel="stylesheet" href="{{ stylesheet_url('css/advanced-game-ui.css') }}">
@@ -31,7 +32,7 @@
         <section class="player-zone player-top" id="player-zone-0">
             <div class="player-panel">
                 <span class="avatar" id="avatar-0" aria-hidden="true"><img class="avatar-image" id="avatar-image-0" alt="" hidden><span class="avatar-fallback" id="avatar-fallback-0">A</span></span>
-                <div class="player-copy"><small id="player-label-0">PLAYER A</small><strong id="player-name-0">Challenger</strong><span id="player-cards-0">— cards</span></div>
+                <div class="player-copy"><small id="player-label-0">PLAYER A</small><strong id="player-name-0">Challenger</strong><span id="player-credit-0"></span><span id="player-cards-0">— cards</span></div>
                 <div class="score"><small>SCORE</small><strong id="player-score-0">0</strong></div>
             </div>
             <div class="hand hand-top" id="hand-0" aria-label="Player A hand"></div>
@@ -62,7 +63,7 @@
             <div class="hand hand-bottom" id="hand-1" aria-label="Player B hand"></div>
             <div class="player-panel">
                 <span class="avatar" id="avatar-1" aria-hidden="true"><img class="avatar-image" id="avatar-image-1" alt="" hidden><span class="avatar-fallback" id="avatar-fallback-1">B</span></span>
-                <div class="player-copy"><small id="player-label-1">PLAYER B</small><strong id="player-name-1">Challenger</strong><span id="player-cards-1">— cards</span></div>
+                <div class="player-copy"><small id="player-label-1">PLAYER B</small><strong id="player-name-1">Challenger</strong><span id="player-credit-1"></span><span id="player-cards-1">— cards</span></div>
                 <div class="score"><small>SCORE</small><strong id="player-score-1">0</strong></div>
             </div>
         </section>
@@ -90,7 +91,7 @@
             <img class="scene-logo" src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt="">
             <p>Upcoming tournament</p>
             <h1 id="upcoming-name"></h1>
-            <span class="upcoming-host">Hosted by <strong id="upcoming-host"></strong></span>
+            <span class="upcoming-host">Hosted by <strong id="upcoming-host"></strong> <span id="player-credit-upcoming"></span></span>
             <div class="upcoming-seats">
                 <div><strong id="upcoming-joined"></strong><small>Players joined</small></div>
                 <div><strong id="upcoming-left"></strong><small>Seats left</small></div>
@@ -101,18 +102,18 @@
         <section class="scene scene-assigned" id="scene-assigned" aria-labelledby="assigned-name">
             <p>Your match is scheduled</p>
             <h1 id="assigned-name"></h1>
-            <span id="assigned-opponent"></span>
+            <span class="player-credit-identity"><span id="assigned-opponent"></span><span id="player-credit-assigned"></span></span>
             <a id="assigned-bracket" class="assigned-bracket" href="/tournaments">Open bracket</a>
         </section>
         <section class="scene scene-intro" id="scene-intro">
-            <p>MATCH UP</p><div class="versus"><strong id="intro-player-0">PLAYER A</strong><i>VS</i><strong id="intro-player-1">PLAYER B</strong></div><span id="intro-round">TOURNAMENT MATCH</span>
+            <p>MATCH UP</p><div class="versus"><span class="player-credit-identity"><strong id="intro-player-0">PLAYER A</strong><span id="player-credit-intro-0"></span></span><i>VS</i><span class="player-credit-identity"><strong id="intro-player-1">PLAYER B</strong><span id="player-credit-intro-1"></span></span></div><span id="intro-round">TOURNAMENT MATCH</span>
         </section>
         <section class="scene scene-winner" id="scene-winner">
-            <div class="trophy">♛</div><p>MATCH WINNER</p><h1 id="winner-name">WINNER</h1><span>VICTORY CONFIRMED</span>
+            <div class="trophy">♛</div><p>MATCH WINNER</p><h1><span id="winner-name">WINNER</span> <span id="player-credit-winner"></span></h1><span>VICTORY CONFIRMED</span>
             <div class="result-hand" id="winner-hand" hidden aria-label="Winner's final hand"></div>
         </section>
         <section class="scene scene-championship" id="scene-championship">
-            <div class="champion-rings"></div><p>TOURNAMENT CHAMPION</p><h1 id="champion-name">CHAMPION</h1><span id="championship-name">uMSHOVA DEALUXE</span>
+            <div class="champion-rings"></div><p>TOURNAMENT CHAMPION</p><h1><span id="champion-name">CHAMPION</span> <span id="player-credit-champion"></span></h1><span id="championship-name">uMSHOVA DEALUXE</span>
             <div class="result-hand" id="champion-hand" hidden aria-label="Winner's final hand"></div>
         </section>
         <audio id="arena-music" data-src-ogg="{{ url_for('static', filename='audio/Sakura-Girl-Teddy-Bear_chosic.com_(chosic.com).ogg') }}" data-src-mp3="{{ url_for('static', filename='audio/teddy-bear-128k.mp3') }}" preload="none" loop></audio>

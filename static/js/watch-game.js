@@ -110,6 +110,7 @@
         payload.players.forEach((player, index) => {
             const node = document.getElementById(`player-${index}`);
             node.querySelector('.player-name').textContent = player.name;
+            window.PlayerCredit?.set(node.querySelector('[data-credit-slot]'), player.credit, true);
             node.querySelector('.avatar').textContent = Array.from(player.name)[0] || '?';
             node.querySelector('.card-count').textContent = player.hand_count == null ? 'Count unavailable' : `${player.hand_count} card${player.hand_count === 1 ? '' : 's'}`;
             const hand = document.getElementById(`hand-${index}`);

@@ -37,7 +37,7 @@ class Element {
     remove() {}
 }
 
-export async function run(playerSource, broadcastSource, oggSupported = true, tournamentId = null) {
+export async function run(playerSource, broadcastSource, oggSupported = true, tournamentId = null, creditSource = null) {
     const nodes = new Map();
     const node = id => {
         if (!nodes.has(id)) nodes.set(id, new Element());
@@ -99,7 +99,11 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     const state = {
         room_code:'ARENA1', match_id:1, scene:'gameplay', phase:'ATTACK', status:'in_progress', turn_actor:0,
         settings:{animations_enabled:true,sound_enabled:false},
-        players:[{name:'Lwazi', hand_count:2, avatar_url:'/api/tournaments/1/players/1/profile-image?v=profile.jpg'},{name:'Sibusiso', hand_count:2}],
+        players:[
+            {name:'Lwazi', hand_count:2, avatar_url:'/api/tournaments/1/players/1/profile-image?v=profile.jpg',
+                credit:{credit_points:123.45, credit_rank:{slug:'gold'}}},
+            {name:'Sibusiso', hand_count:2, credit:{credit_points:50, credit_rank:{slug:'silver'}}},
+        ],
         hands:[[], []], hands_visible:false,
         player_seat:0, player:{seat:0, hand:['K♥','Q♥'], turn_token:'turn-1'},
     };
@@ -110,6 +114,7 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
         setTimeout:(fn, delay) => {timeouts.set(++timeoutId, {fn, delay}); return timeoutId;},
         clearTimeout:id => timeouts.delete(id), clearInterval() {},
     });
+    if (creditSource) vm.runInContext(creditSource, context);
     vm.runInContext(playerSource, context);
     vm.runInContext(broadcastSource, context);
     const refresh = intervals[5000];
@@ -117,6 +122,10 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     assert.equal(node('arena-music').src, undefined, 'Music is not requested before audio unlock');
     assert.equal(paths.at(-1), '/api/arena/player' + (tournamentId === null ? '' : `?tournament_id=${tournamentId}`));
     assert.equal(node('player-name-1').textContent, 'Lwazi', 'Seat zero is at the bottom');
+    if (creditSource) {
+        assert.equal(node('player-credit-1').lastElementChild.attributes.get('aria-label'), 'Gold rank, 123.45 credits');
+        assert.equal(node('player-credit-0').lastElementChild.attributes.get('aria-label'), 'Silver rank, 50 credits');
+    }
     assert.equal(node('avatar-image-1').src, '/api/tournaments/1/players/1/profile-image?v=profile.jpg');
     assert.equal(node('avatar-fallback-1').hidden, false, 'Initials remain until the image loads');
     node('avatar-image-1').onload();
@@ -185,6 +194,10 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
         player:{seat:1,hand:['3♣'],turn_token:null}};
     await refresh();
     assert.equal(node('player-name-1').textContent, 'Sibusiso', 'Seat one is also at the bottom');
+    if (creditSource) {
+        assert.equal(node('player-credit-1').lastElementChild.attributes.get('aria-label'), 'Silver rank, 50 credits');
+        assert.equal(node('player-credit-0').lastElementChild.attributes.get('aria-label'), 'Gold rank, 123.45 credits');
+    }
     assert.equal(node('draw-feedback').hidden, true);
     next = {settings:state.settings, scene:'assigned', assignment:{
         name:'Evening tournament', opponent:'Lwazi', bracket_url:'/tournaments/2/bracket',

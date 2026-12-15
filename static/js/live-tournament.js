@@ -89,6 +89,20 @@
         if (value != null) node.textContent = value;
         return node;
     }
+    function playerName(name, credit, showPoints = false) {
+        const identity = el('span', 'player-credit-identity');
+        identity.append(el('span', 'player-display-name', name));
+        const badge = window.PlayerCredit?.medal(credit, showPoints);
+        if (badge) identity.append(badge);
+        return identity;
+    }
+    function matchTitle(target, match) {
+        target.replaceChildren(
+            playerName(match.player1_name || 'TBD', match.player1_credit),
+            document.createTextNode(' vs '),
+            playerName(match.player2_name || 'TBD', match.player2_credit),
+        );
+    }
     function roster() {
         const players = (overview?.participants || []).filter(player =>
             !['withdrawn','pending'].includes(player.status));
@@ -97,10 +111,8 @@
             const row = el('div', 'roster-player');
             const identity = el('div', 'roster-identity');
             identity.append(el('strong', '', player.username || 'Player'));
-            const rank = el('span', `roster-rank roster-rank--${player.credit_rank?.slug || 'bronze'}`,
-                `${player.credit_rank?.name || 'Bronze'} · ${Number(player.credit_points || 0).toLocaleString(undefined, {maximumFractionDigits:2})} pts`);
-            if (player.credit_rank?.color) rank.style.setProperty('--rank-color', player.credit_rank.color);
-            identity.append(rank);
+            const badge = window.PlayerCredit?.medal(player, true);
+            if (badge) identity.append(badge);
             row.append(el('span', 'roster-number', String(index + 1).padStart(2, '0')), identity);
             return row;
         }));
@@ -187,7 +199,7 @@
             focusCard.classList.add('live');
             $('focus-kicker').textContent = 'LIVE NOW';
             $('focus-state').textContent = active.status === 'paused' ? 'PAUSED' : 'ON AIR';
-            $('focus-title').textContent = titleOf(active);
+            matchTitle($('focus-title'), active);
             $('focus-meta').textContent = fixtureMeta(active);
             $('focus-note').textContent = active.status === 'paused'
                 ? 'The Arena remains open while the players reconnect.'
@@ -198,7 +210,7 @@
             focusCard.classList.add('called');
             $('focus-kicker').textContent = 'UP NEXT';
             $('focus-state').textContent = 'CALLED TO PLAY';
-            $('focus-title').textContent = titleOf(released);
+            matchTitle($('focus-title'), released);
             $('focus-meta').textContent = fixtureMeta(released);
             $('focus-note').textContent = 'The Arena will open automatically as soon as this match starts.';
         } else if (overview.tournament.status === 'completed') {
@@ -206,7 +218,7 @@
             focusCard.classList.add('complete');
             $('focus-kicker').textContent = 'EVENT COMPLETE';
             $('focus-state').textContent = 'CHAMPION CROWNED';
-            $('focus-title').textContent = champion?.username || overview.tournament.winner_name || 'Tournament complete';
+            $('focus-title').replaceChildren(playerName(champion?.username || overview.tournament.winner_name || 'Tournament complete', champion?.credit));
             $('focus-meta').textContent = 'The road to the final is complete.';
             $('focus-note').textContent = 'Review the final results and every completed fixture below.';
         } else {
@@ -228,7 +240,7 @@
         );
         if (latest) {
             const resultBracket = bracketOf(latest.id);
-            $('latest-result-title').textContent = `${latest.winner_name || 'Winner'} advances`;
+            $('latest-result-title').replaceChildren(playerName(latest.winner_name || 'Winner', latest.winner_credit), document.createTextNode(' advances'));
             const resultParts = [fixtureMeta(latest)];
             if (latest.win_type) resultParts.push(`${readable(latest.win_type)} win`);
             if (resultBracket?.player1_name && resultBracket?.player2_name) {
@@ -275,7 +287,7 @@
             const player = el('div', 'fixture-player');
             if (bracket.winner_id === id && id) player.classList.add('winner');
             if (bracket.status === 'completed' && bracket.winner_id !== id && id) player.classList.add('loser');
-            player.append(el('span', '', bracket[`player${seat}_name`] || 'To be decided'),
+            player.append(playerName(bracket[`player${seat}_name`] || 'To be decided', bracket[`player${seat}_credit`]),
                 el('span', '', bracket.winner_id === id && id ? 'WINNER' : ''));
             card.append(player);
         }
@@ -391,8 +403,9 @@
         const champion = podium.find(row => row.placement === 1);
         const runner = podium.find(row => row.placement === 2);
         $('champion-panel').hidden = !(scene === 'champion' || tournament.status === 'completed') || !champion;
-        $('champion-name').textContent = champion?.username || tournament.winner_name || 'Champion';
-        $('runner-up-name').textContent = runner?.username ? `Runner-up: ${runner.username}` : '';
+        $('champion-name').replaceChildren(playerName(champion?.username || tournament.winner_name || 'Champion', champion?.credit));
+        $('runner-up-name').replaceChildren(...(runner?.username
+            ? [document.createTextNode('Runner-up: '), playerName(runner.username, runner.credit)] : []));
         if (admin && !preview) adminControls();
     }
     function liveOverlay() {
@@ -400,7 +413,7 @@
         if (active) {
             activeMatchId = active.id;
             holdResultUntil = 0;
-            $('featured-label').textContent = titleOf(active);
+            matchTitle($('featured-label'), active);
             $('featured-round-label').textContent = fixtureMeta(active);
             const frame = $('featured-arena');
             const url = `/arena?view=broadcast&tournament_id=${tournamentId}`;

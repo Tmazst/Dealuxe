@@ -3,6 +3,7 @@
 <head>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Game Lobby - Dealuxe</title>
@@ -581,6 +582,6 @@
     
     <script src="/static/js/socket.io.min.js"></script>
     <script>window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
-    <script src="{{ url_for('static', filename='js/multiplayer.js') }}"></script>
+    <script src="{{ static_asset_url('js/multiplayer.js') }}"></script>
 </body>
 </html>

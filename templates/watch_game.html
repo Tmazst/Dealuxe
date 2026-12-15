@@ -7,6 +7,7 @@
     <meta name="description" content="Watch a public uMshova Dealuxe tournament match. Both players’ hands stay hidden.">
     <title>Watch game | uMshova Dealuxe</title>
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <link rel="stylesheet" href="{{ stylesheet_url('css/watch-game.css') }}">
 </head>
 <body>
@@ -34,7 +35,7 @@
     <div class="watch-layout">
         <section class="table-column" aria-label="Public game table">
             <div class="game-table">
-                <div class="player" id="player-0"><span class="avatar" aria-hidden="true">1</span><strong class="player-name">Player 1</strong><span class="card-count muted">— cards</span></div>
+                <div class="player" id="player-0"><span class="avatar" aria-hidden="true">1</span><span class="player-credit-identity"><strong class="player-name">Player 1</strong><span data-credit-slot></span></span><span class="card-count muted">— cards</span></div>
                 <div class="hidden-hand" id="hand-0" aria-label="Player 1 hand hidden"></div>
                 <div class="public-pile">
                     <p class="muted pile-label" id="pile-label">PUBLIC TABLE</p>
@@ -49,7 +50,7 @@
                     <p id="turn-timer" class="turn-timer"></p>
                 </div>
                 <div class="hidden-hand" id="hand-1" aria-label="Player 2 hand hidden"></div>
-                <div class="player" id="player-1"><span class="avatar" aria-hidden="true">2</span><strong class="player-name">Player 2</strong><span class="card-count muted">— cards</span></div>
+                <div class="player" id="player-1"><span class="avatar" aria-hidden="true">2</span><span class="player-credit-identity"><strong class="player-name">Player 2</strong><span data-credit-slot></span></span><span class="card-count muted">— cards</span></div>
                 <p class="privacy"><span aria-hidden="true">&#128274;</span> Both players’ hands are hidden</p>
             </div>
             <div class="table-footer"><a class="watch-link" id="back-to-bracket" href="{{ bracket_url }}">← Back to bracket</a><span class="muted">{% if is_guest %}Watching as a guest{% else %}Watching only{% endif %}</span></div>

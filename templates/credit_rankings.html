@@ -3,6 +3,7 @@
 <head>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="See every uMshova player's public promotional-credit rank.">
@@ -119,6 +120,13 @@
         };
         const pointsLabel = value => Number(value || 0).toLocaleString(undefined, {maximumFractionDigits:2});
         const tierStyle = (element, player) => element.style.setProperty('--tier', player.credit_rank.color);
+        const playerName = player => {
+            const name = node('span', 'player-credit-identity');
+            name.append(node('strong', 'player-name', player.username));
+            const badge = window.PlayerCredit?.medal(player);
+            if (badge) name.append(badge);
+            return name;
+        };
 
         function renderPodium() {
             podium.replaceChildren(...players.slice(0, 3).map(player => {
@@ -126,7 +134,7 @@
                 tierStyle(card, player);
                 card.append(node('span', 'podium-place', `#${player.position}`));
                 const copy = node('div', 'podium-copy');
-                copy.append(node('strong', '', player.username), node('small', '', `${player.credit_rank.name} · ${pointsLabel(player.credit_points)} credits`));
+                copy.append(playerName(player), node('small', '', `${player.credit_rank.name} · ${pointsLabel(player.credit_points)} credits`));
                 card.append(copy);
                 return card;
             }));
@@ -143,7 +151,7 @@
                 const row = node('article', 'rank-row');
                 row.style.animationDelay = `${Math.min(index, 12) * 35}ms`;
                 tierStyle(row, player);
-                row.append(node('span', 'place', `#${player.position}`), node('strong', 'player-name', player.username));
+                row.append(node('span', 'place', `#${player.position}`), playerName(player));
                 const total = node('span', 'credit-total', pointsLabel(player.credit_points));
                 total.append(node('small', '', ' credits'));
                 row.append(total, node('span', 'rank-badge', player.credit_rank.name));

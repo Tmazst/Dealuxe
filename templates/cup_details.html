@@ -1,8 +1,10 @@
 <!DOCTYPE html>
+{% from '_player_credit.html' import medal %}
 <html lang="en">
 <head>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Public event details, player roster and bracket progress for {{ tournament.tournament_name }}.">
@@ -235,7 +237,7 @@
                         </div>
                         <div class="result-line">
                             <div class="result-side home">
-                                <span class="result-name">{{ result.player1_name }}</span>
+                                <span class="player-credit-identity"><span class="result-name">{{ result.player1_name }}</span>{{ medal(result.player1_credit) }}</span>
                                 {% if result.status == 'live' %}
                                     <span class="result-label playing">Playing</span>
                                 {% elif result.winner_id == result.player1_id %}
@@ -246,7 +248,7 @@
                             </div>
                             <strong class="result-scoreline"><span>{{ result.player1_score }}</span><span class="divider">-</span><span>{{ result.player2_score }}</span></strong>
                             <div class="result-side away">
-                                <span class="result-name">{{ result.player2_name }}</span>
+                                <span class="player-credit-identity"><span class="result-name">{{ result.player2_name }}</span>{{ medal(result.player2_credit) }}</span>
                                 {% if result.status == 'live' %}
                                     <span class="result-label playing">Playing</span>
                                 {% elif result.winner_id == result.player2_id %}
@@ -271,7 +273,7 @@
                     <div class="player">
                         <span class="seat">{{ loop.index }}</span>
                         <div class="player-copy">
-                            <strong>{{ participant.username }}</strong>
+                            <span class="player-credit-identity"><strong>{{ participant.username }}</strong>{{ medal(participant.credit) }}</span>
                             <small>{% if participant.final_placement %}Position {{ participant.final_placement }}{% elif participant.seat_source == 'sponsor' %}Sponsor participant{% elif participant.seat_source == 'testing' %}Testing participant{% elif participant.seat_source == 'admin_invite' %}Invited participant{% else %}Qualified{% endif %}</small>
                         </div>
                     </div>

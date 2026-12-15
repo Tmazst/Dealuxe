@@ -7,7 +7,8 @@ from threading import Lock
 
 from flask import current_app
 from redis.exceptions import WatchError
-from database import Tournament, TournamentMatch, TournamentBracket, User, db
+from database import Tournament, TournamentMatch, TournamentBracket, db
+from services.player_credit_rank_service import player_identities
 
 _cache = OrderedDict()
 _lock = Lock()
@@ -247,8 +248,9 @@ def _snapshot(room, manager, previous, state=None):
             state = None
             available = False
     players = []
+    identities = player_identities((room.player1_id, room.player2_id))
     for index, user_id in enumerate((room.player1_id, room.player2_id)):
-        user = db.session.get(User, user_id)
+        identity = identities.get(user_id, {})
         prior_players = previous.get('players', [])
         prior = prior_players[index] if index < len(prior_players) else {}
         count = None
@@ -260,7 +262,8 @@ def _snapshot(room, manager, previous, state=None):
         # Match the player's scoreboard and keep the denominator across refreshes.
         peak = max(1, room.card_count or 0, prior.get('peak_hand_count') or 0, count or 0)
         players.append({
-            'name': user.username if user else f'Player {index + 1}',
+            'name': identity.get('username', f'Player {index + 1}'),
+            'credit': identity.get('credit'),
             'hand_count': count,
             'peak_hand_count': peak,
         })

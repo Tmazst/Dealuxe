@@ -72,15 +72,34 @@ def credit_rank(points):
     return rank
 
 
-def public_credit_summary(player):
-    """Return only credit data that is safe to expose publicly."""
-    points = normalize_credit_points(
-        player.promotional_credit_balance if player is not None else 0
-    )
+def _credit_summary(balance):
+    points = normalize_credit_points(balance)
     return {
         'credit_points': points,
         'credit_rank': credit_rank(points),
     }
+
+
+def public_credit_summary(player):
+    """Return only credit data that is safe to expose publicly."""
+    return _credit_summary(player.promotional_credit_balance if player is not None else 0)
+
+
+def player_identities(user_ids):
+    """Fetch display names and public credit data for a group of known players."""
+    from database import Player, User, db
+
+    ids = {user_id for user_id in user_ids if user_id is not None}
+    if not ids:
+        return {}
+    rows = db.session.query(
+        User.id, User.username, User.is_active, Player.id, Player.promotional_credit_balance,
+    ).outerjoin(Player, Player.user_id == User.id).filter(User.id.in_(ids))
+    identities = {}
+    for user_id, username, active, player_id, balance in rows:
+        credit = _credit_summary(balance) if active and player_id is not None else None
+        identities[user_id] = {'username': username, 'credit': credit}
+    return identities
 
 
 def rank_definitions():

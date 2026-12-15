@@ -1,8 +1,10 @@
 <!DOCTYPE html>
+{% from '_player_credit.html' import medal %}
 <html lang="en">
 <head>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>Card Game</title>
@@ -52,10 +54,12 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
             <div class="mode-value" aria-label="Current contestants">
                 <span class="matchup-player matchup-player-me">
                     <strong id="matchup-me-name">{{ matchup.my_name }}</strong>
+                    <span data-credit-slot data-game-credit="me">{{ medal(matchup.my_credit|default(none)) }}</span>
                 </span>
                 <span class="matchup-vs" aria-hidden="true">VS</span>
                 <span class="matchup-player matchup-player-opponent">
                     <strong id="matchup-opponent-name">{{ matchup.opponent_name }}</strong>
+                    <span data-credit-slot data-game-credit="opponent">{{ medal(matchup.opponent_credit|default(none)) }}</span>
                 </span>
             </div>
             <div class="match-context" aria-label="Match information">
@@ -95,6 +99,7 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
                         <i class="fa-solid fa-user player-avatar-fallback" aria-hidden="true"></i>
                     </div>
                     <small class="score-player-name" id="score-me-name">{{ matchup.my_name }}</small>
+                    <span data-credit-slot data-game-credit="me" data-show-points>{{ medal(matchup.my_credit|default(none), true) }}</span>
                     <h3 id='card-count-me'></h3>
                     <small>cards left</small>
                 </div>
@@ -109,6 +114,7 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
                         <i class="fa-solid fa-user player-avatar-fallback" aria-hidden="true"></i>
                     </div>
                     <small class="score-player-name" id="score-opponent-name">{{ matchup.opponent_name }}</small>
+                    <span data-credit-slot data-game-credit="opponent" data-show-points>{{ medal(matchup.opponent_credit|default(none), true) }}</span>
                     <h3 id='card-count-opponent'></h3>
                     <small>cards left</small>
                 </div>
@@ -514,7 +520,7 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
 <script src="{{ static_asset_url('js/game-input.js') }}"></script>
 <script src="/static/js/game-start.js"></script>
 <!-- Multiplayer scripts: lobby + in-page client -->
-<script src="/static/js/multiplayer.js"></script>
+<script src="{{ static_asset_url('js/multiplayer.js') }}"></script>
 <script src="{{ static_asset_url('js/multiplayer-client.js') }}"></script>
 <!-- Embedded Lobby Modal (moved from templates/lobby.html) -->
 <div class="lobby-modal-overlay" id="lobbyModal">

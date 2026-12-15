@@ -3,6 +3,7 @@
 <head>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tournament Waiting Room</title>
@@ -919,12 +920,17 @@
             } else if (feeNotice) {
                 feeNotice.style.display = 'none';
             }
+            const safePlayerText = value => {
+                const text = document.createElement('span');
+                text.textContent = value;
+                return text.innerHTML;
+            };
             list.innerHTML = participants.map((player, index) => `
                 <div class="player-item" style="animation-delay: ${index * 0.05}s;">
                     <div class="player-info">
-                        <div class="player-avatar">${player.username.charAt(0).toUpperCase()}</div>
+                        <div class="player-avatar">${safePlayerText((player.username || '?').charAt(0).toUpperCase())}</div>
                         <div class="player-details">
-                            <div class="player-name">${player.username}</div>
+                            <div class="player-credit-identity"><span class="player-name">${safePlayerText(player.username || 'Player')}</span>${window.PlayerCredit?.html(player) || ''}</div>
                             <div class="player-role">
                                 ${player.is_creator ? '👑 CREATOR' : '🎮 PLAYER'}${player.lock_voted ? ' · 🔒' : ''}
                             </div>

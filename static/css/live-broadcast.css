@@ -30,7 +30,9 @@ body { display:grid; place-items:center; }
 .player-copy { display:grid; min-width:0; }
 .player-copy small,.score small { color:#8f98ab; font-size:clamp(6px,1.25vw,13px); font-weight:800; letter-spacing:.14em; }
 .player-copy strong { overflow:hidden; text-overflow:ellipsis; font-size:clamp(15px,4vw,42px); text-transform:uppercase; line-height:1; font-style:italic; }
-.player-copy span { color:#abb4c6; font-size:clamp(7px,1.55vw,16px); margin-top:1%; }
+.player-copy > span { color:#abb4c6; font-size:clamp(7px,1.55vw,16px); margin-top:1%; }
+.player-copy .player-credit-medal { width:clamp(12px,4vw,25px); height:clamp(13px,4.35vw,27px); font-size:clamp(7px,1.5vw,12px); }
+.player-copy .player-credit-points { font-size:clamp(8px,1.55vw,16px); }
 .score { text-align:center; border-left:1px solid #ffffff20; }
 .score strong { display:block; font-size:clamp(22px,6.5vw,68px); color:var(--brand-gold); font-style:italic; line-height:1; }
 .hand { position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center; }

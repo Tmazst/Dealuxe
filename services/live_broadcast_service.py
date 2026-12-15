@@ -14,6 +14,7 @@ from database import (
     TournamentMatch, TournamentParticipant, User,
 )
 from services.spectator_service import get_public_snapshot
+from services.player_credit_rank_service import player_identities
 from services.public_profile_image_service import tournament_profile_image_url
 
 LIVE_CHANNEL = 'broadcast:live'
@@ -152,9 +153,9 @@ def _upcoming_tournament(settings, tournament_id=None):
     ).filter_by(status='registered').group_by(TournamentParticipant.tournament_id).subquery()
     joined = db.func.coalesce(registered.c.total, 0)
     seats_left = Tournament.max_players - joined
-    query = db.session.query(Tournament, User.username, joined.label('joined')).outerjoin(
+    query = db.session.query(Tournament, joined.label('joined')).outerjoin(
         registered, registered.c.tournament_id == Tournament.id,
-    ).outerjoin(User, User.id == Tournament.creator_id)
+    )
     if tournament_id is not None or settings.tournament_id:
         query = query.filter(Tournament.id == (tournament_id if tournament_id is not None else settings.tournament_id))
 
@@ -176,10 +177,12 @@ def _upcoming_tournament(settings, tournament_id=None):
     if row is None:
         return None
 
-    tournament, host, player_count = row
+    tournament, player_count = row
+    host = player_identities((tournament.creator_id,)).get(tournament.creator_id, {})
     return {
         'name': tournament.tournament_name,
-        'host': host or 'uMshova Dealuxe',
+        'host': host.get('username', 'uMshova Dealuxe'),
+        'host_credit': host.get('credit'),
         'joined': player_count,
         'capacity': tournament.max_players,
         'seats_left': max(0, tournament.max_players - player_count),
@@ -340,10 +343,11 @@ def _scheduled_assignment(user_id, tournament_id=None):
         return None
     tournament = db.session.get(Tournament, match.tournament_id)
     opponent_id = match.player2_id if match.player1_id == user_id else match.player1_id
-    opponent = db.session.get(User, opponent_id)
+    opponent = player_identities((opponent_id,)).get(opponent_id, {})
     return {
         'name': tournament.tournament_name,
-        'opponent': opponent.username if opponent else 'Opponent',
+        'opponent': opponent.get('username', 'Opponent'),
+        'opponent_credit': opponent.get('credit'),
         'bracket_url': f'/tournaments/{tournament.id}/bracket',
     }
 

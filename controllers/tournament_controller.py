@@ -56,7 +56,7 @@ from services.festive_entry_pass_service import (
     redeem_signup_pass,
     refund_signup_pass,
 )
-from services.player_credit_rank_service import public_credit_summary
+from services.player_credit_rank_service import player_identities, public_credit_summary
 
 
 tournament_bp = Blueprint('tournament', __name__, url_prefix='/api/tournaments')
@@ -267,8 +267,11 @@ def _schedule_message(tournament):
     return 'This tournament will start as soon as all seats are filled.'
 
 
-def _serialize_tournament(tournament):
+def _serialize_tournament(tournament, creator_identities=None):
     """Return the stable, UI-facing tournament contract."""
+    if creator_identities is None:
+        creator_identities = player_identities((tournament.creator_id,))
+    creator = creator_identities.get(tournament.creator_id, {})
     current_players = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id, status='registered'
     ).count()
@@ -290,7 +293,8 @@ def _serialize_tournament(tournament):
         'prize_preview': prize_preview(tournament),
         'entry_balance_type': tournament_entry_balance_type(tournament, pilot_default=_is_pilot_economy_enabled()),
         'cash_prizes_enabled': _cash_prizes_enabled(tournament),
-        'creator': _get_username(tournament.creator_id),
+        'creator': creator.get('username'),
+        'creator_credit': creator.get('credit'),
         'creator_id': tournament.creator_id,
         'status': tournament.status,
         'is_auto_lock': tournament.is_auto_lock,
@@ -775,11 +779,13 @@ def _serialize_podium(tournament):
     placements = [(1, tournament.winner_id), (2, tournament.runner_up_id), (3, tournament.third_place_id)]
     if tournament.prize_schedule and 4 in rows:
         placements.append((4, rows[4].user_id))
+    identities = player_identities(user_id for _, user_id in placements)
     return [
         {
             'placement': placement,
             'user_id': user_id,
-            'username': _get_username(user_id),
+            'username': identities.get(user_id, {}).get('username'),
+            'credit': identities.get(user_id, {}).get('credit'),
             'amount': round(rows[placement].prize_amount, 2) if placement in rows else 0.0,
             'qualification_status': (
                 qualification.status
@@ -933,7 +939,7 @@ def cancel_open_funded_tournament(tournament, *, when_underfilled=False):
     return True
 
 
-def _serialize_bracket(bracket):
+def _serialize_bracket(bracket, identities):
     player1_avatar_url = _tournament_profile_image_url(
         bracket.tournament_id, bracket.player1_id
     )
@@ -947,20 +953,25 @@ def _serialize_bracket(bracket):
         'match_number': bracket.match_number,
         'player1_id': bracket.player1_id,
         'player2_id': bracket.player2_id,
-        'player1_name': _get_username(bracket.player1_id),
-        'player2_name': _get_username(bracket.player2_id),
+        'player1_name': identities.get(bracket.player1_id, {}).get('username'),
+        'player2_name': identities.get(bracket.player2_id, {}).get('username'),
+        'player1_credit': identities.get(bracket.player1_id, {}).get('credit'),
+        'player2_credit': identities.get(bracket.player2_id, {}).get('credit'),
         'player1_avatar_url': player1_avatar_url,
         'player2_avatar_url': player2_avatar_url,
         'status': bracket.status,
         'winner_id': bracket.winner_id,
-        'winner_name': _get_username(bracket.winner_id),
+        'winner_name': identities.get(bracket.winner_id, {}).get('username'),
+        'winner_credit': identities.get(bracket.winner_id, {}).get('credit'),
         'match_id': bracket.match_id,
         'started_at': bracket.started_at.isoformat() if bracket.started_at else None,
         'completed_at': bracket.completed_at.isoformat() if bracket.completed_at else None,
     }
 
 
-def _serialize_match(match):
+def _serialize_match(match, identities=None):
+    if identities is None:
+        identities = player_identities((match.player1_id, match.player2_id, match.winner_id))
     room_code = None
     player1_connected = False
     player2_connected = False
@@ -981,12 +992,15 @@ def _serialize_match(match):
         'watch_url': f'/watch/{room_code}' if room_code and match.status in {'in_progress', 'completed'} else None,
         'player1_id': match.player1_id,
         'player2_id': match.player2_id,
-        'player1_name': _get_username(match.player1_id),
-        'player2_name': _get_username(match.player2_id),
+        'player1_name': identities.get(match.player1_id, {}).get('username'),
+        'player2_name': identities.get(match.player2_id, {}).get('username'),
+        'player1_credit': identities.get(match.player1_id, {}).get('credit'),
+        'player2_credit': identities.get(match.player2_id, {}).get('credit'),
         'status': match.status,
         'winner_id': match.winner_id,
         'loser_id': match.loser_id,
-        'winner_name': _get_username(match.winner_id),
+        'winner_name': identities.get(match.winner_id, {}).get('username'),
+        'winner_credit': identities.get(match.winner_id, {}).get('credit'),
         'bet_amount': match.bet_amount,
         'card_count': match.card_count,
         'scheduled_for': match.scheduled_for.isoformat() if match.scheduled_for else None,
@@ -1026,9 +1040,12 @@ def _build_rounds(tournament):
     brackets = TournamentBracket.query.filter_by(tournament_id=tournament.id).order_by(
         TournamentBracket.round_number, TournamentBracket.match_number
     ).all()
+    identities = player_identities(
+        user_id for bracket in brackets for user_id in (bracket.player1_id, bracket.player2_id, bracket.winner_id)
+    )
     rounds = {}
     for bracket in brackets:
-        entry = _serialize_bracket(bracket)
+        entry = _serialize_bracket(bracket, identities)
         rounds.setdefault(bracket.round_number, {
             'round_number': bracket.round_number,
             'round_name': bracket.round_name,
@@ -1553,7 +1570,8 @@ def list_tournaments():
             & (Tournament.status == 'cancelled')
         )
     ).order_by(Tournament.created_at.desc()).all()
-    return jsonify({'tournaments': [_serialize_tournament(t) for t in tournaments]})
+    identities = player_identities(t.creator_id for t in tournaments)
+    return jsonify({'tournaments': [_serialize_tournament(t, identities) for t in tournaments]})
 
 
 @tournament_bp.route('/me/active', methods=['GET'])
@@ -1623,6 +1641,7 @@ def my_next_match():
 
         bracket = TournamentBracket.query.get(match.bracket_id) if match.bracket_id else None
         opponent_id = match.player2_id if match.player1_id == user_id else match.player1_id
+        identities = player_identities((user_id, opponent_id))
 
         return jsonify({
             'has_match': True,
@@ -1635,8 +1654,10 @@ def my_next_match():
                 'status': match.status,
                 'user_id': user_id,
                 'self_name': _get_username(user_id),
+                'self_credit': identities.get(user_id, {}).get('credit'),
                 'opponent_id': opponent_id,
                 'opponent_name': _get_username(opponent_id),
+                'opponent_credit': identities.get(opponent_id, {}).get('credit'),
                 'player1_name': _get_username(match.player1_id),
                 'player2_name': _get_username(match.player2_id),
                 'room_code': room_code,
@@ -2052,14 +2073,18 @@ def tournament_overview(tournament_id):
 
     next_matches = [m for m in matches if m.status in {'scheduled', 'pending'}]
     recent_results = [m for m in matches if m.status == 'completed']
+    identities = player_identities(
+        user_id for match in matches for user_id in (match.player1_id, match.player2_id, match.winner_id)
+    )
+    serialized = {match.id: _serialize_match(match, identities) for match in matches}
 
     return jsonify({
         'tournament': _serialize_tournament_detail(tournament),
         'participants': [_serialize_participant(p) for p in participants],
         'rounds': _build_rounds(tournament),
-        'matches': [_serialize_match(m) for m in matches],
-        'next_matches': [_serialize_match(m) for m in next_matches[:5]],
-        'recent_results': [_serialize_match(m) for m in recent_results[-5:]][::-1],
+        'matches': list(serialized.values()),
+        'next_matches': [serialized[m.id] for m in next_matches[:5]],
+        'recent_results': [serialized[m.id] for m in reversed(recent_results[-5:])],
         'prizes': [
             {
                 'placement': row.placement,

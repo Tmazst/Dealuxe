@@ -3,6 +3,7 @@
 <head>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
+    {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tournament Bracket</title>
@@ -1075,8 +1076,8 @@
                         return `<div class="match-box ${escapeHtml(status)}">
                             <div class="match-header"><span class="match-round">Match ${slot.match_number}</span><span class="match-time">${escapeHtml(statusLabel(status))}</span>${match && match.has_official_ruling ? `<button type="button" class="match-ruling-info" aria-label="Read Ref Mvelo's ruling for match ${slot.match_number}" title="Ref Mvelo's ruling" onclick="showMatchRuling(${Number(match.id)})"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></button>` : ''}</div>
                             <div class="match-players">
-                                <div class="player-slot${firstWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player1_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player1_name)}</div></div>${prizeByUser[slot.player1_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player1_id])}</span>` : ''}</div>
-                                <div class="player-slot${secondWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player2_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player2_name)}</div></div>${prizeByUser[slot.player2_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player2_id])}</span>` : ''}</div>
+                                <div class="player-slot${firstWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player1_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player1_name)}</div>${window.PlayerCredit?.html(slot.player1_credit) || ''}</div>${prizeByUser[slot.player1_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player1_id])}</span>` : ''}</div>
+                                <div class="player-slot${secondWinner}"><div class="player-info"><div class="player-avatar">${escapeHtml((slot.player2_name || '?').charAt(0).toUpperCase())}</div><div class="player-name">${escapeHtml(slot.player2_name)}</div>${window.PlayerCredit?.html(slot.player2_credit) || ''}</div>${prizeByUser[slot.player2_id] ? `<span class="prize-badge">🏆 ${formatPrize(prizeByUser[slot.player2_id])}</span>` : ''}</div>
                             </div>
                             ${actionsHtml}
                         </div>`;
@@ -1137,7 +1138,11 @@
                 const entry = byPlacement[placement] || {};
                 const nameEl = document.getElementById(nameId);
                 const prizeEl = document.getElementById(prizeId);
-                if (nameEl) nameEl.textContent = entry.username || '—';
+                if (nameEl) {
+                    nameEl.textContent = entry.username || '—';
+                    const badge = window.PlayerCredit?.medal(entry.credit);
+                    if (badge) nameEl.append(' ', badge);
+                }
                 if (prizeEl) {
                     const qualifierLabel = entry.qualification_status === 'duplicate_win'
                         ? 'Already qualified'

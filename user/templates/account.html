@@ -1,7 +1,9 @@
 <!DOCTYPE html>
+{% from '_player_credit.html' import medal %}
 <html lang="en">
 <head>
     {% include '_security_head.html' %}
+    <link rel="stylesheet" href="{{ static_asset_url('css/player-credit.css') }}">
     {% if config.REAL_MONEY_ENABLED %}
         <script defer src="{{ url_for('static', filename='js/wallet-topup.js') }}"></script>
     {% endif %}
@@ -128,7 +130,7 @@
         .balance-tile .amount.promotional { color: var(--gold); }
         .credit-rank-card { --rank-color:#cd7f32; position:relative; overflow:hidden; display:grid; grid-template-columns:auto 1fr; gap:14px; align-items:center; margin:0 0 16px; padding:16px; border:1px solid color-mix(in srgb, var(--rank-color) 58%, transparent); border-radius:14px; background:linear-gradient(135deg,color-mix(in srgb,var(--rank-color) 15%,transparent),rgba(0,0,0,.28)); }
         .credit-rank-card::after { position:absolute; top:-60%; left:-90px; width:55px; height:220%; transform:rotate(18deg); background:linear-gradient(90deg,transparent,rgba(255,255,255,.15),transparent); content:''; animation:credit-rank-shine 5s ease-in-out infinite; }
-        .credit-rank-medal { display:grid; width:52px; height:58px; place-items:center; clip-path:polygon(50% 0,92% 18%,84% 75%,50% 100%,16% 75%,8% 18%); color:#171024; background:linear-gradient(145deg,#fff,var(--rank-color) 38%,color-mix(in srgb,var(--rank-color) 70%,#000)); font-size:1.3rem; font-weight:950; filter:drop-shadow(0 8px 12px color-mix(in srgb,var(--rank-color) 30%,transparent)); }
+        .credit-rank-card .player-credit-medal { width:52px; height:58px; font-size:1.3rem; }
         .credit-rank-copy { min-width:0; }
         .credit-rank-copy strong { display:block; color:var(--rank-color); font-size:1.12rem; text-transform:uppercase; }
         .credit-rank-copy span { display:block; margin-top:3px; color:#d8cee4; font-size:.78rem; }
@@ -447,7 +449,7 @@
                     </div>
                 </div>
                 <div class="credit-rank-card credit-rank-card--{{ public_credit.credit_rank.slug }}" style="--rank-color:{{ public_credit.credit_rank.color }}">
-                    <div class="credit-rank-medal" aria-hidden="true">{{ public_credit.credit_rank.name[0] }}</div>
+                    {{ medal(public_credit) }}
                     <div class="credit-rank-copy">
                         <strong>{{ public_credit.credit_rank.name }} rank</strong>
                         <span>{{ '%g'|format(public_credit.credit_points) }} public credit points</span>

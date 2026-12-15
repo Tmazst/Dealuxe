@@ -18,13 +18,16 @@
     .account-topup-icon::before { position: absolute; top: -4px; left: 2px; width: 12px; border-top: 1.6px solid currentColor; border-radius: 2px; transform: rotate(-10deg); content: ''; }
     .account-widget .account-avatar { display: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #1a0836; font-weight: 800; font-size: 1rem; cursor: pointer; border: 2px solid rgba(255,255,255,.35); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
     .account-widget .account-avatar:hover { transform: scale(1.06); }
+    .account-widget .account-avatar { position: relative; }
+    .account-widget .account-avatar .player-credit { position: absolute; right: -5px; bottom: -3px; }
+    .account-widget .account-avatar .player-credit-medal { width: .95rem; height: 1.08rem; font-size: .53rem; }
     .account-modal-overlay { position: fixed; inset: 0; z-index: 9000; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(5,8,16,.7); backdrop-filter: blur(5px); }
     .account-modal { width: min(420px, 100%); background: #fff; color: #222; border-radius: 16px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.45); position: relative; max-height: 90vh; overflow: auto; }
     .account-modal .account-modal-close { position: absolute; top: 12px; right: 14px; background: none; border: none; font-size: 1.5rem; cursor: pointer; color: #888; line-height: 1; }
     .account-modal .account-modal-header { font-size: 1.15rem; font-weight: 800; margin-bottom: 14px; }
     .account-modal .account-role { display: inline-block; margin: 2px 4px 6px 0; padding: 3px 9px; border-radius: 999px; background: #eef2ff; color: #4338ca; font-size: .75rem; font-weight: 700; }
     .account-modal .account-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eef1f6; font-size: .9rem; }
-    .account-modal .account-row span { color: #6b7280; }
+    .account-modal .account-row > span { color: #6b7280; }
     .account-modal .account-row strong { color: #111827; word-break: break-word; }
     .account-modal .account-credit-rank { --rank-color:#cd7f32; display:flex; align-items:center; justify-content:space-between; gap:12px; margin:13px 0 4px; padding:12px; border:1px solid color-mix(in srgb,var(--rank-color) 55%,#fff); border-radius:11px; background:color-mix(in srgb,var(--rank-color) 10%,#fff); }
     .account-modal .account-credit-rank strong { color:var(--rank-color); font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; }
@@ -96,6 +99,8 @@
             var u = data.user;
             var p = data.player || {};
             avatar.textContent = (u.username || '?').charAt(0).toUpperCase();
+            var avatarMedal = window.PlayerCredit?.medal(p);
+            if (avatarMedal) avatar.append(avatarMedal);
             avatar.style.display = 'inline-flex';
             if (topup) topup.style.display = 'inline-flex';
             guest.style.display = 'none';
@@ -111,7 +116,7 @@
             var creditPoints = p.credit_points != null ? Number(p.credit_points) : Number(promotionalValue || 0);
 
             body.innerHTML =
-                '<div class="account-row"><span>Username</span><strong>' + esc(u.username) + '</strong></div>' +
+                '<div class="account-row"><span>Username</span><strong class="player-credit-identity">' + esc(u.username) + (window.PlayerCredit?.html(p) || '') + '</strong></div>' +
                 '<div class="account-row"><span>Email</span><strong>' + esc(u.email || '—') + '</strong></div>' +
                 '<div class="account-row"><span>Phone</span><strong>' + esc(u.phone || '—') + '</strong></div>' +
                 '<div class="account-row"><span>Real balance</span><strong>' + real + '</strong></div>' +

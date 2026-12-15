@@ -20,6 +20,7 @@ from services.spectator_service import (
     public_played_cards, publish_spectator_update,
 )
 from services.live_broadcast_service import LIVE_CHANNEL, assigned_arena_player_seat, live_turn_token
+from services.player_credit_rank_service import player_identities
 
 
 # In-memory room cache for fast access
@@ -173,10 +174,13 @@ def handle_game_over(room, state, socketio):
     print(f"[MULTIPLAYER] Game completed in room {room.room_code}, winner: {winner_id}")
 
     # Broadcast general game_over info to room
+    room_players = (room.player1_id, room.player2_id)
+    identities = player_identities(room_players)
     game_over_payload = {
         'winner_id': winner_id,
         'winner_index': winner_index,
         'state': masked_player_state(state),
+        'player_credits': [identities.get(pid, {}).get('credit') for pid in room_players],
         'prize_pool': room.bet_amount * 2 if room.bet_session_id else 0,
     }
     if tournament_info:
@@ -345,8 +349,12 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 GameRoom.status.in_(['in_progress', 'paused'])
             ).all()
         
+        hosts = player_identities(room.player1_id for room in waiting_rooms)
         emit('lobby_data', {
-            'available_rooms': [r.to_dict() for r in waiting_rooms],
+            'available_rooms': [
+                {**room.to_dict(), 'creator_credit': hosts.get(room.player1_id, {}).get('credit')}
+                for room in waiting_rooms
+            ],
             'my_active_rooms': [r.to_dict() for r in my_active_rooms]
         })
     
@@ -475,10 +483,12 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         # Notify player 1
         player1_user = User.query.get(room.player1_id)
         player2_user = User.query.get(room.player2_id)
+        identities = player_identities((room.player1_id, room.player2_id))
         
         socketio.emit('opponent_joined', {
             'room_code': room_code,
             'opponent_username': player2_user.username,
+            'opponent_credit': identities.get(room.player2_id, {}).get('credit'),
             'opponent_avatar_url': (
                 url_for('game_player_profile_image', room_code=room_code,
                         user_id=player2_user.id,
@@ -566,6 +576,9 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             player2_id = room.player2_id
             player1_username = db.session.get(User, player1_id).username
             player2_username = db.session.get(User, player2_id).username
+            identities = player_identities((player1_id, player2_id))
+            player1_credit = identities.get(player1_id, {}).get('credit')
+            player2_credit = identities.get(player2_id, {}).get('credit')
             turn_deadline_iso = room.turn_deadline.isoformat()
             
             socketio.emit('game_started', {
@@ -574,6 +587,8 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'your_player_index': 0,
                 'your_username': player1_username,
                 'opponent_username': player2_username,
+                'your_credit': player1_credit,
+                'opponent_credit': player2_credit,
                 'your_turn': state['turn_actor'] == 0,
                 'state': live_player_state(state, 0, room),
                 'bet_total': (room.bet_amount or 0) * 2,
@@ -586,6 +601,8 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 'your_player_index': 1,
                 'your_username': player2_username,
                 'opponent_username': player1_username,
+                'your_credit': player2_credit,
+                'opponent_credit': player1_credit,
                 'your_turn': state['turn_actor'] == 1,
                 'state': live_player_state(state, 1, room),
                 'bet_total': (room.bet_amount or 0) * 2,
@@ -1053,11 +1070,15 @@ def init_multiplayer_events(socketio, game_manager, app=None):
                 is_my_turn = state['turn_actor'] == player_index
                 
                 print(f"[MULTIPLAYER] Sending game state to user {user_id}, player index {player_index}")
+                opponent_id = room.get_opponent_id(user_id)
+                identities = player_identities((user_id, opponent_id))
                 
                 emit('game_update', {
                     'game_state': live_player_state(state, player_index, room),
                     'player_index': player_index,
                     'actor_index': None,  # reconnect update has no immediate actor
+                    'your_credit': identities.get(user_id, {}).get('credit'),
+                    'opponent_credit': identities.get(opponent_id, {}).get('credit'),
                     'is_my_turn': is_my_turn,
                     'turn_deadline': room.turn_deadline.isoformat() if room.turn_deadline else None,
                     'room_code': room_code,

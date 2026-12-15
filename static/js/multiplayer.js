@@ -178,6 +178,8 @@ function updateAvailableRooms(rooms) {
         const onlineStatus = room.creator_online ? 'online' : 'offline';
         const timeAgo = formatTimeAgo(room.room_age_hours);
         const betTypeIcon = room.bet_type === 'fake' ? '🎁' : '💰';
+        const creatorName = document.createElement('span');
+        creatorName.textContent = room.created_by_username || 'Unknown';
         
         return `
         <div class="room-item">
@@ -193,7 +195,7 @@ function updateAvailableRooms(rooms) {
                         </div>
                         <div class="creator-name">
                             <i class="fa-solid fa-crown" style="color: #fbbf24; font-size: 12px;"></i>
-                            ${room.created_by_username || 'Unknown'}
+                            ${creatorName.innerHTML} ${window.PlayerCredit?.html(room.creator_credit) || ''}
                         </div>
                     </div>
                     <div>

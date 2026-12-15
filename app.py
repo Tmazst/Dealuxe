@@ -46,6 +46,7 @@ from controllers.spectator_controller import spectator_bp, init_spectator_events
 from controllers.player_credit_controller import player_credit_bp
 from services.spectator_service import masked_player_state
 from services.festive_entry_pass_service import campaign_public_active
+from services.player_credit_rank_service import player_identities
 from admin.routes import admin_bp
 from user.routes import user_bp
 from hybrid.routes import hybrid_bp
@@ -430,10 +431,13 @@ def multiplayer_game(room_code):
         requester = db.session.get(User, requester_id)
         opponent_id = room.get_opponent_id(requester_id)
         opponent = db.session.get(User, opponent_id) if opponent_id else None
+        identities = player_identities((requester_id, opponent_id))
         matchup.update({
             'authorized': True,
             'my_name': requester.username if requester else 'You',
             'opponent_name': opponent.username if opponent else 'Waiting for opponent',
+            'my_credit': identities.get(requester_id, {}).get('credit'),
+            'opponent_credit': identities.get(opponent_id, {}).get('credit'),
             'my_avatar_url': (
                 '/account/uploads/' + requester.profile_image_path
                 if requester and requester.profile_image_path else None
@@ -673,10 +677,7 @@ def cup_details_page(tournament_id):
         for user_id in (match.player1_id, match.player2_id)
         if user_id
     }
-    result_users = {
-        user.id: user.username
-        for user in User.query.filter(User.id.in_(result_user_ids)).all()
-    } if result_user_ids else {}
+    identities = player_identities(result_user_ids | {participant.user_id for participant in participants})
     results = []
     for match in matches:
         bracket = brackets_by_id.get(match.bracket_id)
@@ -695,8 +696,10 @@ def cup_details_page(tournament_id):
             'round_name': bracket.round_name if bracket else 'Cup match',
             'match_number': bracket.match_number if bracket else None,
             'status': 'completed' if completed else 'live',
-            'player1_name': result_users.get(left_player_id, 'Player'),
-            'player2_name': result_users.get(right_player_id, 'Player'),
+            'player1_name': identities.get(left_player_id, {}).get('username', 'Player'),
+            'player2_name': identities.get(right_player_id, {}).get('username', 'Player'),
+            'player1_credit': identities.get(left_player_id, {}).get('credit'),
+            'player2_credit': identities.get(right_player_id, {}).get('credit'),
             'player1_score': 0 if completed else 1,
             'player2_score': 1,
             'winner_id': match.winner_id if completed else None,
@@ -718,6 +721,7 @@ def cup_details_page(tournament_id):
         event=serialize_cup_event_details(tournament),
         participants=[{
             'username': participant.user.username,
+            'credit': identities.get(participant.user_id, {}).get('credit'),
             'status': participant.status,
             'final_placement': participant.final_placement,
             'seat_source': seat_sources.get(participant.user_id, 'bracket_winner'),

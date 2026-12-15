@@ -366,6 +366,35 @@ class SpectatorGamesTest(unittest.TestCase):
         payload = response.get_json(); self.assert_private(payload)
         self.assertEqual([p['hand_count'] for p in payload['players']], [3, 3])
 
+    def test_credit_medals_follow_players_into_game_bracket_and_arena(self):
+        first, second = (user.player for user in self.users[:2])
+        first.promotional_credit_balance = 123.45
+        second.promotional_credit_balance = 50
+        first.real_balance = 937.16
+        db.session.commit()
+
+        page = self.client(self.users[0]).get('/game/WATCH1')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'Gold rank, 123.45 credits', page.data)
+        self.assertIn(b'Silver rank, 50 credits', page.data)
+        self.assertNotIn(b'937.16', page.data)
+
+        watch = self.guest.get('/api/watch/WATCH1').get_json()
+        self.assertEqual(watch['players'][0]['credit']['credit_points'], 123.45)
+        self.assertEqual(watch['players'][1]['credit']['credit_rank']['slug'], 'silver')
+        self.assert_private(watch)
+        self.assertNotIn('937.16', json.dumps(watch))
+
+        overview = self.guest.get(f'/api/tournaments/{self.tournament.id}/overview').get_json()
+        self.assertEqual(overview['rounds'][0]['matches'][0]['player1_credit']['credit_rank']['slug'], 'gold')
+        self.assertEqual(overview['matches'][0]['player2_credit']['credit_points'], 50)
+
+        client = self.socket(self.users[1])
+        client.emit('reconnect_to_room', {'room_code': 'WATCH1'})
+        update = [message['args'][0] for message in client.get_received() if message['name'] == 'game_update'][-1]
+        self.assertEqual(update['your_credit']['credit_points'], 50)
+        self.assertEqual(update['opponent_credit']['credit_points'], 123.45)
+
     def test_guests_and_logged_in_outsiders_cannot_read_or_mutate_player_api(self):
         for client in (self.guest, self.client(self.users[2])):
             for suffix in ('state', 'player_details', 'leaderboard'):
@@ -1119,7 +1148,9 @@ class SpectatorGamesTest(unittest.TestCase):
 
         payload = self.guest.get('/api/live').get_json()
         self.assertEqual(payload['scene'], 'upcoming')
-        self.assertEqual(payload['upcoming_tournament'], {
+        upcoming = payload['upcoming_tournament']
+        self.assertEqual(upcoming['host_credit']['credit_rank']['slug'], 'bronze')
+        self.assertEqual({key: value for key, value in upcoming.items() if key != 'host_credit'}, {
             'name': self.tournament.tournament_name, 'host': self.users[0].username,
             'joined': 1, 'capacity': 4, 'seats_left': 3, 'started': False,
         })

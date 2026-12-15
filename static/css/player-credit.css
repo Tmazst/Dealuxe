@@ -1,0 +1,35 @@
+.player-credit {
+    display: inline-flex;
+    align-items: center;
+    gap: .3em;
+    vertical-align: middle;
+    white-space: nowrap;
+    line-height: 1;
+    font-weight: 800;
+}
+
+.player-credit-medal {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 1.65rem;
+    height: 1.8rem;
+    clip-path: polygon(50% 0, 94% 19%, 86% 76%, 50% 100%, 14% 76%, 6% 19%);
+    color: #20170d;
+    background: linear-gradient(145deg, #fff4d6, var(--medal-color) 45%, var(--medal-shadow));
+    font-size: .75rem;
+    font-weight: 950;
+}
+
+.player-credit-medal--bronze { --medal-color: #db9959; --medal-shadow: #a45b25; }
+.player-credit-medal--silver { --medal-color: #d3dae4; --medal-shadow: #9ba8ba; }
+.player-credit-medal--gold { --medal-color: #f5c542; --medal-shadow: #bf8817; }
+.player-credit-points { font-size: .72rem; color: inherit; font-variant-numeric: tabular-nums; }
+.player-credit-identity { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; }
+.player-credit-identity > .player-display-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-credit-identity > .player-credit { flex-shrink: 0; }
+.player-credit-identity > [data-credit-slot]:empty, [id^="player-credit-"]:empty { display: none; }
+.player-credit-identity > [data-credit-slot] { flex-shrink: 0; }
+.score .player-credit { margin: .15rem 0; }
+.score [data-credit-slot]:empty, .matchup-player [data-credit-slot]:empty { display: none; }
+.score .player-credit-medal { width: 1.2rem; height: 1.32rem; font-size: .62rem; }
