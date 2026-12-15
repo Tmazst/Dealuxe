@@ -1691,6 +1691,35 @@ class WithdrawalRequest(db.Model):
 # ========================================
 
 
+class GatewayBalanceSnapshot(db.Model):
+    """A dated statement of the balance attributed to one MojaPOS merchant."""
+    __tablename__ = 'gateway_balance_snapshots'
+    __table_args__ = (
+        db.UniqueConstraint(
+            'environment', 'merchant_id', 'statement_reference',
+            name='uq_gateway_balance_statement',
+        ),
+        db.Index('ix_gateway_balance_as_of', 'environment', 'merchant_id', 'as_of', 'id'),
+        db.CheckConstraint(
+            'available_cents IS NULL OR available_cents >= 0',
+            name='ck_gateway_balance_available',
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    environment = db.Column(db.String(10), nullable=False)
+    merchant_id = db.Column(db.String(120), nullable=False)
+    statement_reference = db.Column(db.String(120), nullable=False)
+    balance_cents = db.Column(db.BigInteger, nullable=False)
+    available_cents = db.Column(db.BigInteger, nullable=True)
+    source = db.Column(db.String(20), nullable=False)
+    as_of = db.Column(db.DateTime, nullable=False)  # UTC statement time
+    recorded_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    recorded_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'))
+
+    recorder = db.relationship('User')
+
+
 class AdminAuditLog(db.Model):
     """Immutable audit trail for every admin action."""
     __tablename__ = 'admin_audit_logs'

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dealuxe Treasury</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body { margin: 0; background: #f7f8fb; color: #202633; font: 1rem/1.5 system-ui, sans-serif; }
+        main { max-width: 1050px; margin: auto; padding: 1rem; }
+        a { color: #134a92; }
+        h1, h2, p { margin: 0 0 .65rem; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: .75rem; }
+        .panel { padding: 1rem; border: 1px solid #dfe5ef; border-radius: .75rem; background: white; margin-bottom: .85rem; }
+        .grid h2 { font-size: 1rem; }
+        .amount { font-size: 1.65rem; font-weight: 700; }
+        .muted { color: #505b6e; }
+        label { display: grid; gap: .25rem; font-weight: 600; }
+        input, button { min-height: 44px; padding: .5rem; font: inherit; border: 1px solid #8490a2; border-radius: .35rem; }
+        button { margin-top: .75rem; background: #194777; color: white; cursor: pointer; }
+        .notice { padding: .65rem; background: #edf4fe; }
+        .error { padding: .65rem; background: #fff0ef; color: #801d23; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: .5rem; text-align: left; border-bottom: 1px solid #dfe5ef; }
+        td { overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+<main>
+    <p><a href="{{ url_for('admin.admin', _anchor='paymentsPanel') }}">Back to MojaPOS payments</a></p>
+    <h1>Dealuxe Treasury</h1>
+    {% if scope %}
+    <p>MojaPOS {{ scope.environment }} merchant · SZL · Manual reporting</p>
+    {% else %}
+    <p class="notice">Set <code>MOJAPOS_MERCHANT_ID</code> and the payment environment to record merchant statements.</p>
+    {% endif %}
+
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    {% for message in get_flashed_messages(category_filter=['treasury']) %}
+    <p class="notice" role="status">{{ message }}</p>
+    {% endfor %}
+
+    {% set latest = snapshots[0] if snapshots else none %}
+    <div class="grid">
+        <section class="panel">
+            <h2>Real-wallet balances</h2>
+            <p class="amount">{{ format_szl(wallet_cents) }}</p>
+            <p class="muted">Current total across {{ wallet_count }} wallets with positive balances.</p>
+            {% if negative_count %}
+            <p class="error">Review {{ negative_count }} wallets with negative balances. They are excluded from the total.</p>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <h2>Reported MojaPOS balance</h2>
+            {% if latest %}
+            <p class="amount">{{ format_szl(latest.balance_cents) }}</p>
+            <p class="muted">As of {{ format_sast(latest.as_of) }}</p>
+            {% else %}
+            <p>No statement balance recorded.</p>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <h2>Reported as available for payouts</h2>
+            {% if latest and latest.available_cents is not none %}
+            <p class="amount">{{ format_szl(latest.available_cents) }}</p>
+            <p class="muted">As of {{ format_sast(latest.as_of) }}</p>
+            {% else %}
+            <p>Unknown. Enter this amount when MojaPOS reports it.</p>
+            {% endif %}
+        </section>
+    </div>
+    <p class="muted">Use the figures for a preliminary comparison. The wallet total covers recorded wallet balances only. Reconcile tournament holds, prizes, payout requests, and timing differences separately.</p>
+
+    {% if scope and can_record %}
+    <section class="panel">
+        <h2>Record a MojaPOS statement</h2>
+        <p>Use the balance for this Dealuxe merchant and the time shown on the statement.</p>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="grid">
+                <label>Statement reference
+                    <input name="statement_reference" maxlength="120" required value="{{ fields.get('statement_reference', '') }}">
+                </label>
+                <label>Statement date and time (SAST)
+                    <input type="datetime-local" name="as_of" required value="{{ fields.get('as_of', '') }}">
+                </label>
+                <label>Reported balance (SZL)
+                    <input name="balance" inputmode="decimal" maxlength="16" required value="{{ fields.get('balance', '') }}">
+                </label>
+                <label>Available for payouts (SZL, optional)
+                    <input name="available" inputmode="decimal" maxlength="15" value="{{ fields.get('available', '') }}">
+                </label>
+            </div>
+            <button type="submit">Save statement balance</button>
+        </form>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+        <h2>Recent statement history</h2>
+        {% if snapshots %}
+        <div class="table-wrap">
+            <table aria-label="Recent MojaPOS statements">
+                <thead><tr>
+                    <th scope="col">Statement time</th><th scope="col">Reference</th>
+                    <th scope="col">Balance</th><th scope="col">Payout availability</th>
+                    <th scope="col">Source</th><th scope="col">Recorded</th>
+                </tr></thead>
+                <tbody>
+                {% for snapshot in snapshots %}
+                <tr>
+                    <td>{{ format_sast(snapshot.as_of) }}</td>
+                    <td>{{ snapshot.statement_reference }}</td>
+                    <td>{{ format_szl(snapshot.balance_cents) }}</td>
+                    <td>{{ format_szl(snapshot.available_cents) if snapshot.available_cents is not none else 'Unknown' }}</td>
+                    <td>{{ snapshot.source|capitalize }}</td>
+                    <td>{{ format_sast(snapshot.recorded_at) }}{% if snapshot.recorder %} · {{ snapshot.recorder.username }}{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p>No balances recorded for this merchant.</p>
+        {% endif %}
+    </section>
+</main>
+</body>
+</html>

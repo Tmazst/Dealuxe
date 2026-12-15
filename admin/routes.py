@@ -2,7 +2,13 @@ from uuid import uuid4
 import json
 from functools import wraps
 
-from flask import Blueprint, current_app, jsonify, request, session, render_template
+from flask import (
+    Blueprint, current_app, flash, jsonify, make_response, redirect, render_template,
+    request, session, url_for,
+)
+from flask_wtf.csrf import validate_csrf
+from sqlalchemy.exc import IntegrityError
+from wtforms.validators import ValidationError
 from security.observability import audit_security_event, read_security_audit
 
 from admin.service import (
@@ -51,13 +57,17 @@ from admin.service import (
     start_allocated_cup,
     update_cup_allocations,
 )
-from database import Tournament, User, db
+from database import GatewayBalanceSnapshot, Tournament, User, db
 from services.live_broadcast_service import (
     LIVE_CHANNEL, get_live_settings, list_live_options, settings_dict,
     update_live_settings,
 )
 from admin.service import log_admin_action
 from services.tournament_show_service import show_control_payload, update_show_control
+from services.treasury import (
+    format_sast, format_szl, manual_snapshot, merchant_scope, merchant_snapshots,
+    wallet_summary,
+)
 from hybrid.match_chat_push import push_enabled, send_broadcast_push, send_user_push
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin', template_folder='templates')
@@ -112,6 +122,61 @@ def get_payment_activity():
 @admin_required
 def admin():
     return render_template("admin.html")
+
+
+@admin_bp.route('/treasury', methods=['GET', 'POST'])
+@admin_required
+def treasury():
+    operator = db.session.get(User, session['user_id'])
+    scope = merchant_scope()
+    error, status = None, 200
+    if request.method == 'POST':
+        if not operator.is_super_admin:
+            return jsonify({'error': 'Super admin privileges required'}), 403
+        if scope is None:
+            return jsonify({'error': 'Configure the MojaPOS Merchant ID and environment first'}), 409
+        try:
+            validate_csrf(
+                request.form.get('csrf_token'),
+                time_limit=current_app.config.get('CSRF_TOKEN_TIME_LIMIT_SECONDS', 3600),
+            )
+        except ValidationError:
+            return jsonify({'error': 'Invalid or expired security token'}), 400
+        try:
+            snapshot = manual_snapshot(request.form, scope, operator.id)
+        except ValueError as exc:
+            error, status = str(exc), 400
+        else:
+            reference = snapshot.statement_reference
+            db.session.add(snapshot)
+            try:
+                db.session.flush()
+                log_admin_action(
+                    operator.id, 'treasury.gateway_balance.record', entity_type='gateway_balance',
+                    entity_id=snapshot.id, summary='Recorded a manual MojaPOS balance snapshot',
+                )
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                if not GatewayBalanceSnapshot.query.filter_by(
+                    **scope, statement_reference=reference,
+                ).first():
+                    raise
+                error = 'This statement reference is already recorded for this merchant.'
+                status = 409
+            else:
+                flash('MojaPOS balance snapshot recorded.', 'treasury')
+                return redirect(url_for('admin.treasury'), code=303)
+
+    wallet_cents, wallet_count, negative_count = wallet_summary()
+    response = make_response(render_template(
+        'treasury.html', scope=scope, snapshots=merchant_snapshots(scope),
+        wallet_cents=wallet_cents, wallet_count=wallet_count, negative_count=negative_count,
+        can_record=operator.is_super_admin, fields=request.form, error=error,
+        format_szl=format_szl, format_sast=format_sast,
+    ), status)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @admin_bp.get('/live')

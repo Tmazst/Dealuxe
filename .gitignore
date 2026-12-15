@@ -16,6 +16,7 @@ tests/
 test_*
 !test_live_tournament_show.py
 !/tests/test_advanced_starting_hand.py
+!/tests/test_treasury.py
 !test_tournament_prize_schedules.py
 *_test.py
 *.test.*
@@ -237,3 +238,7 @@ test_spectator_games.py
 test_spectator_games.py
 tools/start_setup_clock_729PM8.py
 test_live_tournament_show.py
+deploy/dealuxe-production.nginx
+deploy/dealuxe-production.service
+deploy/dealuxe-worker2.service
+tests/test_treasury.py
