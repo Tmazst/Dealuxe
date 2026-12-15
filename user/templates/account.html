@@ -4,10 +4,12 @@
 <head>
     {% include '_security_head.html' %}
     <link rel="stylesheet" href="{{ static_asset_url('css/player-credit.css') }}">
+    <script defer src="{{ static_asset_url('js/wallet-identity.js') }}"></script>
     {% if config.REAL_MONEY_ENABLED %}
-        <script defer src="{{ url_for('static', filename='js/wallet-topup.js') }}"></script>
+        <script defer src="{{ static_asset_url('js/wallet-topup.js') }}"></script>
     {% endif %}
     <script defer src="{{ static_asset_url('js/wallet-withdrawal.js') }}"></script>
+    <script defer src="{{ static_asset_url('js/id-photo-upload.js') }}"></script>
     <script defer src="{{ url_for('static', filename='pwa/chat-push.js', v=4) }}"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -111,6 +113,8 @@
         .btn.gold:hover:not(:disabled) { background: linear-gradient(135deg, #fcd34d, var(--gold)); }
         #wallet-topup { scroll-margin-top: 88px; }
         #wallet-topup:target { outline: 2px solid var(--gold); outline-offset: 4px; }
+        .wallet-identity-warning { padding: .65rem .8rem; margin: .45rem 0 .65rem; border-inline-start: 3px solid var(--gold); color: #fff0c1; background: rgba(251,191,36,.12); font-size: .85rem; }
+        .wallet-identity-warning a { color: inherit; font-weight: 750; }
         .btn.block { width: 100%; }
         .withdrawal-dialog { width: min(94vw, 430px); max-height: 90dvh; padding: 20px; border: 1px solid var(--border, #45516a); border-radius: 16px; background: #141a2a; color: var(--text); }
         .withdrawal-dialog::backdrop { background: rgba(3, 5, 12, .72); }
@@ -148,6 +152,7 @@
         .upload-file { font-size: .82rem; color: var(--muted); margin-top: 6px; }
         .upload-file a { color: #93c5fd; text-decoration: none; }
         .upload-file a:hover { text-decoration: underline; }
+        #idPhotoSizeStatus[data-over-limit="true"] { color: #fca5a5; }
         #topupResult[data-state="success"] { color: var(--success); }
         #topupResult[data-state="error"] { color: #fca5a5; }
         #topupRetry[hidden] { display: none; }
@@ -402,7 +407,7 @@
                         {{ profile_form.country(class="form-control") }}
                     </div>
                     <div class="form-group">
-                        <label class="form-label">{{ profile_form.date_of_birth.label.text }}</label>
+                        <label class="form-label" for="{{ profile_form.date_of_birth.id }}">{{ profile_form.date_of_birth.label.text }}</label>
                         {{ profile_form.date_of_birth(class="form-control") }}
                     </div>
                     <div class="form-group">
@@ -410,7 +415,7 @@
                         {{ profile_form.address(class="form-control", placeholder="Street address") }}
                     </div>
                     <div class="form-group">
-                        <label class="form-label">{{ profile_form.id_number.label.text }}</label>
+                        <label class="form-label" for="{{ profile_form.id_number.id }}">{{ profile_form.id_number.label.text }}</label>
                         {{ profile_form.id_number(class="form-control", placeholder="National ID / passport number") }}
                     </div>
                     <div class="form-group">
@@ -481,16 +486,24 @@
 
                 <div class="upload-block" id="wallet-topup" tabindex="-1">
                     <h3>💰 Top up wallet</h3>
+                    {% if cash_issue %}
+                    <p class="wallet-identity-warning" id="topup-identity-warning">
+                        {{ cash_issue.message }}
+                        {% if cash_issue.profile_field %}<a href="#{{ cash_issue.profile_field }}">Update ID details</a>{% endif %}
+                    </p>
+                    {% endif %}
+                    <p class="upload-file">Daily top-ups are limited to E{{ topup_daily_limit }} per 24 hours.{% if topup_unsubmitted_limit < topup_daily_limit %} A lower E{{ topup_unsubmitted_limit }} limit applies without a current KYC submission.{% endif %}</p>
                     {% if config.REAL_MONEY_ENABLED %}
                     <form id="walletTopupForm" method="post" action="{{ url_for('user.wallet_topup') }}"
                           data-status-url="{{ url_for('user.wallet_topup_status') }}"
                           data-pending-reference="{{ pending_topup.reference if pending_topup else '' }}"
+                          data-cash-issue='{{ (cash_issue.as_dict() if cash_issue else none)|tojson }}'
                           style="display:flex; gap:8px;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input class="form-control" id="topupAmount" name="amount" type="number"
                                min="1" max="9999999.99" step="0.01" required
-                               aria-label="Top-up amount in SZL" placeholder="Amount (SZL)">
-                        <button class="btn gold" id="topupBtn" type="submit" disabled>Top up</button>
+                               aria-label="Top-up amount in SZL" placeholder="Amount (SZL)"{% if cash_issue %} disabled{% endif %}>
+                        <button class="btn gold" id="topupBtn"{% if cash_issue %} type="button" aria-describedby="topup-identity-warning"{% else %} type="submit" disabled{% endif %}>Top up</button>
                     </form>
                     <div class="upload-file" id="topupResult" role="status" aria-live="polite" aria-atomic="true"></div>
                     <button class="btn" id="topupRetry" type="button" hidden>Check payment status</button>
@@ -500,11 +513,20 @@
                 </div>
                 <div class="upload-block" id="wallet-withdrawal">
                     <h3>Withdraw from real wallet</h3>
+                    {% if cash_issue %}
+                    <p class="wallet-identity-warning" id="withdrawal-identity-warning">
+                        {{ cash_issue.message }}
+                        {% if cash_issue.profile_field %}<a href="#{{ cash_issue.profile_field }}">Update ID details</a>
+                        {% elif cash_issue.code == 'underage' %} Contact support about funds already in your wallet.
+                        {% endif %}
+                    </p>
+                    {% endif %}
                     <p class="upload-file">Available to withdraw: <strong data-withdrawable-summary>{{ format_szl(withdrawable_cents) }}</strong></p>
                     <p class="upload-file">Withdrawals are not instant and may be delayed. Processing hours are {{ withdrawal_hours }}.</p>
                     {% if user.is_active %}
-                    <button class="btn gold" type="button" id="openWithdrawalDialog" aria-haspopup="dialog" aria-controls="withdrawalDialog">Withdraw</button>
+                    <button class="btn gold" type="button" id="openWithdrawalDialog" aria-haspopup="dialog" aria-controls="withdrawalDialog"{% if cash_issue %} aria-describedby="withdrawal-identity-warning"{% endif %}>Withdraw</button>
                     <dialog class="withdrawal-dialog" id="withdrawalDialog" aria-labelledby="withdrawalTitle"
+                            data-cash-issue='{{ (cash_issue.as_dict() if cash_issue else none)|tojson }}'
                             data-status-url="{{ url_for('user.wallet_withdraw_status') }}"{% if open_withdrawal %} data-auto-open="true"{% endif %}>
                         <h2 id="withdrawalTitle">Request a withdrawal</h2>
                         <div class="info-row"><span>Real balance</span><strong id="withdrawalRealBalance">E{{ '%.2f'|format(player.real_balance or 0) }}</strong></div>
@@ -712,17 +734,21 @@
 
                 <div class="upload-block">
                     <h3>🪪 ID / Passport Photos <small>(front &amp; back)</small></h3>
-                    <form method="post" action="/account/id-photo" enctype="multipart/form-data">
+                    {% set id_photo_limit_mib = 2 %}
+                    <p class="upload-file" id="idPhotoSizeHelp">Choose a JPG or PNG for each side. Both photos share a {{ id_photo_limit_mib }} MiB upload limit.</p>
+                    <form id="idPhotoUpload" method="post" action="{{ url_for('user.id_photo_upload') }}"
+                          enctype="multipart/form-data" data-max-upload-mib="{{ id_photo_limit_mib }}">
                         {{ id_form.hidden_tag() }}
                         <div class="form-group">
-                            <label class="form-label">{{ id_form.id_photo.label.text }}</label>
-                            {{ id_form.id_photo(class="form-control") }}
+                            <label class="form-label" for="{{ id_form.id_photo.id }}">{{ id_form.id_photo.label.text }}</label>
+                            {{ id_form.id_photo(class="form-control", accept="image/jpeg,image/png", required=True, aria_describedby="idPhotoSizeHelp idPhotoSizeStatus") }}
                         </div>
                         <div class="form-group">
-                            <label class="form-label">{{ id_form.id_photo_back.label.text }}</label>
-                            {{ id_form.id_photo_back(class="form-control") }}
+                            <label class="form-label" for="{{ id_form.id_photo_back.id }}">{{ id_form.id_photo_back.label.text }}</label>
+                            {{ id_form.id_photo_back(class="form-control", accept="image/jpeg,image/png", required=True, aria_describedby="idPhotoSizeHelp idPhotoSizeStatus") }}
                         </div>
-                        {{ id_form.submit(class="btn block") }}
+                        <p class="upload-file" id="idPhotoSizeStatus" role="status" aria-atomic="true"></p>
+                        {{ id_form.submit(class="btn block", id="idPhotoSubmit") }}
                     </form>
                     {% if account.id_photo_path or account.id_photo_back_path %}
                         <div class="upload-file">

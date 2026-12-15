@@ -40,6 +40,7 @@ from user.service import (
     update_profile_fields,
     upload_dir,
     wallet_topup_status as get_wallet_topup_status,
+    wallet_topup_limits,
 )
 from hybrid.service import (
     get_profile_payload,
@@ -52,6 +53,7 @@ from pricing.referrals import referral_summary
 from pricing.catalog import serialize_catalog
 from pricing.service import entitlement_payload
 from services.player_credit_rank_service import public_credit_summary
+from services.real_money_eligibility import cash_eligibility_issue
 from services.treasury import format_sast, format_szl
 from services.wallet_withdrawals import (
     WITHDRAWAL_HOURS, WITHDRAWAL_LABELS, player_withdrawals, submit_withdrawal,
@@ -95,6 +97,8 @@ def account_page():
         id_number=user.id_number,
     )
     hybrid_available = hybrid_profile_enabled(current_app.config)
+    cash_issue = cash_eligibility_issue(user)
+    topup_daily_limit, topup_unsubmitted_limit = wallet_topup_limits()
     response = make_response(render_template(
         'account.html',
         user=user,
@@ -108,7 +112,10 @@ def account_page():
         profile_image_form=ProfileImageForm(),
         transactions=recent_transactions(user),
         pending_topup=get_wallet_topup_status(user.id),
-        withdrawable_cents=withdrawal_limit(player),
+        cash_issue=cash_issue,
+        topup_daily_limit=topup_daily_limit,
+        topup_unsubmitted_limit=topup_unsubmitted_limit,
+        withdrawable_cents=withdrawal_limit(player) if user.is_active and not cash_issue else 0,
         withdrawal_history=player_withdrawals(player),
         withdrawal_token=uuid4().hex,
         open_withdrawal=request.args.get('withdraw') == 'open',
@@ -298,11 +305,13 @@ def wallet_withdraw():
 def wallet_withdraw_status():
     user = _current_user()
     player = Player.query.filter_by(user_id=user.id).first()
-    eligible = withdrawal_limit(player) if user.is_active else 0
+    issue = cash_eligibility_issue(user)
+    eligible = withdrawal_limit(player) if user.is_active and not issue else 0
     response = jsonify({
         'real_balance': format_szl(wallet_cents(player.real_balance) if player else 0),
         'withdrawable_balance': format_szl(eligible),
         'withdrawable_cents': eligible,
+        'cash_issue': issue.as_dict() if issue else None,
     })
     response.headers['Cache-Control'] = 'no-store'
     return response

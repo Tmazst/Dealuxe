@@ -12,6 +12,7 @@ from database import (
     User, WalletWithdrawal, db,
 )
 from services.contact_validator import ContactValidationError, ContactValidator
+from services.real_money_eligibility import cash_eligibility_issue
 from services.withdrawal_eligibility import wallet_cents, withdrawal_limit
 
 
@@ -84,6 +85,9 @@ def submit_withdrawal(user_id, amount, request_token):
         if existing.player_id == player.id and existing.amount_cents == cents:
             return existing
         raise ValueError('Open a new withdrawal form to submit a different request.')
+    issue = cash_eligibility_issue(user)
+    if issue:
+        raise ValueError(issue.message)
     if cents > withdrawal_limit(player):
         raise ValueError('The amount exceeds your balance eligible for withdrawal.')
 

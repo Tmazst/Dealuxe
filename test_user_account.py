@@ -8,7 +8,7 @@ import re
 import shutil
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 os.environ['ENV'] = 'development'
@@ -17,6 +17,7 @@ from app import app
 from database import db, User, Player, Transaction, TX_PROMOTIONAL_CREDIT, TX_WALLET_TOPUP, get_player_by_user_id
 from database import GameRoom, Tournament, TournamentMatch, TournamentParticipant, WalletWithdrawal
 from services.contact_validator import ContactValidationError, ContactValidator
+from services.real_money_eligibility import cash_eligibility_issue
 
 
 class TestUserAccount(unittest.TestCase):
@@ -34,7 +35,8 @@ class TestUserAccount(unittest.TestCase):
         db.drop_all()
         db.create_all()
 
-        self.user = User(username='alice', email='alice@test.com', phone='+26876000000')
+        self.user = User(username='alice', email='alice@test.com', phone='+26876000000',
+                         date_of_birth=date(1990, 1, 1), id_number='TEST-ID-ALICE')
         self.user.set_password('pw')
         db.session.add(self.user)
         db.session.flush()
@@ -105,6 +107,62 @@ class TestUserAccount(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn(b'My Account', r.data)
         self.assertIn(b'+26876000000', r.data)
+        self.assertNotIn(b'id="topup-identity-warning"', r.data)
+        self.assertNotIn(b'id="withdrawal-identity-warning"', r.data)
+
+    def test_age_eligibility_starts_on_the_eighteenth_birthday(self):
+        self.user.date_of_birth = date(2008, 12, 16)
+        self.assertEqual(cash_eligibility_issue(self.user, today=date(2026, 12, 15)).code, 'underage')
+        self.assertIsNone(cash_eligibility_issue(self.user, today=date(2026, 12, 16)))
+        self.user.date_of_birth = None
+        issue = cash_eligibility_issue(self.user, today=date(2026, 12, 16))
+        self.assertEqual((issue.code, issue.profile_field), ('identity_required', 'date_of_birth'))
+
+    def test_cash_wizard_warnings_and_server_restrictions(self):
+        self._login(self.user)
+        with patch.dict(app.config, REAL_MONEY_ENABLED=True, MOJAPOS_MOCK_MODE=False,
+                        MOJAPOS_EXPECTED_ENVIRONMENT='LIVE',
+                        WALLET_TOPUP_DAILY_LIMIT=50, WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT=25), patch(
+                            'services.payment_service.payment_service._make_request',
+                        ) as gateway:
+            for id_number, born, code, message in (
+                ('   ', date(1990, 1, 1), 'identity_required', 'Update your ID or passport number'),
+                ('TEST-ID-ALICE', None, 'identity_required', 'Update your date of birth'),
+                ('TEST-ID-ALICE', date(2020, 1, 1), 'underage', 'You must be 18 or older'),
+            ):
+                with self.subTest(message=message):
+                    self.user.id_number = id_number
+                    self.user.date_of_birth = born
+                    db.session.commit()
+                    page = self.client.get('/account')
+                    self.assertLess(page.data.index(b'id="topup-identity-warning"'),
+                                    page.data.index(b'id="walletTopupForm"'))
+                    self.assertLess(page.data.index(b'id="withdrawal-identity-warning"'),
+                                    page.data.index(b'id="openWithdrawalDialog"'))
+                    self.assertIn(b'Daily top-ups are limited to E50 per 24 hours.', page.data)
+                    self.assertIn(b'A lower E25 limit applies', page.data)
+                    self.assertIn(message.encode(), page.data)
+
+                    topup = self.client.post('/account/topup', json={'amount': 10})
+                    self.assertEqual(topup.status_code, 400)
+                    self.assertEqual(topup.json['cash_issue']['code'], code)
+                    legacy = self.client.post('/player/deposit', json={'amount': 10})
+                    self.assertEqual(legacy.status_code, 400)
+                    self.assertIn(message, legacy.json['error'])
+
+                    status = self.client.get('/account/withdraw/status').json
+                    self.assertEqual(status['cash_issue']['code'], code)
+                    self.assertEqual(status['real_balance'], 'E50.00')
+                    self.assertEqual(status['withdrawable_cents'], 0)
+                    withdrawal = self.client.post('/account/withdraw', data={
+                        'amount': '10', 'csrf_token': self._csrf_token(page), 'request_token': 'f' * 32,
+                    }, follow_redirects=True)
+                    self.assertIn(message.encode(), withdrawal.data)
+
+            gateway.assert_not_called()
+        self.assertEqual(WalletWithdrawal.query.count(), 0)
+        self.assertEqual(Transaction.query.filter_by(transaction_type=TX_WALLET_TOPUP).count(), 0)
+        self.assertEqual(self.user.player.real_balance, 50)
 
     def test_direct_withdrawal_link_opens_the_modal_without_submitting(self):
         response = self.client.get('/account/withdraw')
@@ -406,6 +464,8 @@ class TestUserAccount(unittest.TestCase):
         self.client.post('/account/profile', data={'mobile_money_number': ''})
         db.session.refresh(self.user)
         self.assertIsNone(self.user.mobile_money_number)
+        self.assertEqual(self.user.id_number, 'TEST-ID-ALICE')
+        self.assertEqual(self.user.date_of_birth, date(1990, 1, 1))
 
     def test_profile_update_rejects_phone_already_in_use(self):
         self._login(self.user)

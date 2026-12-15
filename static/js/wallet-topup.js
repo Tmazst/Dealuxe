@@ -11,6 +11,11 @@
     const emptyHistory = document.getElementById('walletTransactionsEmpty');
     const rows = history.tBodies[0];
     let reference = form.dataset.pendingReference || null;
+    let cashIssue = window.WalletIdentity.read(form);
+
+    submit.addEventListener('click', event => {
+        if (window.WalletIdentity.prompt(cashIssue)) event.preventDefault();
+    });
 
     function show(message, state = 'pending') {
         result.dataset.state = state;
@@ -55,7 +60,7 @@
     }
 
     async function watchPayment() {
-        submit.disabled = true;
+        submit.disabled = !cashIssue;
         retry.hidden = true;
         const deadline = Date.now() + 120000;
         do {
@@ -101,6 +106,7 @@
         event.preventDefault();
         // The fetch wrapper refreshes CSRF tokens for this JavaScript submit.
         event.stopPropagation();
+        if (window.WalletIdentity.prompt(cashIssue)) return;
         if (submit.disabled || !form.reportValidity()) return;
         const value = Number(amount.value).toFixed(2);
         if (!window.confirm(`Top up your wallet by E${value}? We’ll send an MTN MoMo approval request to your phone.`)) return;
@@ -120,8 +126,10 @@
             }
             const data = await response.json();
             if (!response.ok && !data.reference) {
+                cashIssue = data.cash_issue || null;
                 show(data.error || 'The payment could not be started.', 'error');
                 submit.disabled = false;
+                window.WalletIdentity.prompt(cashIssue);
                 return;
             }
             reference = data.reference || null;

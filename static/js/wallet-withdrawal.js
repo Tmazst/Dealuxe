@@ -7,9 +7,11 @@ if (withdrawalDialog) {
     const withdrawalStatus = document.getElementById('withdrawalBalanceStatus');
     const withdrawalAmount = document.getElementById('withdrawalAmount');
     let activeBalanceCheck;
+    let cashIssue = window.WalletIdentity.read(withdrawalDialog);
 
     async function showWithdrawal() {
         if (withdrawalDialog.open) return;
+        if (window.WalletIdentity.prompt(cashIssue)) return;
         withdrawalDialog.showModal();
         const check = new AbortController();
         activeBalanceCheck = check;
@@ -24,13 +26,15 @@ if (withdrawalDialog) {
             if (!response.ok) throw new Error('Balance check failed');
             const balance = await response.json();
             if (activeBalanceCheck !== check) return;
+            cashIssue = balance.cash_issue || null;
             document.getElementById('withdrawalRealBalance').textContent = balance.real_balance;
             document.getElementById('withdrawalEligibleBalance').textContent = balance.withdrawable_balance;
             document.querySelector('[data-withdrawable-summary]').textContent = balance.withdrawable_balance;
             withdrawalAmount.max = (balance.withdrawable_cents / 100).toFixed(2);
-            submitWithdrawal.disabled = balance.withdrawable_cents <= 0;
-            withdrawalStatus.textContent = balance.withdrawable_cents > 0
-                ? '' : 'You currently have no balance eligible for withdrawal.';
+            const hasWithdrawableBalance = balance.withdrawable_cents > 0;
+            submitWithdrawal.disabled = !hasWithdrawableBalance || Boolean(cashIssue);
+            withdrawalStatus.textContent = cashIssue?.message ||
+                (hasWithdrawableBalance ? '' : 'You currently have no balance eligible for withdrawal.');
         } catch (error) {
             if (check.signal.aborted || activeBalanceCheck !== check) return;
             withdrawalStatus.textContent = 'The balance could not be refreshed. Close this form and try again.';
@@ -48,7 +52,7 @@ if (withdrawalDialog) {
         submitWithdrawal.disabled = true;
     });
 
-    if (withdrawalDialog.dataset.autoOpen === 'true') {
+    if (withdrawalDialog.dataset.autoOpen === 'true' && !cashIssue) {
         showWithdrawal();
     }
 }

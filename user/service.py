@@ -22,6 +22,7 @@ from database import (
 )
 from services.cup_qualification_service import qualification_summary
 from services.contact_validator import ContactValidationError, ContactValidator
+from services.real_money_eligibility import cash_eligibility_issue
 
 
 KYC_NOT_SUBMITTED = 'not_submitted'
@@ -157,8 +158,10 @@ def update_profile_fields(user, form):
         user.match_chat_enabled = form.match_chat.data == 'on'
     user.country = form.country.data
     user.address = form.address.data
-    user.date_of_birth = form.date_of_birth.data
-    user.id_number = form.id_number.data
+    if form.date_of_birth.raw_data:
+        user.date_of_birth = form.date_of_birth.data
+    if form.id_number.raw_data:
+        user.id_number = (form.id_number.data or '').strip() or None
     db.session.commit()
 
 
@@ -234,6 +237,12 @@ def wallet_topup_status(user_id, reference=None):
     }
 
 
+def wallet_topup_limits():
+    """Return the rolling 24-hour caps with and without a KYC submission."""
+    submitted = current_app.config['WALLET_TOPUP_DAILY_LIMIT']
+    return submitted, min(submitted, current_app.config['WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT'])
+
+
 def initiate_topup(user, amount):
     """Open a LIVE payment intent. Only reconciliation credits the wallet."""
     if (
@@ -242,6 +251,9 @@ def initiate_topup(user, amount):
         or current_app.config.get('MOJAPOS_EXPECTED_ENVIRONMENT') != 'LIVE'
     ):
         return {'success': False, 'error': 'Real wallet top-ups are paused'}
+    issue = cash_eligibility_issue(user)
+    if issue:
+        return {'success': False, 'error': issue.message, 'cash_issue': issue.as_dict()}
     saved_phone = (user.mobile_money_number or '').strip() or (user.phone or '').strip()
     if not saved_phone:
         return {'success': False, 'error': 'Add a mobile money number before topping up'}
@@ -280,8 +292,7 @@ def initiate_topup(user, amount):
         db.func.coalesce(Transaction.reconciled_at, Transaction.created_at) >= since,
     ).with_entities(Transaction.amount)
     used = sum((Decimal(str(row.amount)) for row in settled_amounts), Decimal('0.00'))
-    submitted_limit = current_app.config['WALLET_TOPUP_DAILY_LIMIT']
-    unsubmitted_limit = min(submitted_limit, current_app.config['WALLET_TOPUP_UNVERIFIED_DAILY_LIMIT'])
+    submitted_limit, unsubmitted_limit = wallet_topup_limits()
     daily_limit = submitted_limit if user.kyc_status in (KYC_PENDING, KYC_VERIFIED) else unsubmitted_limit
     if used + amount > daily_limit:
         remaining = max(Decimal('0.00'), daily_limit - used)

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from importlib import import_module
 
@@ -69,13 +69,16 @@ def paid_app(monkeypatch):
     db.init_app(app)
     app.register_blueprint(controller.tournament_bp)
     app.add_url_rule('/service-worker.js', 'pwa_service_worker', lambda: '')
+    app.add_url_rule('/live', 'spectator.live_broadcast', lambda: '')
     app.jinja_env.globals['csrf_token'] = lambda: 'test-token'
     app.jinja_env.globals['stylesheet_url'] = lambda name: f'/static/{name}'
+    app.jinja_env.globals['static_asset_url'] = app.jinja_env.globals['stylesheet_url']
     monkeypatch.setattr(controller, '_socketio', None)
     with app.app_context():
         db.create_all()
         for i in range(1, 6):
-            user = User(username=f'p{i}', email=f'p{i}@example.test', phone=f'+2687600000{i}')
+            user = User(username=f'p{i}', email=f'p{i}@example.test', phone=f'+2687600000{i}',
+                        date_of_birth=date(1990, 1, 1), id_number=f'TEST-ID-{i}')
             user.set_password('test-only')
             db.session.add(user)
             db.session.flush()
@@ -92,6 +95,29 @@ def login(client, user_id):
 def create(client, fee, **options):
     login(client, 1)
     return client.post('/api/tournaments/create', json={'entry_fee': fee, **options})
+
+
+def test_paid_create_and_join_require_cash_eligibility(paid_app):
+    client = paid_app.test_client()
+    host = db.session.get(User, 1)
+    host.id_number = None
+    db.session.commit()
+    blocked_create = create(client, 5)
+    assert blocked_create.json['cash_issue']['code'] == 'identity_required'
+    assert Tournament.query.count() == 0
+    assert host.player.real_balance == 50
+
+    host.id_number = 'TEST-ID-1'
+    db.session.commit()
+    tournament_id = create(client, 5).json['tournament']['id']
+    player = db.session.get(User, 2)
+    player.date_of_birth = date(2020, 1, 1)
+    db.session.commit()
+    login(client, player.id)
+    blocked_join = client.post(f'/api/tournaments/{tournament_id}/join', json={'entry_balance_type': 'real'})
+    assert blocked_join.json['cash_issue']['code'] == 'underage'
+    assert player.player.real_balance == 50
+    assert TournamentParticipant.query.filter_by(tournament_id=tournament_id).count() == 1
 
 
 def test_tournament_creation_retry_returns_original_and_charges_once(paid_app):
@@ -192,6 +218,13 @@ def test_verified_signup_keeps_registration_credits_after_claiming_festive_e2_pa
 
     client = paid_app.test_client()
     login(client, user.id)
+    response = client.post('/api/tournaments/create', json={'entry_fee': 2})
+    assert response.status_code == 402
+    assert response.json['cash_issue']['code'] == 'identity_required'
+    assert entry_pass.status == 'available'
+    user.id_number = 'TEST-ID-NEW'
+    user.date_of_birth = date(1990, 1, 1)
+    db.session.commit()
     response = client.post('/api/tournaments/create', json={'entry_fee': 2})
     assert response.status_code == 200, response.json
     db.session.refresh(player)
@@ -373,6 +406,7 @@ def test_credit_tournament_uses_pilot_ledger_with_live_cash_enabled(paid_app, mo
     for player in Player.query.all():
         player.real_balance = 0 if player.user_id == 2 else 50
         player.grant_promotional_credits(30, commit=False)
+    db.session.get(User, 2).date_of_birth = date(2020, 1, 1)
     db.session.commit()
     client = paid_app.test_client()
     assert paid_app.config['REAL_MONEY_ENABLED'] and not paid_app.config['PILOT_MODE']

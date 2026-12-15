@@ -244,3 +244,5 @@ deploy/dealuxe-worker2.service
 tests/test_treasury.py
 test_user_account.py
 test_user_account.py
+test_tournament_prize_schedules.py
+test_user_account.py

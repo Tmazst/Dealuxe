@@ -57,6 +57,7 @@ from services.festive_entry_pass_service import (
     refund_signup_pass,
 )
 from services.player_credit_rank_service import player_identities, public_credit_summary
+from services.real_money_eligibility import cash_eligibility_issue
 
 
 tournament_bp = Blueprint('tournament', __name__, url_prefix='/api/tournaments')
@@ -475,6 +476,9 @@ def _charge_tournament_entry(user_id, tournament, entry_balance_type):
     if (entry_balance_type != 'real' or not current_app.config.get('REAL_MONEY_ENABLED')
             or _is_pilot_economy_enabled()):
         return False, {'error': 'Paid tournament entries are paused'}
+    issue = cash_eligibility_issue(player.user)
+    if issue:
+        return False, {'error': issue.message, 'cash_issue': issue.as_dict()}
 
     # An issued 24-hour pass remains redeemable after the campaign closes.
     # Its E2 is debited from the configured root wallet, never from the player.

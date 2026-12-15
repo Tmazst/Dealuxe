@@ -4,9 +4,10 @@ User account forms: profile editing and KYC / ID photo uploads.
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed
 from wtforms import StringField, SelectField, DateField, SubmitField
-from wtforms.validators import Optional, Length, Regexp
+from wtforms.validators import Optional, Length, Regexp, ValidationError
 
 from Forms import NormalizedPhoneField
+from services.real_money_eligibility import local_date
 
 
 COUNTRY_CHOICES = [
@@ -40,6 +41,10 @@ class ProfileForm(FlaskForm):
     date_of_birth = DateField('Date of Birth', validators=[Optional()])
     id_number = StringField('ID / Passport Number', validators=[Optional(), Length(max=50)])
     submit = SubmitField('Save Changes')
+
+    def validate_date_of_birth(self, field):
+        if field.data and field.data > local_date():
+            raise ValidationError('Date of birth cannot be in the future.')
 
 
 class KYCDocumentForm(FlaskForm):
