@@ -24,6 +24,11 @@
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: .5rem; text-align: left; border-bottom: 1px solid #dfe5ef; }
         td { overflow-wrap: anywhere; }
+        summary { cursor: pointer; font-weight: 700; }
+        details[open] > summary { margin-bottom: .75rem; }
+        .wallet-balances .money { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .wallet-balances tfoot { background: #edf4fe; font-weight: 700; }
+        .wallet-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .75rem; }
     </style>
 </head>
 <body>
@@ -41,10 +46,10 @@
         <div class="grid">
             <section class="panel">
                 <h3>Real-wallet balances</h3>
-                <p class="amount">{{ format_szl(wallet_cents) }}</p>
-                <p class="muted">Current total across {{ wallet_count }} wallets with positive balances.</p>
-                {% if negative_count %}
-                <p class="error">Review {{ negative_count }} wallets with negative balances. They are excluded from the total.</p>
+                <p class="amount">{{ format_szl(wallets.total_cents) }}</p>
+                <p class="muted">Current total across {{ wallets.wallet_count }} wallets with positive balances.</p>
+                {% if wallets.negative_count %}
+                <p class="error">Review {{ wallets.negative_count }} wallets with negative balances. They are excluded from the total.</p>
                 {% endif %}
             </section>
             <section class="panel">
@@ -58,6 +63,42 @@
                 <p class="muted">{{ topups.pending_count }} open live top-up requests.</p>
             </section>
         </div>
+        <details id="player-wallets" class="panel wallet-balances"{% if wallets_expanded %} open{% endif %}>
+            <summary>Player real-wallet balances</summary>
+            {% if wallets.rows %}
+            <div class="table-wrap">
+                <table aria-label="Player wallets with positive real balances">
+                    <thead>
+                        <tr><th scope="col">Player</th><th scope="col" class="money">Real balance</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for wallet in wallets.rows %}
+                        <tr>
+                            <th scope="row">{{ wallet.username or ('Wallet #' ~ wallet.wallet_id) }}</th>
+                            <td class="money">{{ format_szl(wallet.balance_cents) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr><th scope="row">Total across {{ wallets.wallet_count }} wallets</th><td class="money">{{ format_szl(wallets.total_cents) }}</td></tr>
+                    </tfoot>
+                </table>
+            </div>
+            {% if wallets.page_count > 1 %}
+            <nav class="wallet-pagination" aria-label="Wallet balance pages">
+                {% if wallets.page > 1 %}
+                <a href="{{ url_for('admin.treasury', wallet_page=wallets.page-1, _anchor='player-wallets') }}">Previous</a>
+                {% endif %}
+                <span>Page {{ wallets.page }} of {{ wallets.page_count }}</span>
+                {% if wallets.page < wallets.page_count %}
+                <a href="{{ url_for('admin.treasury', wallet_page=wallets.page+1, _anchor='player-wallets') }}">Next</a>
+                {% endif %}
+            </nav>
+            {% endif %}
+            {% else %}
+            <p>No player wallets have a positive real balance.</p>
+            {% endif %}
+        </details>
         <p class="muted">The wallet total covers recorded player balances. Top-up activity tracks payments over time. Merchant funds and payout availability require a separate MojaPOS balance report.</p>
     </section>
 

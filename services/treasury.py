@@ -8,11 +8,12 @@ from flask import current_app
 from sqlalchemy import and_, case, cast, func, or_, select
 from sqlalchemy.orm import joinedload
 
-from database import GatewayBalanceSnapshot, Player, Transaction, TX_WALLET_TOPUP, db
+from database import GatewayBalanceSnapshot, Player, Transaction, TX_WALLET_TOPUP, User, db
 from user.service import PENDING_TOPUP_STATUSES
 
 
 SAST = timezone(timedelta(hours=2))
+WALLETS_PER_PAGE = 25
 
 
 def merchant_scope():
@@ -23,7 +24,8 @@ def merchant_scope():
     return None
 
 
-def wallet_summary():
+def wallet_overview(requested_page):
+    """Return one page of positive real-wallet balances and the total across all pages."""
     # The legacy wallets use floats. Round each wallet to cents before summing,
     # and keep negative records from offsetting positive player balances.
     cents = cast(func.round(Player.real_balance * 100), db.BigInteger)
@@ -32,7 +34,25 @@ def wallet_summary():
         func.count(case((cents > 0, 1))),
         func.count(case((cents < 0, 1))),
     )).one()
-    return int(total), wallet_count, negative_count
+    page_count = max(1, (wallet_count + WALLETS_PER_PAGE - 1) // WALLETS_PER_PAGE)
+    page = max(1, min(requested_page, page_count))
+    wallets = db.session.execute(
+        select(User.username, Player.id.label('wallet_id'), cents.label('balance_cents'))
+        .select_from(Player)
+        .outerjoin(User, User.id == Player.user_id)
+        .where(cents > 0)
+        .order_by(func.lower(User.username), Player.id)
+        .offset((page - 1) * WALLETS_PER_PAGE)
+        .limit(WALLETS_PER_PAGE)
+    ).all()
+    return {
+        'total_cents': int(total),
+        'wallet_count': wallet_count,
+        'negative_count': negative_count,
+        'rows': wallets,
+        'page': page,
+        'page_count': page_count,
+    }
 
 
 def live_topup_summary():

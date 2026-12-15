@@ -66,7 +66,7 @@ from admin.service import log_admin_action
 from services.tournament_show_service import show_control_payload, update_show_control
 from services.treasury import (
     format_sast, format_szl, live_topup_summary, manual_snapshot, merchant_scope, merchant_snapshots,
-    wallet_summary,
+    wallet_overview,
 )
 from hybrid.match_chat_push import push_enabled, send_broadcast_push, send_user_push
 
@@ -168,10 +168,10 @@ def treasury():
                 flash('MojaPOS balance snapshot recorded.', 'treasury')
                 return redirect(url_for('admin.treasury'), code=303)
 
-    wallet_cents, wallet_count, negative_count = wallet_summary()
     response = make_response(render_template(
         'treasury.html', scope=scope, snapshots=merchant_snapshots(scope),
-        wallet_cents=wallet_cents, wallet_count=wallet_count, negative_count=negative_count,
+        wallets=wallet_overview(request.args.get('wallet_page', 1, type=int)),
+        wallets_expanded='wallet_page' in request.args,
         topups=live_topup_summary(),
         can_record=operator.is_super_admin, fields=request.form, error=error,
         format_szl=format_szl, format_sast=format_sast,
