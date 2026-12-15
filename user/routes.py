@@ -6,6 +6,7 @@ Mirrors the `admin/` package layout (routes.py + service.py + templates/).
 """
 import os
 from functools import wraps
+from uuid import uuid4
 
 from flask import (
     Blueprint,
@@ -13,6 +14,7 @@ from flask import (
     current_app,
     flash,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -20,9 +22,11 @@ from flask import (
     url_for,
     send_from_directory,
 )
+from flask_wtf.csrf import validate_csrf
+from wtforms.validators import ValidationError
 
 from controllers.auth_controller import login_required
-from database import User, db, get_player_by_user_id
+from database import Player, User, db, get_player_by_user_id
 from user.forms import ProfileForm, KYCDocumentForm, IDPhotoForm, ProfileImageForm
 from user.service import (
     account_credit_claim_status,
@@ -48,6 +52,11 @@ from pricing.referrals import referral_summary
 from pricing.catalog import serialize_catalog
 from pricing.service import entitlement_payload
 from services.player_credit_rank_service import public_credit_summary
+from services.treasury import format_sast, format_szl
+from services.wallet_withdrawals import (
+    WITHDRAWAL_HOURS, WITHDRAWAL_LABELS, player_withdrawals, submit_withdrawal,
+)
+from services.withdrawal_eligibility import wallet_cents, withdrawal_limit
 
 user_bp = Blueprint('user', __name__, url_prefix='/account', template_folder='templates')
 
@@ -86,7 +95,7 @@ def account_page():
         id_number=user.id_number,
     )
     hybrid_available = hybrid_profile_enabled(current_app.config)
-    return render_template(
+    response = make_response(render_template(
         'account.html',
         user=user,
         player=player,
@@ -99,6 +108,13 @@ def account_page():
         profile_image_form=ProfileImageForm(),
         transactions=recent_transactions(user),
         pending_topup=get_wallet_topup_status(user.id),
+        withdrawable_cents=withdrawal_limit(player),
+        withdrawal_history=player_withdrawals(player),
+        withdrawal_token=uuid4().hex,
+        withdrawal_hours=WITHDRAWAL_HOURS,
+        withdrawal_labels=WITHDRAWAL_LABELS,
+        format_szl=format_szl,
+        format_sast=format_sast,
         hybrid_available=hybrid_available,
         hybrid_profile=get_profile_payload(user) if hybrid_available else None,
         hybrid_options=profile_options() if hybrid_available else None,
@@ -107,7 +123,9 @@ def account_page():
         referral=referral_summary(user.id),
         pricing_catalog=serialize_catalog(current_app.config),
         pricing_entitlement=entitlement_payload(user.id),
-    )
+    ))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @user_bp.route('/claim-credits', methods=['POST'])
@@ -236,6 +254,44 @@ def wallet_topup_status():
     response.headers['Cache-Control'] = 'no-store'
     if reference is not None and payment is None:
         response.status_code = 404
+    return response
+
+
+@user_bp.post('/withdraw')
+@_page_login_required
+def wallet_withdraw():
+    """Submit an authenticated real-wallet request for admin review."""
+    try:
+        validate_csrf(
+            request.form.get('csrf_token'),
+            time_limit=current_app.config.get('CSRF_TOKEN_TIME_LIMIT_SECONDS', 3600),
+        )
+    except ValidationError:
+        abort(400, description='Your withdrawal form expired. Reload your account and try again.')
+    try:
+        withdrawal = submit_withdrawal(
+            session['user_id'], request.form.get('amount'), request.form.get('request_token'),
+        )
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), 'error')
+    else:
+        flash(f'Withdrawal #{withdrawal.id} recorded. Check its status below.', 'success')
+    return redirect(url_for('user.account_page', _anchor='wallet-withdrawal'), code=303)
+
+
+@user_bp.get('/withdraw/status')
+@login_required
+def wallet_withdraw_status():
+    user = _current_user()
+    player = Player.query.filter_by(user_id=user.id).first()
+    eligible = withdrawal_limit(player) if user.is_active else 0
+    response = jsonify({
+        'real_balance': format_szl(wallet_cents(player.real_balance) if player else 0),
+        'withdrawable_balance': format_szl(eligible),
+        'withdrawable_cents': eligible,
+    })
+    response.headers['Cache-Control'] = 'no-store'
     return response
 
 

@@ -406,7 +406,7 @@ def complete_tournament(tournament_id, admin_user_id=None):
 
 
 def dashboard_summary():
-    from database import AdminAuditLog, Dispute
+    from database import AdminAuditLog, Dispute, WalletWithdrawal
     return {
         'total_users': User.query.count(),
         'active_users': User.query.filter_by(is_active=True).count(),
@@ -414,6 +414,7 @@ def dashboard_summary():
         'open_tournaments': Tournament.query.filter_by(status='open').count(),
         'in_progress_tournaments': Tournament.query.filter_by(status='in_progress').count(),
         'pending_disputes': Dispute.query.filter_by(status='pending').count(),
+        'pending_wallet_withdrawals': WalletWithdrawal.query.filter_by(status='pending_review').count(),
         'total_credits_awarded': round(
             db.session.query(db.func.coalesce(db.func.sum(WalletAdjustment.delta), 0))
             .filter(WalletAdjustment.delta > 0).scalar() or 0, 2

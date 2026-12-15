@@ -65,6 +65,7 @@
         <h1>Admin Dashboard</h1>
         <nav class="dashboard-links" aria-label="Admin shortcuts">
             <a href="{{ url_for('admin.treasury') }}">Dealuxe Treasury</a>
+            <a href="{{ url_for('admin.wallet_withdrawals') }}">Wallet withdrawals</a>
         </nav>
         <p id="pendingReversalNotice" hidden><strong><a href="#disputesTable" id="pendingReversalLink"></a></strong></p>
         <p class="status" id="status" role="status" aria-live="polite">Loading...</p>
@@ -764,6 +765,7 @@
                 <div class="summary-card"><span class="pill">Tournaments</span><strong>${data.total_tournaments}</strong></div>
                 <div class="summary-card"><span class="pill">Open</span><strong>${data.open_tournaments}</strong></div>
                 <div class="summary-card"><span class="pill">Pending Disputes</span><strong>${data.pending_disputes}</strong></div>
+                <div class="summary-card"><a class="pill" href="{{ url_for('admin.wallet_withdrawals') }}">Withdrawals awaiting review</a><strong>${data.pending_wallet_withdrawals}</strong></div>
                 <div class="summary-card"><span class="pill">Credits Awarded</span><strong>E${data.total_credits_awarded}</strong></div>
             `;
         }

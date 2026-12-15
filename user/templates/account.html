@@ -5,6 +5,7 @@
     {% if config.REAL_MONEY_ENABLED %}
         <script defer src="{{ url_for('static', filename='js/wallet-topup.js') }}"></script>
     {% endif %}
+    <script defer src="{{ static_asset_url('js/wallet-withdrawal.js') }}"></script>
     <script defer src="{{ url_for('static', filename='pwa/chat-push.js', v=4) }}"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -109,6 +110,12 @@
         #wallet-topup { scroll-margin-top: 88px; }
         #wallet-topup:target { outline: 2px solid var(--gold); outline-offset: 4px; }
         .btn.block { width: 100%; }
+        .withdrawal-dialog { width: min(94vw, 430px); max-height: 90dvh; padding: 20px; border: 1px solid var(--border, #45516a); border-radius: 16px; background: #141a2a; color: var(--text); }
+        .withdrawal-dialog::backdrop { background: rgba(3, 5, 12, .72); }
+        .withdrawal-dialog h2 { margin-top: 0; }
+        .withdrawal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+        .withdrawal-history { padding-left: 1rem; }
+        .withdrawal-history li { margin-bottom: .45rem; }
         .btn:disabled { opacity: .55; cursor: not-allowed; }
         .info-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--card-border); font-size: .92rem; }
         .info-row span { color: var(--muted); }
@@ -489,6 +496,46 @@
                         <div class="upload-file">Real wallet top-ups are currently paused.</div>
                     {% endif %}
                 </div>
+                <div class="upload-block" id="wallet-withdrawal">
+                    <h3>Withdraw from real wallet</h3>
+                    <p class="upload-file">Available to withdraw: <strong data-withdrawable-summary>{{ format_szl(withdrawable_cents) }}</strong></p>
+                    <p class="upload-file">Withdrawals are not instant and may be delayed. Processing hours are {{ withdrawal_hours }}.</p>
+                    {% if user.is_active %}
+                    <button class="btn gold" type="button" id="openWithdrawalDialog" aria-haspopup="dialog" aria-controls="withdrawalDialog">Withdraw</button>
+                    <dialog class="withdrawal-dialog" id="withdrawalDialog" aria-labelledby="withdrawalTitle"
+                            data-status-url="{{ url_for('user.wallet_withdraw_status') }}">
+                        <h2 id="withdrawalTitle">Request a withdrawal</h2>
+                        <div class="info-row"><span>Real balance</span><strong id="withdrawalRealBalance">E{{ '%.2f'|format(player.real_balance or 0) }}</strong></div>
+                        <div class="info-row"><span>Available to withdraw</span><strong id="withdrawalEligibleBalance">{{ format_szl(withdrawable_cents) }}</strong></div>
+                        <p class="upload-file" id="withdrawalHours">Withdrawals are not instant and may be delayed. Processing hours are {{ withdrawal_hours }}. We reserve the amount while your request is open. Payouts are queued while mobile money disbursements are being set up.</p>
+                        <p class="upload-file" id="withdrawalBalanceStatus" role="status"></p>
+                        <form method="post" action="{{ url_for('user.wallet_withdraw') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="request_token" value="{{ withdrawal_token }}">
+                            <label class="form-label" for="withdrawalAmount">Amount (SZL)</label>
+                            <input class="form-control" id="withdrawalAmount" name="amount" type="number" inputmode="decimal"
+                                   min="0.01" max="{{ '%.2f'|format(withdrawable_cents / 100) }}" step="0.01"
+                                   aria-describedby="withdrawalHours withdrawalBalanceStatus" required>
+                            <div class="withdrawal-actions">
+                                <button class="btn gold" type="submit" id="submitWithdrawal" {% if not withdrawable_cents %}disabled{% endif %}>Submit request</button>
+                                <button class="btn" type="button" id="closeWithdrawalDialog">Cancel</button>
+                            </div>
+                        </form>
+                    </dialog>
+                    {% endif %}
+                    {% if withdrawal_history %}
+                    <h4>Recent withdrawal requests</h4>
+                    <ul class="withdrawal-history">
+                        {% for withdrawal in withdrawal_history %}
+                        <li>
+                            <strong>#{{ withdrawal.id }} · {{ format_szl(withdrawal.amount_cents) }} · {{ withdrawal_labels.get(withdrawal.status, withdrawal.status) }}</strong>
+                            <span class="upload-file">{{ format_sast(withdrawal.created_at) }}</span>
+                            {% if withdrawal.status == 'rejected' and withdrawal.review_note %}<br>{{ withdrawal.review_note }}{% endif %}
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+                </div>
             </section>
 
             {% if config.PILOT_MODE %}
@@ -780,7 +827,11 @@
                                     {% endif %}
                                 </td>
                                 <td>
-                                    {% if tx.payment_environment and tx.status in ('initiated', 'pending', 'processing') %}
+                                    {% if tx.transaction_type == 'withdrawal' %}
+                                        {{ {'pending': 'Reserved', 'failed': 'Declined', 'completed': 'Paid'}.get(tx.status, tx.status|title) }}
+                                    {% elif tx.transaction_type == 'withdrawal_release' %}
+                                        Returned to wallet
+                                    {% elif tx.payment_environment and tx.status in ('initiated', 'pending', 'processing') %}
                                         Awaiting confirmation
                                     {% elif tx.payment_environment or tx.status == 'completed' %}
                                         {{ tx.status|default('Unknown', true)|title }}

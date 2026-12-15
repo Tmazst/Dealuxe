@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wallet withdrawals · Dealuxe Admin</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body { margin: 0; background: #f7f8fb; color: #202633; font: 1rem/1.5 system-ui, sans-serif; }
+        main { max-width: 1150px; margin: auto; padding: 1rem; }
+        a { color: #134a92; }
+        h1 { margin: .25rem 0; }
+        .queue { overflow-x: auto; margin: 1rem 0; background: white; border: 1px solid #dfe5ef; border-radius: .75rem; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: .65rem; border-bottom: 1px solid #dfe5ef; text-align: left; vertical-align: top; }
+        thead { background: #edf4fe; }
+        form { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+        td form + form { margin-top: .5rem; }
+        input, select, button { padding: .4rem; min-height: 38px; font: inherit; }
+        .amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .notice { padding: .65rem; background: #edf4fe; }
+        .error { padding: .65rem; background: #fff0ef; color: #801d23; }
+        .pagination { display: flex; flex-wrap: wrap; gap: .75rem; }
+    </style>
+</head>
+<body>
+<main>
+    <a href="{{ url_for('admin.admin') }}">Back to admin dashboard</a>
+    <h1>Wallet withdrawals</h1>
+    <p>Funds are reserved until a request is declined or a payout is confirmed. MojaPOS disbursements are currently unavailable. Processing hours are {{ processing_hours }}.</p>
+    {% for category, message in get_flashed_messages(with_categories=true, category_filter=['withdrawal-error', 'withdrawal-success']) %}
+    <p class="{{ 'error' if category == 'withdrawal-error' else 'notice' }}" role="status">{{ message }}</p>
+    {% endfor %}
+    <form method="get">
+        <label for="status">Status</label>
+        <select name="status" id="status">
+            <option value="open"{% if status_filter == 'open' %} selected{% endif %}>Open requests</option>
+            <option value=""{% if status_filter == '' %} selected{% endif %}>All requests</option>
+            {% for status, label in labels.items() %}
+            <option value="{{ status }}"{% if status_filter == status %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit">Show</button>
+    </form>
+
+    {% if queue.items %}
+    <div class="queue">
+        <table aria-label="Player withdrawal requests">
+            <thead>
+                <tr><th scope="col">Request</th><th scope="col">Player</th><th scope="col">Amount</th><th scope="col">MoMo account</th><th scope="col">Status</th>{% if can_review %}<th scope="col">Actions</th>{% endif %}</tr>
+            </thead>
+            <tbody>
+                {% for entry in queue.items %}
+                <tr>
+                    <th scope="row">#{{ entry.id }}<br><small>{{ format_sast(entry.created_at) }}</small></th>
+                    <td>{{ entry.player.user.username if entry.player.user else ('Wallet #' ~ entry.player_id) }}</td>
+                    <td class="amount">{{ format_szl(entry.amount_cents) }}</td>
+                    <td>{{ 'Ends in ' ~ entry.mobile_number[-4:] if entry.mobile_number else 'Needs confirmation' }}</td>
+                    <td>
+                        {{ labels.get(entry.status, entry.status) }}
+                        {% if entry.review_note %}<br><small>{{ entry.review_note }}</small>{% endif %}
+                    </td>
+                    {% if can_review %}
+                    <td>
+                        {% if entry.status == 'pending_review' %}
+                        <form method="post" action="{{ url_for('admin.review_wallet_withdrawal', withdrawal_id=entry.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" name="decision" value="review">Mark reviewed</button>
+                        </form>
+                        {% endif %}
+                        {% if entry.status in ('pending_review', 'awaiting_payout') %}
+                        <form method="post" action="{{ url_for('admin.review_wallet_withdrawal', withdrawal_id=entry.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <label for="reason-{{ entry.id }}">Reason to decline</label>
+                            <input id="reason-{{ entry.id }}" name="reason" maxlength="255" required>
+                            <button type="submit" name="decision" value="reject">Decline and release</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p>No withdrawal requests match this filter.</p>
+    {% endif %}
+    {% if queue.has_prev or queue.has_next %}
+    <nav class="pagination" aria-label="Withdrawal pages">
+        {% if queue.has_prev %}<a href="{{ url_for('admin.wallet_withdrawals', status=status_filter, page=queue.prev_num) }}">Previous</a>{% endif %}
+        {% if queue.has_next %}<a href="{{ url_for('admin.wallet_withdrawals', status=status_filter, page=queue.next_num) }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+</main>
+</body>
+</html>

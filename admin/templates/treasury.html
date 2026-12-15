@@ -62,6 +62,12 @@
                 <p class="amount">{{ format_szl(topups.pending_cents) }}</p>
                 <p class="muted">{{ topups.pending_count }} open live top-up requests.</p>
             </section>
+            <section class="panel">
+                <h3>Reserved withdrawals</h3>
+                <p class="amount">{{ format_szl(reserved_cents) }}</p>
+                <p class="muted">{{ reserved_count }} open requests. Dealuxe still owes these funds to players.</p>
+                <a href="{{ url_for('admin.wallet_withdrawals') }}">View withdrawal queue</a>
+            </section>
         </div>
         <details id="player-wallets" class="panel wallet-balances"{% if wallets_expanded %} open{% endif %}>
             <summary>Player real-wallet balances</summary>

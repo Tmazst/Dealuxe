@@ -895,6 +895,7 @@ TX_ENTRY_FEE = 'entry_fee'        # Player paid to join a tournament (debit)
 TX_PRIZE_AWARD = 'prize_award'    # Tournament prize credited to the wallet
 TX_REFUND = 'refund'              # Tournament entry refunded
 TX_WITHDRAWAL = 'withdrawal'      # Wallet withdrawal / payout
+TX_WITHDRAWAL_RELEASE = 'withdrawal_release'
 TX_WALLET_TOPUP = 'wallet_topup'  # Player loaded funds into the wallet
 TX_BET = 'bet'                    # Versus stake (v1 practice)
 TX_WIN = 'win'                    # Versus winnings (v1 practice)
@@ -1718,6 +1719,30 @@ class GatewayBalanceSnapshot(db.Model):
     recorded_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'))
 
     recorder = db.relationship('User')
+
+
+class WalletWithdrawal(db.Model):
+    """A reserved real-wallet cash-out awaiting an external payout."""
+    __tablename__ = 'wallet_withdrawals'
+    __table_args__ = (
+        db.Index('ix_wallet_withdrawal_status', 'status', 'id'),
+        db.Index('ix_wallet_withdrawal_player', 'player_id', 'id'),
+        db.CheckConstraint('amount_cents > 0', name='ck_wallet_withdrawal_amount'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    player_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=False)
+    transaction_id = db.Column(db.Integer, db.ForeignKey('transactions.id'), nullable=False, unique=True)
+    amount_cents = db.Column(db.BigInteger, nullable=False)
+    mobile_number = db.Column(db.String(20), nullable=True)
+    status = db.Column(db.String(24), nullable=False, default='pending_review')
+    created_at = db.Column(PRECISE_DATETIME, nullable=False, default=datetime.utcnow)
+    reviewed_at = db.Column(PRECISE_DATETIME, nullable=True)
+    reviewed_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'))
+    review_note = db.Column(db.String(255), nullable=True)
+
+    player = db.relationship('Player')
+    transaction = db.relationship('Transaction')
 
 
 class AdminAuditLog(db.Model):

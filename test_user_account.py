@@ -4,6 +4,7 @@ KYC / ID photo uploads, protected file serving, and wallet top-up controls.
 """
 import io
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ os.environ['ENV'] = 'development'
 
 from app import app
 from database import db, User, Player, Transaction, TX_PROMOTIONAL_CREDIT, TX_WALLET_TOPUP, get_player_by_user_id
+from database import GameRoom, Tournament, TournamentMatch, TournamentParticipant, WalletWithdrawal
 from services.contact_validator import ContactValidationError, ContactValidator
 
 
@@ -103,6 +105,168 @@ class TestUserAccount(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn(b'My Account', r.data)
         self.assertIn(b'+26876000000', r.data)
+
+    def _seed_paid_wallet_match(self):
+        player = self.user.player
+        now = datetime.utcnow()
+        tournament = Tournament(
+            creator_id=self.other.id, tournament_code='PAID-TEST', tournament_name='Paid fixture', tournament_type='standard',
+            status='in_progress', max_players=4, entry_fee=20,
+        )
+        db.session.add(tournament)
+        db.session.flush()
+        started = now - timedelta(minutes=10)
+        room = GameRoom(
+            room_code='WDR-TEST', game_id='test-withdrawal-game',
+            player1_id=self.user.id, player2_id=self.other.id,
+            tournament_id=tournament.id, is_tournament_game=True, status='in_progress',
+            started_at=started,
+        )
+        db.session.add(room)
+        db.session.flush()
+        match = TournamentMatch(
+            tournament_id=tournament.id, bracket_id=1, game_room_id=room.id,
+            player1_id=self.user.id, player2_id=self.other.id, status='in_progress',
+            started_at=started,
+        )
+        db.session.add_all([
+            match,
+            TournamentParticipant(
+                tournament_id=tournament.id, user_id=self.user.id, paid_amount=20,
+                payment_method='wallet', payment_status='completed',
+            ),
+            Transaction(
+                player_id=player.id, transaction_type=TX_WALLET_TOPUP, amount=100, status='completed',
+                gateway_transaction_id='live-test-100', payment_environment='LIVE',
+                balance_type='real', balance_before=0, balance_after=100,
+                created_at=now - timedelta(minutes=30), reconciled_at=now - timedelta(minutes=29),
+            ),
+            Transaction(
+                player_id=player.id, transaction_type='entry_fee', amount=20, status='completed',
+                tournament_id=tournament.id, balance_type='real', balance_before=100,
+                balance_after=80, created_at=now - timedelta(minutes=20),
+            ),
+        ])
+        player.real_balance = 80
+        db.session.commit()
+        return match, room
+
+    @staticmethod
+    def _csrf_token(response):
+        return re.search(rb'name="csrf_token" value="([^"]+)"', response.data).group(1).decode()
+
+    def test_withdrawal_uses_played_deposits_and_keeps_new_topups_locked(self):
+        match, room = self._seed_paid_wallet_match()
+        self._login(self.user)
+        response = self.client.get('/account')
+        self.assertIn(b'Request a withdrawal', response.data)
+        self.assertIn('08:00–17:00 SAST'.encode(), response.data)
+        self.assertEqual(self.client.get('/account/withdraw/status').json['withdrawable_cents'], 0)
+        forfeit_time = datetime.utcnow() - timedelta(minutes=4)
+        match.completed_at = room.completed_at = forfeit_time
+        match.status = room.status = 'completed'
+        match.win_type = 'no_show'
+        match.winner_id = room.winner_id = self.other.id
+        match.loser_id = self.user.id
+        db.session.commit()
+        self.assertEqual(self.client.get('/account/withdraw/status').json['withdrawable_cents'], 0)
+        match.win_type = 'normal'
+        db.session.commit()
+        self.assertEqual(self.client.get('/account/withdraw/status').json['withdrawable_cents'], 8000)
+
+        with app.app_context():
+            player = get_player_by_user_id(self.user.id)
+            player.real_balance = 140
+            db.session.add_all([
+                Transaction(
+                    player_id=player.id, transaction_type='prize_award', amount=50, status='completed',
+                    tournament_id=match.tournament_id, balance_type='real', balance_before=80,
+                    balance_after=130, created_at=datetime.utcnow() - timedelta(minutes=2),
+                ),
+                Transaction(
+                    player_id=player.id, transaction_type=TX_WALLET_TOPUP, amount=10, status='completed',
+                    gateway_transaction_id='live-new-10', payment_environment='LIVE',
+                    balance_type='real', balance_before=130, balance_after=140,
+                    created_at=datetime.utcnow() - timedelta(minutes=1),
+                ),
+            ])
+            db.session.commit()
+        balance = self.client.get('/account/withdraw/status')
+        self.assertEqual(balance.json['real_balance'], 'E140.00')
+        self.assertEqual(balance.json['withdrawable_cents'], 13000)
+        self.assertEqual(balance.headers['Cache-Control'], 'no-store')
+
+    def test_refunded_entry_does_not_unlock_a_deposit(self):
+        match, room = self._seed_paid_wallet_match()
+        participant = TournamentParticipant.query.filter_by(
+            user_id=self.user.id, tournament_id=match.tournament_id,
+        ).one()
+        participant.payment_status = 'refunded'
+        player = self.user.player
+        player.real_balance = 100
+        db.session.add(Transaction(
+            player_id=player.id, transaction_type='refund', amount=20, status='completed',
+            tournament_id=match.tournament_id, balance_type='real',
+            balance_before=80, balance_after=100,
+        ))
+        db.session.commit()
+        self._login(self.user)
+        balance = self.client.get('/account/withdraw/status').json
+        self.assertEqual(balance['real_balance'], 'E100.00')
+        self.assertEqual(balance['withdrawable_cents'], 0)
+
+    def test_withdrawal_request_is_reserved_once_reviewed_and_declined(self):
+        match, room = self._seed_paid_wallet_match()
+        match.completed_at = room.completed_at = datetime.utcnow() - timedelta(minutes=1)
+        match.status = room.status = 'completed'
+        match.win_type = 'normal'
+        match.winner_id = room.winner_id = self.other.id
+        match.loser_id = self.user.id
+        self.other.is_super_admin = True
+        db.session.commit()
+        self.assertEqual(self.client.post('/account/withdraw').status_code, 302)
+        self._login(self.user)
+        self.assertEqual(self.client.post('/account/withdraw', data={}).status_code, 400)
+        page = self.client.get('/account')
+        csrf = self._csrf_token(page)
+        token = re.search(rb'name="request_token" value="([a-f0-9]+)"', page.data).group(1).decode()
+        form = {'amount': '30.25', 'request_token': token, 'csrf_token': csrf}
+        with patch('services.payment_service.MojaPOSService._make_request', side_effect=AssertionError('No live payout')):
+            overdraw = self.client.post('/account/withdraw', data={**form, 'amount': '80.01'}, follow_redirects=True)
+            self.assertIn(b'exceeds your balance eligible', overdraw.data)
+            for _ in range(2):
+                result = self.client.post('/account/withdraw', data=form, follow_redirects=True)
+                self.assertIn(b'Withdrawal #1 recorded', result.data)
+
+        withdrawal = WalletWithdrawal.query.one()
+        self.assertEqual(withdrawal.amount_cents, 3025)
+        self.assertEqual(withdrawal.transaction.amount, -30.25)
+        self.assertEqual(withdrawal.mobile_number, '26876000000')
+        self.assertEqual(self.client.get('/account/withdraw/status').json['withdrawable_cents'], 4975)
+        self.assertEqual(self.client.get('/api/admin/withdrawals').status_code, 403)
+        action_url = f'/api/admin/withdrawals/{withdrawal.id}/review'
+        self._login(self.other)
+        # A real request gets a fresh app context. This fixture keeps one open
+        # across requests, so avoid reusing the previous user's cached token.
+        with app.app_context():
+            queue = self.client.get('/api/admin/withdrawals')
+        self.assertIn(b'E30.25', queue.data)
+        self.assertIn(b'alice', queue.data)
+        self.assertNotIn(b'26876000000', queue.data)
+        admin_form = {'csrf_token': self._csrf_token(queue)}
+        self.assertEqual(self.client.post(action_url, data={**admin_form, 'decision': 'review'}).status_code, 303)
+        self.assertEqual(db.session.get(WalletWithdrawal, withdrawal.id).status, 'awaiting_payout')
+        for _ in range(2):
+            self.assertEqual(self.client.post(action_url, data={
+                **admin_form, 'decision': 'reject', 'reason': 'Destination could not be verified',
+            }).status_code, 303)
+        self.assertEqual(Transaction.query.filter_by(transaction_type='withdrawal_release').count(), 1)
+        self.assertEqual(self.user.player.real_balance, 80)
+        self._login(self.user)
+        self.assertEqual(self.client.get('/account/withdraw/status').json['withdrawable_cents'], 8000)
+        history = self.client.get('/account')
+        self.assertIn(b'Declined', history.data)
+        self.assertIn(b'Destination could not be verified', history.data)
 
     def test_existing_player_claims_50_credits_once_for_30_days(self):
         self._login(self.user)

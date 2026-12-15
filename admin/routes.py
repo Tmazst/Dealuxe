@@ -68,6 +68,10 @@ from services.treasury import (
     format_sast, format_szl, live_topup_summary, manual_snapshot, merchant_scope, merchant_snapshots,
     wallet_overview,
 )
+from services.wallet_withdrawals import (
+    WITHDRAWAL_HOURS, WITHDRAWAL_LABELS, reserved_withdrawal_summary,
+    review_withdrawal, withdrawal_queue,
+)
 from hybrid.match_chat_push import push_enabled, send_broadcast_push, send_user_push
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin', template_folder='templates')
@@ -168,16 +172,65 @@ def treasury():
                 flash('MojaPOS balance snapshot recorded.', 'treasury')
                 return redirect(url_for('admin.treasury'), code=303)
 
+    reserved_cents, reserved_count = reserved_withdrawal_summary()
     response = make_response(render_template(
         'treasury.html', scope=scope, snapshots=merchant_snapshots(scope),
         wallets=wallet_overview(request.args.get('wallet_page', 1, type=int)),
         wallets_expanded='wallet_page' in request.args,
         topups=live_topup_summary(),
+        reserved_cents=reserved_cents, reserved_count=reserved_count,
         can_record=operator.is_super_admin, fields=request.form, error=error,
         format_szl=format_szl, format_sast=format_sast,
     ), status)
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@admin_bp.get('/withdrawals')
+@admin_required
+def wallet_withdrawals():
+    operator = db.session.get(User, session['user_id'])
+    if not operator.is_active:
+        return jsonify({'error': 'Admin privileges required'}), 403
+    status = request.args.get('status', 'open')
+    if status not in {*WITHDRAWAL_LABELS, 'open', ''}:
+        return jsonify({'error': 'Invalid withdrawal status'}), 400
+    response = make_response(render_template(
+        'wallet_withdrawals.html',
+        queue=withdrawal_queue(status, max(1, request.args.get('page', 1, type=int))),
+        status_filter=status, labels=WITHDRAWAL_LABELS, processing_hours=WITHDRAWAL_HOURS,
+        can_review=operator.is_super_admin, format_szl=format_szl, format_sast=format_sast,
+    ))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@admin_bp.post('/withdrawals/<int:withdrawal_id>/review')
+@admin_required
+def review_wallet_withdrawal(withdrawal_id):
+    operator = db.session.get(User, session['user_id'])
+    if not (operator.is_active and operator.is_super_admin):
+        return jsonify({'error': 'Super admin privileges required'}), 403
+    try:
+        validate_csrf(
+            request.form.get('csrf_token'),
+            time_limit=current_app.config.get('CSRF_TOKEN_TIME_LIMIT_SECONDS', 3600),
+        )
+    except ValidationError:
+        return jsonify({'error': 'Invalid or expired security token'}), 400
+    decision = request.form.get('decision')
+    try:
+        review_withdrawal(withdrawal_id, operator.id, decision, request.form.get('reason', '').strip())
+    except LookupError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 404
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), 'withdrawal-error')
+    else:
+        message = 'Request reviewed and awaiting payout.' if decision == 'review' else 'Request declined and funds returned to the wallet.'
+        flash(message, 'withdrawal-success')
+    return redirect(url_for('admin.wallet_withdrawals'), code=303)
 
 
 @admin_bp.get('/live')
