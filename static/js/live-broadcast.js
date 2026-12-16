@@ -428,6 +428,10 @@
             trail_value:payload.trail_value, status:payload.status} : null);
         window.advancedGameUI?.sync({state: payload, player, playerSeat, room: payload.room_code,
             turnDeadline: payload.turn_deadline, gameSocket: socket, arena: true});
+        window.activeGameRollUI?.sync({state: payload, playerSeat, room: payload.room_code,
+            gameSocket: socket});
+        window.gameOfficial?.showRollNotice({state: payload, socket, player: payload.player,
+            room: payload.room_code});
         document.body.classList.toggle('animations-off', payload.settings.animations_enabled === false);
         syncAudioButton();
         if ((!sameMatch && payload.scene === 'intro')

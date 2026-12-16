@@ -440,8 +440,10 @@ def get_live_payload(manager, *, player_id=None, tournament_id=None):
                     )
                 )
             )
+            viewer_user = db.session.get(User, player_id)
             payload['player'] = {
                 'seat': viewer_seat,
+                'roll_notice_acknowledged': bool(viewer_user and viewer_user.roll_notice_acknowledged_at),
                 'hand': arena_hand(player_state, viewer_seat),
                 'turn_token': live_turn_token(room, player_state, viewer_seat) if can_play else None,
                 'claim_token': live_turn_token(room, player_state, viewer_seat) if can_claim else None,

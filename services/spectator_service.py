@@ -309,6 +309,11 @@ def _snapshot(room, manager, previous, state=None):
         'table_move': previous.get('table_move'),
         'winner_index': winner_index,
         'turn_deadline': _utc(room.turn_deadline) if room.status == 'in_progress' and available else None,
+        'active_roll': ({
+            'status': room.active_roll_status,
+            'requester_seat': 0 if room.active_roll_requested_by == room.player1_id else 1,
+            'deadline': _utc(room.active_roll_deadline),
+        } if room.status == 'in_progress' and room.active_roll_status else None),
         'events': previous.get('events', [])[-12:],
         'version': max(time.time_ns() // 1000, previous.get('version', 0) + 1),
         'updated_at': _utc(datetime.utcnow()),

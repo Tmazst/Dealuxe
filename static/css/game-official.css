@@ -1,10 +1,8 @@
-.game-official-backdrop[hidden], .game-official-penalty[hidden] { display: none; }
+.game-official-backdrop[hidden], .game-official-penalty[hidden], .game-official-close[hidden], .game-official-later[hidden] { display: none; }
 .game-official-backdrop {
     position: fixed;
     inset: 0;
     box-sizing: border-box;
-    width: 100vw;
-    height: 100dvh;
     z-index: 10000;
     display: grid;
     place-items: center;
@@ -73,5 +71,17 @@
     color: #24113d;
     font: inherit;
     font-weight: 800;
+    cursor: pointer;
+}
+.game-official-later {
+    width: 100%;
+    min-height: 44px;
+    margin-bottom: 8px;
+    border: 1px solid #f5ca67;
+    border-radius: 10px;
+    background: transparent;
+    color: #f5ca67;
+    font: inherit;
+    font-weight: 700;
     cursor: pointer;
 }

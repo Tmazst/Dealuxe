@@ -348,6 +348,10 @@ if (socket) {
             } catch (e) {}
             window.advancedGameUI?.sync({state: data.state, playerSeat: data.your_player_index,
                 room: data.room_code, turnDeadline: data.turn_deadline, gameSocket: socket});
+            window.activeGameRollUI?.sync({state: data.state, playerSeat: data.your_player_index,
+                room: data.room_code, gameSocket: socket});
+            window.gameOfficial?.showRollNotice({state: data.state, socket, room: data.room_code,
+                player: {roll_notice_acknowledged: data.state.roll_notice_acknowledged}});
         } else {
             // Not on game page - fallback to redirect behavior
             try { window.location.href = '/game/' + data.room_code; } catch (e) { console.error(e); }
@@ -441,6 +445,11 @@ if (socket) {
             window.currentMultiplayer.turn_deadline = payload.turn_deadline;
             window.advancedGameUI?.sync({state: payload.game_state, playerSeat: payload.player_index,
                 room: window.currentMultiplayer.room_code, turnDeadline: payload.turn_deadline, gameSocket: socket});
+            window.activeGameRollUI?.sync({state: payload.game_state, playerSeat: payload.player_index,
+                room: window.currentMultiplayer.room_code, gameSocket: socket});
+            window.gameOfficial?.showRollNotice({state: payload.game_state, socket,
+                room: window.currentMultiplayer.room_code,
+                player: {roll_notice_acknowledged: payload.game_state.roll_notice_acknowledged}});
             updateMatchupNames(payload.your_username, payload.opponent_username);
             updateMatchupCredits(payload.your_credit, payload.opponent_credit);
             // Start/stop the turn countdown timer
@@ -521,6 +530,7 @@ if (socket) {
 
     // Show game-over modal on both clients simultaneously (multiplayer)
     socket.on('game_over', function(data) {
+        window.activeGameRollUI?.hide();
         if (typeof stopTurnCountdown === 'function') stopTurnCountdown();
         console.debug('[multiplayer-client] game_over', data);
         if (!isGamePage()) return;

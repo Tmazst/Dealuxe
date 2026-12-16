@@ -364,7 +364,7 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
             self.assertEqual(roll.status, 'resolved')
             self.assertEqual(roll.winner_id, p1)
 
-    def test_roll_rejected_when_opponent_connected(self):
+    def test_prestart_roll_rejected_after_match_starts(self):
         tid, match_id, p1, p2 = self._build_full_tournament()
         with self.app_context:
             from controllers.tournament_controller import start_tournament_match_helper
@@ -377,8 +377,8 @@ class TestTournamentSchedulingAndRoll(unittest.TestCase):
 
         self._login(next(u for u in self.users if u.id == p1))
         r = self.client.post(f'/api/tournaments/{tid}/matches/{match_id}/roll')
-        self.assertEqual(r.status_code, 400)
-        self.assertIn('online', r.get_json()['error'])
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('started', r.get_json()['error'])
 
 
 if __name__ == '__main__':

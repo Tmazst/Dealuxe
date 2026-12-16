@@ -21,20 +21,55 @@ from services.spectator_service import (
 )
 from services.live_broadcast_service import LIVE_CHANNEL, assigned_arena_player_seat, live_turn_token
 from services.player_credit_rank_service import player_identities
+from game.rules import is_winner
 
 
 # In-memory room cache for fast access
 active_rooms = {}  # room_code -> {game_manager_ref, player_sockets, etc.}
 _missing_game_last_log = {}  # room id -> last warning; orphaned DB rows need separate review
+ACTIVE_ROLL_OFFER_SECONDS = 30
+ACTIVE_ROLL_GRACE_SECONDS = 180
 
 
 def live_player_state(state, player_index, room=None):
     payload = masked_player_state(state, player_index)
     if room is not None:
         payload['claim_deadline'] = room.claim_deadline.isoformat() + 'Z' if room.claim_deadline else None
+        payload['active_roll'] = active_roll_payload(room)
+        player_id = (room.player1_id, room.player2_id)[player_index]
+        player = db.session.get(User, player_id) if player_id else None
+        payload['roll_notice_acknowledged'] = bool(player and player.roll_notice_acknowledged_at)
     payload['ui_log'] = state.get('ui_log', [])
     payload['attack_pile'] = [state['attack_card']] if state.get('attack_card') else []
     return payload
+
+
+def active_roll_payload(room):
+    if not room.active_roll_status:
+        return None
+    return {
+        'status': room.active_roll_status,
+        'requester_seat': 0 if room.active_roll_requested_by == room.player1_id else 1,
+        'deadline': room.active_roll_deadline.isoformat() + 'Z' if room.active_roll_deadline else None,
+    }
+
+
+def clear_active_roll(room):
+    room.active_roll_status = None
+    room.active_roll_requested_by = None
+    room.active_roll_deadline = None
+
+
+def broadcast_active_roll(socketio, room, state, action):
+    publish_spectator_update(socketio, room, state, action=action)
+    for seat, pid in enumerate((room.player1_id, room.player2_id)):
+        socketio.emit('game_update', {
+            'game_state': live_player_state(state, seat, room), 'player_index': seat,
+            'is_my_turn': state['turn_actor'] == seat, 'action': action,
+            'result': {'ok': True},
+            'turn_deadline': room.turn_deadline.isoformat() if room.turn_deadline else None,
+            'bet_total': (room.bet_amount or 0) * 2,
+        }, room=f'user_{pid}')
 
 
 def generate_room_code():
@@ -669,7 +704,13 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             if state.get('claim_eligible') == state.get('attacker'):
                 _auto_play_expired_room(socketio, game_manager, room, datetime.utcnow())
                 return {'error': 'The claim window has ended. Refresh your move.'}
+            if action_type == 'claim':
+                return {'error': 'The claim window has ended. Refresh your move.'}
             room.claim_deadline = None
+        if (action_type == 'claim' and state.get('game_level') == 2
+                and state.get('phase') == 'DEFENSE' and
+                (room.claim_deadline is None or room.claim_deadline <= datetime.utcnow())):
+            return {'error': 'The claim window has ended. Refresh your move.'}
         if 'live_turn_token' in data and data['live_turn_token'] != live_turn_token(room, state, player_index):
             return {'error': 'The turn changed. Choose your cards again.'}
 
@@ -797,6 +838,9 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             print(f"[MULTIPLAYER] Failed to persist move: {e}")
 
         result_data = action_result_data(result)
+        if (room.active_roll_status and not result_data.get('error')
+                and not result_data.get('penalty') and action_type in {'defend', 'draw'}):
+            clear_active_roll(room)
         # Rejected moves keep the current turn's original deadline.
         next_actor = state['turn_actor']
         _record_official_event(room, state)
@@ -882,6 +926,49 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         }, room=f"user_{opponent_id}")
         
         emit('pause_request_sent', {'message': 'Waiting for opponent approval...'})
+
+    @socketio.on('active_roll_decision')
+    def handle_active_roll_decision(data=None):
+        if not isinstance(data, dict):
+            return {'error': 'Invalid roll decision'}
+        user_id = session.get('user_id')
+        room_code = (data or {}).get('room_code')
+        room = GameRoom.query.filter_by(room_code=room_code).populate_existing().with_for_update().first()
+        if (not room or room.status != 'in_progress' or room.bet_type == 'real'
+                or room.active_roll_status != 'offered' or room.active_roll_requested_by != user_id
+                or not room.active_roll_deadline or datetime.utcnow() >= room.active_roll_deadline):
+            return {'error': 'This roll offer is no longer available'}
+        try:
+            engine = game_manager.get_game(room.game_id)
+        except KeyError:
+            return {'error': 'Game state is temporarily unavailable'}
+        state = engine.get_state()
+        seat = 0 if user_id == room.player1_id else 1
+        if state.get('phase') != 'DEFENSE' or state.get('attacker') != seat or not state.get('attack_card'):
+            return {'error': 'The attack is no longer awaiting a response'}
+        if (data or {}).get('accept') is True:
+            room.active_roll_status = 'rolling'
+            room.active_roll_deadline = datetime.utcnow() + timedelta(seconds=ACTIVE_ROLL_GRACE_SECONDS)
+            room.turn_deadline = room.active_roll_deadline
+            action = 'active_roll_started'
+        else:
+            clear_active_roll(room)
+            room.turn_deadline = datetime.utcnow()
+            action = 'active_roll_declined'
+        db.session.commit()
+        broadcast_active_roll(socketio, room, state, action)
+        return {'ok': True}
+
+    @socketio.on('acknowledge_roll_notice')
+    def handle_acknowledge_roll_notice(data=None):
+        user_id = session.get('user_id')
+        user = db.session.get(User, user_id) if user_id else None
+        if not user or not authenticated_session_is_valid(user):
+            return {'error': 'Authentication required'}
+        if not user.roll_notice_acknowledged_at:
+            user.roll_notice_acknowledged_at = datetime.utcnow()
+            db.session.commit()
+        return {'ok': True}
     
     
     @socketio.on('approve_pause')
@@ -1189,6 +1276,46 @@ def _auto_play_expired_room(socketio, game_manager, room, now):
                 'turn_deadline': room.turn_deadline.isoformat(),
                 'bet_total': (room.bet_amount or 0) * 2,
             }, room=f'user_{pid}')
+        return
+
+    if room.active_roll_status == 'rolling' and turn_expired:
+        seat = 0 if room.active_roll_requested_by == room.player1_id else 1
+        if state.get('phase') != 'DEFENSE' or state.get('attacker') != seat or not state.get('attack_card'):
+            clear_active_roll(room)
+            db.session.commit()
+            return
+        engine.state.game_over = True
+        engine.state.winner = seat
+        engine.state.phase = 'GAME_OVER'
+        engine._log(f'[ENGINE] Player {seat} wins by NO SHOW WIN')
+        game_manager.update_game(room.game_id, engine)
+        state = engine.get_state()
+        state['win_type'] = 'no_show'
+        clear_active_roll(room)
+        room.turn_deadline = None
+        room.claim_deadline = None
+        db.session.commit()
+        handle_game_over(room, state, socketio)
+        return
+
+    offer_expired = room.active_roll_status == 'offered' and turn_expired
+    if offer_expired:
+        clear_active_roll(room)
+        # The offer expired. The ordinary timeout below resolves the attack.
+
+    if (turn_expired and not offer_expired and not room.active_roll_status and state['phase'] == 'DEFENSE'
+            and state.get('attack_card') and not state.get('claim_submitted')
+            and state.get('claim_eligible') != state.get('attacker')
+            and not (state.get('game_level') == 1 and is_winner(engine.players[state['attacker']]))
+            and (room.player1_connected if state['attacker'] == 0 else room.player2_connected)
+            and not (room.player2_connected if state['defender'] == 1 else room.player1_connected)
+            and room.active_roll_requested_by is None):
+        room.active_roll_status = 'offered'
+        room.active_roll_requested_by = (room.player1_id, room.player2_id)[state['attacker']]
+        room.active_roll_deadline = now + timedelta(seconds=ACTIVE_ROLL_OFFER_SECONDS)
+        room.turn_deadline = room.active_roll_deadline
+        db.session.commit()
+        broadcast_active_roll(socketio, room, state, 'active_roll_offered')
         return
 
     player_index = state['turn_actor']

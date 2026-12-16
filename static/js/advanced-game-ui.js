@@ -40,6 +40,7 @@
         const remaining = secondsLeft();
         const awaitingDefense = claimState.claim_submitted && claimState.phase === 'DEFENSE';
         const responseRemaining = responseDeadline ? Math.max(0, Math.ceil((responseDeadline - Date.now()) / 1000)) : 0;
+        const claimRemaining = claimState.phase === 'CLAIM' ? responseRemaining : remaining;
         if (claimFrame) claimFrame.hidden = !awaitingDefense;
         if (claimIndicator) {
             claimIndicator.hidden = !awaitingDefense;
@@ -48,13 +49,15 @@
                 : `Win claimed! Defend within ${responseRemaining}s`;
         }
         if (claimButton && !claimButton.hidden) {
-            if (pendingClaim) claimButton.textContent = 'Sending claim...';
+            if (!pendingClaim && !awaitingDefense && claimRemaining === 0) {
+                claimButton.hidden = true;
+            } else if (pendingClaim) claimButton.textContent = 'Sending claim...';
             else if (awaitingDefense && claimState.claim_eligible === seat)
                 claimButton.textContent = `Claimed - ${responseRemaining}s`;
-            else if (claimState.phase === 'DEFENSE' && claimState.attacker === seat && remaining > 0)
-                claimButton.textContent = `Claim win - ${remaining}s`;
-            else if (claimState.claim_eligible === seat && claimState.phase === 'CLAIM')
-                claimButton.textContent = `Claim win - ${remaining}s`;
+            else if (claimState.phase === 'DEFENSE' && claimState.attacker === seat)
+                claimButton.textContent = `Claim win - ${claimRemaining}s`;
+            else if (claimState.phase === 'CLAIM' && claimState.turn_actor === seat)
+                claimButton.textContent = `Claim win - ${claimRemaining}s`;
             else claimButton.textContent = 'Claim win';
         }
     }
@@ -282,10 +285,11 @@
         }
         const button = ensureClaimButton(arena);
         if (button) {
-            const eligible = state.claim_eligible === seat;
-            const claimWindowOpen = eligible && !state.claim_submitted && (
-                (state.phase === 'DEFENSE' && claimDeadline && claimDeadline > Date.now())
-                || state.phase === 'CLAIM'
+            const claimWindowOpen = !state.claim_submitted && (
+                (state.phase === 'DEFENSE' && state.attacker === seat
+                    && claimDeadline && claimDeadline > Date.now())
+                || (state.phase === 'CLAIM' && state.turn_actor === seat
+                    && responseDeadline && responseDeadline > Date.now())
             );
             const canClaim = claimWindowOpen && (!arena || Boolean(player?.can_claim));
             claimToken = arena ? player?.claim_token : null;

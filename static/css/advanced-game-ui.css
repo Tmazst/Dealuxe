@@ -19,7 +19,7 @@
 .advanced-claim-button.claim-ready { position: fixed; z-index: 9200; top: 50%; left: 50%; width: min(86vw, 360px); margin: 0; transform: translate(-50%, -50%); border-color: #40dcca; background: #103c43; box-shadow: 0 0 24px rgba(64, 220, 202, .65); }
 .advanced-claim-button:not(:disabled) { box-shadow: 0 0 0 0 rgba(64, 220, 202, .65); animation: advanced-claim-button-pulse 1.4s ease-out infinite; }
 .advanced-claim-indicator { position: fixed; z-index: 9101; top: max(64px, calc(env(safe-area-inset-top) + 52px)); left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(92vw, 430px); padding: 8px 14px; border: 2px solid #40dcca; border-radius: 999px; background: #102b31; color: #e5fffa; text-align: center; font: 800 13px/1.3 sans-serif; box-shadow: 0 0 24px rgba(64, 220, 202, .55); pointer-events: none; }
-.advanced-claim-frame { position: fixed; inset: 0; z-index: 9100; box-sizing: border-box; width: 100vw; height: 100dvh; border: 4px solid #40dcca; box-shadow: inset 0 0 18px rgba(64, 220, 202, .45); pointer-events: none; animation: advanced-claim-ring-pulse 1s ease-in-out infinite alternate; }
+.advanced-claim-frame { position: fixed; inset: 0; z-index: 9100; box-sizing: border-box; border: 4px solid #40dcca; box-shadow: inset 0 0 18px rgba(64, 220, 202, .45); pointer-events: none; animation: advanced-claim-ring-pulse 1s ease-in-out infinite alternate; }
 @keyframes advanced-claim-button-pulse { 50% { box-shadow: 0 0 0 7px rgba(64, 220, 202, 0); } }
 @keyframes advanced-claim-ring-pulse { to { border-color: #9af9ed; box-shadow: inset 0 0 44px rgba(64, 220, 202, .85), 0 0 44px rgba(64, 220, 202, .85); } }
 @media (prefers-reduced-motion: reduce) { .advanced-claim-button:not(:disabled), .advanced-claim-frame { animation: none; } }

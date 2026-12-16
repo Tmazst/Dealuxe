@@ -48,6 +48,7 @@ def build_win_ruling(room, state):
         'trail': 'The final trail was resolved in the winner’s favour under Rule 8.',
         'turnover': 'The turn reached the winner with a qualifying hand, and they claimed it before their opportunity expired.',
         'standard': 'The winning hand met the Level 1 rules when the exchange ended.',
+        'no show': 'The defender did not respond to the attack during the turn, and did not defend or draw during the three-minute roll period.',
     }
     reason = explanations.get(win_type.replace('_', ' '), 'The final hand met the winning condition for this match.')
     if state.get('game_level') != 2:

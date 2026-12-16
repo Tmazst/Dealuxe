@@ -21,6 +21,7 @@
     <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/hybrid-panel.css') }}">
     <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/game-official.css') }}">
     <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/advanced-game-ui.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ stylesheet_url('css/active-game-roll.css') }}">
     
     <!-- Scripts -->
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
@@ -515,6 +516,7 @@ window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
 
 <script src="{{ static_asset_url('js/game-official.js') }}"></script>
 <script src="{{ static_asset_url('js/advanced-game-ui.js') }}"></script>
+<script src="{{ static_asset_url('js/active-game-roll.js') }}"></script>
 <script src="/static/js/hybrid-panel.js"></script>
 <script src="{{ static_asset_url('js/game.js') }}"></script>
 <script src="{{ static_asset_url('js/game-input.js') }}"></script>

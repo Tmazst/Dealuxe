@@ -4,6 +4,11 @@
     let backdrop;
     let previousFocus;
     let afterClose = null;
+    let confirmOnly = false;
+    let confirmHandler = null;
+    let rollNoticeShowing = false;
+    let rollNoticeConfirmed = false;
+    let rollNoticeDismissedRoom = null;
 
     function playRefereeSound() {
         if (typeof window.playOfficialCue === 'function') {
@@ -52,10 +57,14 @@
                 <h2 id="game-official-title">Judgement</h2>
                 <p id="game-official-message"></p>
                 <p class="game-official-penalty" id="game-official-penalty" hidden></p>
+                <button class="game-official-later" type="button" hidden>Remind me next game</button>
                 <button class="game-official-done" type="button">Close</button>
             </section>`;
         backdrop.addEventListener('click', event => {
-            if (event.target === backdrop || event.target.closest('.game-official-close, .game-official-done')) {
+            if (confirmOnly) {
+                if (event.target.closest('.game-official-done') && confirmHandler) confirmHandler(close);
+                else if (event.target === backdrop || event.target.closest('.game-official-close, .game-official-later')) close();
+            } else if (event.target === backdrop || event.target.closest('.game-official-close, .game-official-done')) {
                 close();
             }
         });
@@ -66,6 +75,8 @@
     function close() {
         if (!backdrop || backdrop.hidden) return;
         backdrop.hidden = true;
+        confirmOnly = false;
+        confirmHandler = null;
         if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
         previousFocus = null;
         const callback = afterClose;
@@ -73,7 +84,10 @@
         if (typeof callback === 'function') callback();
     }
 
-    function show({title = 'Judgement', message = '', penalty = '', onClose = null} = {}) {
+    function show({title = 'Judgement', message = '', penalty = '', onClose = null,
+                   requireConfirmation = false, confirmLabel = 'Close', onConfirm = null,
+                   isRollNotice = false} = {}) {
+        if (!isRollNotice && rollNoticeShowing && backdrop && !backdrop.hidden) close();
         const layer = ensureModal();
         if (layer.hidden) previousFocus = document.activeElement;
         layer.querySelector('#game-official-title').textContent = title;
@@ -83,8 +97,56 @@
         penaltyElement.hidden = !penalty;
         layer.hidden = false;
         afterClose = onClose;
-        layer.querySelector('.game-official-close').focus();
+        confirmOnly = requireConfirmation;
+        confirmHandler = onConfirm;
+        layer.querySelector('.game-official-close').hidden = false;
+        layer.querySelector('.game-official-close').setAttribute('aria-label',
+            requireConfirmation ? 'Dismiss this game notice' : "Close Ref Mvelo's judgement");
+        layer.querySelector('.game-official-done').textContent = confirmLabel;
+        layer.querySelector('.game-official-later').hidden = !requireConfirmation;
+        layer.querySelector(requireConfirmation ? '.game-official-done' : '.game-official-close').focus();
         playRefereeSound();
+    }
+
+    function showRollNotice({state, socket, player, room} = {}) {
+        if (!state || !socket || !player || state.game_over || state.phase === 'SETUP'
+                || !['ATTACK', 'DEFENSE', 'CLAIM', 'RULE_8'].includes(state.phase)) return;
+        if (player.roll_notice_acknowledged || rollNoticeConfirmed || rollNoticeShowing
+                || !room || rollNoticeDismissedRoom === room) return;
+        if (backdrop && !backdrop.hidden) return;
+        rollNoticeShowing = true;
+        show({
+            title: 'Ref Mvelo: New Roll game rule',
+            message: 'If an offline defender does not answer an attack before their turn timer ends, I will offer the attacker Roll game. If accepted, the defender has three minutes to defend or draw. A valid response cancels the roll; reconnecting alone does not. Otherwise, the attacker wins by no-show. Existing win and claim rules are decided first.',
+            requireConfirmation: true,
+            confirmLabel: 'I understand',
+            isRollNotice: true,
+            onClose: () => { rollNoticeShowing = false; if (!rollNoticeConfirmed) rollNoticeDismissedRoom = room; },
+            onConfirm: done => {
+                const button = backdrop.querySelector('.game-official-done');
+                button.disabled = true;
+                let settled = false;
+                const timeout = setTimeout(() => {
+                    if (settled) return;
+                    settled = true;
+                    if (!rollNoticeShowing || backdrop.hidden || !confirmOnly) return;
+                    button.disabled = false;
+                    backdrop.querySelector('#game-official-message').textContent = 'Could not save your confirmation. Check your connection and try again.';
+                }, 5000);
+                socket.emit('acknowledge_roll_notice', {}, reply => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timeout);
+                    button.disabled = false;
+                    if (reply && reply.ok) {
+                        rollNoticeConfirmed = true;
+                        if (rollNoticeShowing && !backdrop.hidden && confirmOnly) done();
+                    } else if (rollNoticeShowing && !backdrop.hidden && confirmOnly) {
+                        backdrop.querySelector('#game-official-message').textContent = 'Could not save your confirmation. Please try again.';
+                    }
+                });
+            },
+        });
     }
 
     document.addEventListener('keydown', event => {
@@ -103,5 +165,5 @@
         }
     });
 
-    window.gameOfficial = {show, close};
+    window.gameOfficial = {show, close, showRollNotice};
 })();

@@ -2,6 +2,8 @@ instance/*.db
 instance/*.sqlite
 instance/*.sqlite3
 *.md
+!AGENTS.md
+!skills/verify-responsive-ui/SKILL.md
 !legal/drafts/*.md
 !project_upgrade_document/V3_0907_INCIDENT_RESPONSE_RUNBOOK.md
 !project_upgrade_document/V3_0908_OPERATIONS_RUNBOOK.md
@@ -246,3 +248,8 @@ test_user_account.py
 test_user_account.py
 test_tournament_prize_schedules.py
 test_user_account.py
+AGENTS.md
+test_spectator_games.py
+test_spectator_games.py
+test_tournament_schedule.py
+skills/verify-responsive-ui/SKILL.md

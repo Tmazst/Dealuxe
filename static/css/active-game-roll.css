@@ -1,0 +1,15 @@
+.active-roll-panel[hidden], .active-roll-actions[hidden] { display: none !important; }
+.active-roll-panel { position: fixed; z-index: 9300; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; pointer-events: none; }
+.active-roll-panel.is-offer { background: rgb(0 20 24 / 72%); pointer-events: auto; }
+.active-roll-card { width: min(100%, 400px); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box; border: 2px solid #42dbd2; border-radius: 16px; padding: 20px; background: #102b31; color: white; box-shadow: 0 10px 35px rgb(0 0 0 / 40%); }
+.active-roll-card h2 { margin: 0 0 8px; font-size: 1.25rem; }
+.active-roll-message { margin: 0 0 12px; line-height: 1.45; }
+.active-roll-clock { margin: 0; font-weight: 700; color: #63eee4; }
+.active-roll-actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.active-roll-actions button { min-height: 44px; flex: 1 1 130px; border: 0; border-radius: 8px; padding: 10px; font-weight: 700; cursor: pointer; }
+.active-roll-actions button:first-child { background: #43dcd2; color: #082326; }
+.active-roll-panel.is-banner { inset: max(72px, calc(env(safe-area-inset-top) + 64px)) 8px auto; padding: 0; justify-content: center; }
+.active-roll-panel.is-banner .active-roll-card { width: min(100%, 440px); padding: 10px 14px; border-radius: 10px; }
+.active-roll-panel.is-banner .active-roll-card h2 { font-size: 1rem; margin-bottom: 3px; }
+.active-roll-panel.is-banner .active-roll-message { font-size: .82rem; margin-bottom: 3px; }
+.active-roll-panel.is-banner .active-roll-clock { font-size: .82rem; }

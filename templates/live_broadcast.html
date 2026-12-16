@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="{{ stylesheet_url('css/live-broadcast.css') }}">
     <link rel="stylesheet" href="{{ stylesheet_url('css/game-official.css') }}">
     <link rel="stylesheet" href="{{ stylesheet_url('css/advanced-game-ui.css') }}">
+    <link rel="stylesheet" href="{{ stylesheet_url('css/active-game-roll.css') }}">
 </head>
 <body>
 <main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}'{% if broadcast_only %} data-broadcast-only{% endif %}{% if arena_tournament_id %} data-tournament-id="{{ arena_tournament_id }}"{% endif %} aria-live="polite">
@@ -128,6 +129,7 @@
 <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
 <script src="{{ static_asset_url('js/game-official.js') }}"></script>
 <script src="{{ static_asset_url('js/advanced-game-ui.js') }}"></script>
+<script src="{{ static_asset_url('js/active-game-roll.js') }}"></script>
 {% if signed_in %}<script src="{{ static_asset_url('js/live-player.js') }}"></script>{% endif %}
 <script src="{{ static_asset_url('js/live-broadcast.js') }}"></script>
 </body>

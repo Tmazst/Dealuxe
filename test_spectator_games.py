@@ -11,18 +11,19 @@ from urllib.error import HTTPError
 
 from app import app, socketio, manager
 from database import db, DiscoveryProfile, User, Player, Tournament, TournamentBracket, TournamentMatch, GameRoom, LiveBroadcastSettings
-from database import TournamentBroadcast, TournamentParticipant
+from database import TournamentBroadcast, TournamentParticipant, MatchRoll
 from game.models import Card
 from controllers.multiplayer_controller import (
     handle_game_over, _auto_play_expired_room, process_expired_room_turns,
-    _missing_game_last_log,
+    _missing_game_last_log, live_player_state,
 )
 from services.spectator_service import (
     _cache, get_public_snapshot, masked_player_state, publish_spectator_update, player_action_result,
 )
-from services.live_broadcast_service import _private_frames, record_private_frame, list_live_options
+from services.live_broadcast_service import _private_frames, record_private_frame, list_live_options, get_live_payload
 from services.tournament_broadcast_service import process_tournament_broadcasts
 from services.tournament_live_status import process_tournament_live_status
+from controllers.tournament_controller import _start_roll, _resolve_roll
 
 
 class SpectatorGamesTest(unittest.TestCase):
@@ -248,12 +249,21 @@ class SpectatorGamesTest(unittest.TestCase):
         self.assertTrue(attacker.emit('game_action', {'room_code': 'WATCH1', 'action': 'attack', 'data': {'index': 0}}, callback=True)['ok'])
         self.assertAlmostEqual((self.room.claim_deadline - datetime.utcnow()).total_seconds(), 7, delta=2)
         self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), self.room.turn_duration_seconds, delta=2)
+        bracket_attacker = live_player_state(manager.get_game(self.game_id).get_state(), 0, self.room)
+        self.assertIsNone(bracket_attacker['claim_eligible'])
+        self.assertIsNotNone(bracket_attacker['claim_deadline'])
+        arena_attacker = self.client(self.users[0]).get('/api/arena/player').get_json()
+        self.assertTrue(arena_attacker['player']['can_claim'])
+        self.assertIsNotNone(arena_attacker['claim_deadline'])
         self.assertIsNone(self.client(self.users[1]).get('/api/arena/player').get_json()['claim_eligible'])
         self.room.claim_deadline = datetime.utcnow() - timedelta(seconds=1)
         db.session.commit()
         _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
         self.assertEqual(manager.get_game(self.game_id).state.phase, 'DEFENSE')
         self.assertIsNone(self.room.claim_deadline)
+        late_claim = attacker.emit('game_action', {'room_code': 'WATCH1', 'action': 'claim', 'data': {}}, callback=True)
+        self.assertIn('claim window has ended', late_claim['error'].lower())
+        self.assertIsNone(manager.get_game(self.game_id).state.official_event)
         self.assertTrue(defender.emit('game_action', {'room_code': 'WATCH1', 'action': 'defend', 'data': {'card_indices': [0, 1]}}, callback=True)['ok'])
         self.assertIsNone(manager.get_game(self.game_id).state.official_event)
 
@@ -584,6 +594,125 @@ class SpectatorGamesTest(unittest.TestCase):
 
         self.assertEqual(manager.get_game(self.game_id).get_state(), before)
         self.assertEqual(self.room.turn_deadline, cutoff + timedelta(seconds=120))
+
+    def _offer_live_roll(self):
+        engine = manager.get_game(self.game_id)
+        self.assertNotIn('error', engine.attack(0, 1))
+        manager.update_game(self.game_id, engine)
+        self.room.current_turn_player = self.users[1].id
+        self.room.player2_connected = False
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        self.assertEqual(self.room.active_roll_status, 'offered')
+        self.assertIsNotNone(manager.get_game(self.game_id).state.attack_card)
+
+    def test_offline_defense_roll_preserves_attack_then_awards_no_show(self):
+        self._offer_live_roll()
+        attacker = self.socket(self.users[0])
+        self.assertEqual(attacker.emit('active_roll_decision', {
+            'room_code': 'WATCH1', 'accept': True,
+        }, callback=True), {'ok': True})
+        self.assertEqual(self.room.active_roll_status, 'rolling')
+        self.assertAlmostEqual((self.room.turn_deadline - datetime.utcnow()).total_seconds(), 180, delta=3)
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        with patch('controllers.tournament_controller.record_tournament_match_result', return_value=(None, None)) as record:
+            _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        self.assertEqual(self.room.status, 'completed')
+        self.assertEqual(self.room.winner_id, self.users[0].id)
+        self.assertEqual(record.call_args.kwargs['win_type'], 'no_show')
+        self.assertIn('three-minute roll period', json.loads(self.match.official_ruling)['reason'])
+        self.assertIsNone(self.room.active_roll_status)
+
+    def test_defender_draw_cancels_roll_even_after_reconnect(self):
+        self._offer_live_roll()
+        attacker = self.socket(self.users[0])
+        attacker.emit('active_roll_decision', {'room_code': 'WATCH1', 'accept': True}, callback=True)
+        defender = self.socket(self.users[1])
+        defender.emit('reconnect_to_room', {'room_code': 'WATCH1'})
+        self.assertEqual(self.room.active_roll_status, 'rolling')
+        result = defender.emit('game_action', {'room_code': 'WATCH1', 'action': 'draw', 'data': {}}, callback=True)
+        self.assertEqual(result, {'ok': True})
+        self.assertIsNone(self.room.active_roll_status)
+        self.assertNotEqual(self.room.status, 'completed')
+
+    def test_valid_defense_cancels_roll(self):
+        engine = manager.get_game(self.game_id)
+        engine.players[1].hand.append(Card('Q', 'S', 12))
+        manager.update_game(self.game_id, engine)
+        self._offer_live_roll()
+        attacker = self.socket(self.users[0])
+        attacker.emit('active_roll_decision', {'room_code': 'WATCH1', 'accept': True}, callback=True)
+        defender = self.socket(self.users[1])
+        result = defender.emit('game_action', {'room_code': 'WATCH1', 'action': 'defend',
+                                               'data': {'card_indices': [0, 2]}}, callback=True)
+        self.assertEqual(result, {'ok': True})
+        self.assertIsNone(self.room.active_roll_status)
+        self.assertEqual(manager.get_game(self.game_id).state.phase, 'ATTACK')
+
+    def test_roll_offer_expires_into_ordinary_defense_timeout(self):
+        self._offer_live_roll()
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        self.assertIsNone(self.room.active_roll_status)
+        self.assertIsNone(manager.get_game(self.game_id).state.attack_card)
+
+    def test_roll_is_not_offered_while_defender_connected(self):
+        engine = manager.get_game(self.game_id)
+        engine.attack(0, 1)
+        manager.update_game(self.game_id, engine)
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        self.assertIsNone(self.room.active_roll_status)
+        self.assertIsNone(manager.get_game(self.game_id).state.attack_card)
+
+    def test_level_one_due_win_precedes_roll_offer(self):
+        engine = manager.get_game(self.game_id)
+        engine.players[0].hand = [Card('A', 'S', 1), Card('2', 'S', 2), Card('K', 'S', 13)]
+        engine.attack(0, 2)
+        manager.update_game(self.game_id, engine)
+        self.room.player2_connected = False
+        self.room.turn_deadline = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        with patch('controllers.tournament_controller.record_tournament_match_result', return_value=(None, None)):
+            _auto_play_expired_room(socketio, manager, self.room, datetime.utcnow())
+        self.assertIsNone(self.room.active_roll_status)
+        self.assertEqual(self.room.status, 'completed')
+
+    def test_prestart_roll_cannot_resolve_an_active_match(self):
+        with self.assertRaisesRegex(ValueError, 'started'):
+            _start_roll(self.match, self.users[0].id)
+        stale = MatchRoll(match_id=self.match.id, requested_by=self.users[0].id,
+                          deadline=datetime.utcnow() - timedelta(seconds=1), status='rolling')
+        db.session.add(stale)
+        db.session.commit()
+        self.assertIsNone(_resolve_roll(stale))
+        self.assertEqual(stale.status, 'cancelled')
+        self.assertEqual(self.match.status, 'in_progress')
+
+    def test_referee_roll_notice_confirmation_persists_per_player(self):
+        first = self.socket(self.users[0])
+        second = self.socket(self.users[1])
+        state = manager.get_game(self.game_id).get_state()
+        self.assertFalse(live_player_state(state, 0, self.room)['roll_notice_acknowledged'])
+        arena_before = get_live_payload(manager, player_id=self.users[0].id, tournament_id=self.tournament.id)
+        self.assertFalse(arena_before['player']['roll_notice_acknowledged'])
+        self.assertEqual(first.emit('acknowledge_roll_notice', {}, callback=True), {'ok': True})
+        db.session.refresh(self.users[0])
+        self.assertIsNotNone(self.users[0].roll_notice_acknowledged_at)
+        confirmed_at = self.users[0].roll_notice_acknowledged_at
+        self.assertEqual(first.emit('acknowledge_roll_notice', {}, callback=True), {'ok': True})
+        db.session.refresh(self.users[0])
+        self.assertEqual(self.users[0].roll_notice_acknowledged_at, confirmed_at)
+        self.assertTrue(live_player_state(state, 0, self.room)['roll_notice_acknowledged'])
+        arena_after = get_live_payload(manager, player_id=self.users[0].id, tournament_id=self.tournament.id)
+        self.assertTrue(arena_after['player']['roll_notice_acknowledged'])
+        self.assertFalse(live_player_state(state, 1, self.room)['roll_notice_acknowledged'])
+        self.assertEqual(second.emit('acknowledge_roll_notice', {}, callback=True), {'ok': True})
+        self.assertTrue(live_player_state(state, 1, self.room)['roll_notice_acknowledged'])
 
     def test_live_match_metadata_has_watch_links(self):
         payload = self.guest.get(f'/api/tournaments/{self.tournament.id}/overview').get_json()

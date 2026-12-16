@@ -462,6 +462,7 @@ class User(db.Model):
     phone = db.Column(db.String(20), unique=True, nullable=True)
     mobile_money_number = db.Column(db.String(20), nullable=True)
     match_chat_enabled = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    roll_notice_acknowledged_at = db.Column(PRECISE_DATETIME, nullable=True)
     password_hash = db.Column(db.String(255), nullable=False)
     
     # Profile
@@ -2020,6 +2021,9 @@ class GameRoom(db.Model):
     current_turn_player = db.Column(db.Integer, nullable=True)  # user_id whose turn it is
     turn_deadline = db.Column(PRECISE_DATETIME, nullable=True)  # when current turn expires
     claim_deadline = db.Column(PRECISE_DATETIME, nullable=True)  # independent Level 2 attack claim window
+    active_roll_status = db.Column(db.String(12), nullable=True)  # offered or rolling
+    active_roll_requested_by = db.Column(db.Integer, nullable=True)
+    active_roll_deadline = db.Column(PRECISE_DATETIME, nullable=True)
     official_history = db.Column(db.Text, nullable=True)  # durable referee events for the final ruling
     turn_duration_seconds = db.Column(db.Integer, default=300)  # time limit per turn (5 minutes)
     

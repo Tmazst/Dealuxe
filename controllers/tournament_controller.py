@@ -1538,6 +1538,9 @@ def init_tournament_events(socketio, app=None):
         if match.status in ('completed', 'cancelled'):
             emit('tournament_error', {'message': 'Match is already finished'})
             return
+        if match.status != 'scheduled' or match.game_room_id:
+            emit('tournament_error', {'message': 'This match has started; use the live-game roll when eligible'})
+            return
         if user_id not in {match.player1_id, match.player2_id}:
             emit('tournament_error', {'message': 'Only match participants can roll the game'})
             return
@@ -2251,6 +2254,8 @@ def _start_roll(match, user_id):
     (roll, payload) where payload is the broadcast payload (or None when an
     active roll already exists).
     """
+    if match.status != 'scheduled' or match.game_room_id:
+        raise ValueError('This match has started; use the live-game roll when eligible')
     existing = MatchRoll.query.filter_by(match_id=match.id, status='rolling').first()
     if existing:
         return existing, None
@@ -2286,7 +2291,7 @@ def _start_roll(match, user_id):
 def _resolve_roll(roll):
     """Resolve an expired roll: the waiting player wins by no-show."""
     match = TournamentMatch.query.get(roll.match_id)
-    if match is None or match.status in ('completed', 'cancelled'):
+    if match is None or match.status != 'scheduled' or match.game_room_id:
         roll.status = 'cancelled'
         db.session.commit()
         return None
@@ -2565,6 +2570,8 @@ def roll_match_endpoint(tournament_id, match_id):
         return jsonify({'error': 'Match not found'}), 404
     if match.status in ('completed', 'cancelled'):
         return jsonify({'error': 'Match is already finished'}), 400
+    if match.status != 'scheduled' or match.game_room_id:
+        return jsonify({'error': 'This match has started; use the live-game roll when eligible'}), 409
     if user_id not in {match.player1_id, match.player2_id}:
         return jsonify({'error': 'Only match participants can roll the game'}), 403
 
