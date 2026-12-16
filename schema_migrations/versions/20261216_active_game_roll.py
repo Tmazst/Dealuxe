@@ -12,9 +12,13 @@ depends_on = None
 
 def upgrade():
     precise_time = sa.DateTime().with_variant(DATETIME(fsp=6), 'mysql')
-    op.add_column('game_rooms', sa.Column('active_roll_status', sa.String(12), nullable=True))
-    op.add_column('game_rooms', sa.Column('active_roll_requested_by', sa.Integer(), nullable=True))
-    op.add_column('game_rooms', sa.Column('active_roll_deadline', precise_time, nullable=True))
+    existing = {column['name'] for column in sa.inspect(op.get_bind()).get_columns('game_rooms')}
+    if 'active_roll_status' not in existing:
+        op.add_column('game_rooms', sa.Column('active_roll_status', sa.String(12), nullable=True))
+    if 'active_roll_requested_by' not in existing:
+        op.add_column('game_rooms', sa.Column('active_roll_requested_by', sa.Integer(), nullable=True))
+    if 'active_roll_deadline' not in existing:
+        op.add_column('game_rooms', sa.Column('active_roll_deadline', precise_time, nullable=True))
 
 
 def downgrade():
