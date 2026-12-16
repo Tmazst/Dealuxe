@@ -4,7 +4,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import DATETIME
 
-revision = '20261216_roll_notice_acknowledgement'
+revision = '20261216_roll_notice_ack'
 down_revision = '20261216_active_game_roll'
 branch_labels = None
 depends_on = None
