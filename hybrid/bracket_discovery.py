@@ -12,7 +12,7 @@ from database import (
 from pricing.service import has_plan_level
 
 
-ORDINARY_TYPES = ('standard', 'premium', 'deluxe')
+ORDINARY_TYPES = ('duel', 'standard', 'premium', 'deluxe')
 
 
 def _moderation_safe(profile):

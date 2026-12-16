@@ -1095,7 +1095,8 @@ class Tournament(db.Model):
         db.CheckConstraint('entry_fee >= 0', name='ck_tournaments_entry_fee_nonnegative'),
         db.CheckConstraint(
             "(tournament_type = 'cup' AND max_players IN (16, 32, 64)) OR "
-            "(tournament_type != 'cup' AND max_players IN (4, 8, 16))",
+            "(tournament_type = 'duel' AND max_players = 2) OR "
+            "(tournament_type NOT IN ('cup', 'duel') AND max_players IN (4, 8, 16))",
             name='ck_tournaments_max_players_allowed',
         ),
         db.Index('idx_tournaments_status', 'status'),
@@ -1108,7 +1109,7 @@ class Tournament(db.Model):
     # both those values and the current 20-character UUID-based format.
     tournament_code = db.Column(db.String(32), unique=True, nullable=False, index=True)
     tournament_name = db.Column(db.String(255), nullable=False)
-    tournament_type = db.Column(db.String(20), nullable=False)  # standard, premium, deluxe, cup
+    tournament_type = db.Column(db.String(20), nullable=False)  # duel, standard, premium, deluxe, cup
     creator_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     is_promotional = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     promotional_wallet_payouts = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
@@ -1957,7 +1958,7 @@ def create_tournament_record(creator_id, tournament_type, tournament_name=None, 
     """Create a basic tournament record and return it."""
     if max_players is None:
         max_players = {
-            'standard': 4, 'premium': 8, 'deluxe': 16, 'cup': 64,
+            'duel': 2, 'standard': 4, 'premium': 8, 'deluxe': 16, 'cup': 64,
         }.get(tournament_type, 4)
 
     # API retries can supply a stable code. Other callers get a random code.

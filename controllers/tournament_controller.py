@@ -46,7 +46,7 @@ from services.cup_event_service import serialize_cup_event_details
 from services.tournament_broadcast_service import (
     queue_tournament_created, queue_tournament_started, queue_tournament_results,
 )
-from services.tournament_prize_service import ENTRY_FEES, LEGACY_PLACE_PCTS, calculate_prizes, prize_preview
+from services.tournament_prize_service import ENTRY_FEES, LEGACY_PLACE_PCTS, calculate_prizes, prize_preview, duel_prize_schedule
 from services.tournament_show_service import fixture_start_error
 from services.festive_entry_pass_service import (
     PAYMENT_METHOD as FESTIVE_PASS_PAYMENT_METHOD,
@@ -375,7 +375,7 @@ def _can_view_tournament_members(tournament, user_id):
 ENTRY_FEE = 10.00
 
 # Allowed tournament sizes per type (scope mandates these exact sizes).
-MAX_PLAYERS_BY_TYPE = {'standard': 4, 'premium': 8, 'deluxe': 16}
+MAX_PLAYERS_BY_TYPE = {'duel': 2, 'standard': 4, 'premium': 8, 'deluxe': 16}
 
 # -----------------------------
 # START-TIME SCHEDULING (user feature: schedule the tournament start)
@@ -482,7 +482,7 @@ def _charge_tournament_entry(user_id, tournament, entry_balance_type):
 
     # An issued 24-hour pass remains redeemable after the campaign closes.
     # Its E2 is debited from the configured root wallet, never from the player.
-    if available_pass(user_id, amount, lock=True):
+    if tournament.tournament_type != 'duel' and available_pass(user_id, amount, lock=True):
         try:
             return True, redeem_signup_pass(user_id, tournament)
         except ValueError as exc:
@@ -1736,7 +1736,7 @@ def create_tournament():
     tournament_type = data.get('tournament_type', 'standard')
     tournament_name = data.get('tournament_name') or f"{tournament_type.title()} Tournament"
 
-    if tournament_type not in {'standard', 'premium', 'deluxe'}:
+    if tournament_type not in MAX_PLAYERS_BY_TYPE:
         return jsonify({'error': 'Invalid tournament type'}), 400
 
     show_event = data.get('show_event', False)
@@ -1775,6 +1775,14 @@ def create_tournament():
     entry_balance_type = data.get('entry_balance_type', 'promotional' if pilot else 'real')
     if entry_balance_type not in ('real', 'promotional'):
         return jsonify({'error': 'Choose a supported tournament entry option'}), 400
+    if tournament_type == 'duel':
+        if promotional or entry_balance_type != 'real':
+            return jsonify({'error': 'Duel tournaments require a real-wallet cash entry'}), 400
+        if not all(current_app.config.get(flag) for flag in (
+            'REAL_MONEY_ENABLED', 'TOURNAMENT_PRIZE_SCHEDULES_ENABLED',
+            'PAID_TOURNAMENT_ENTRY_ENABLED', 'CASH_PRIZES_ENABLED',
+        )) or pilot:
+            return jsonify({'error': 'Cash Duel tournaments are not available'}), 403
     if pilot and entry_balance_type == 'real':
         return jsonify({'error': 'Pilot tournaments use promotional credits'}), 400
     if entry_balance_type == 'promotional' and not (
@@ -1802,7 +1810,8 @@ def create_tournament():
                 raise ValueError
         except (InvalidOperation, ValueError):
             return jsonify({'error': 'Choose an E2, E5 or E10 entry fee'}), 400
-        prize_schedule = current_app.config['TOURNAMENT_PRIZE_SCHEDULES'][int(selected_fee)]
+        base_schedule = current_app.config['TOURNAMENT_PRIZE_SCHEDULES'][int(selected_fee)]
+        prize_schedule = duel_prize_schedule(base_schedule) if tournament_type == 'duel' else base_schedule
         entry_fee = float(selected_fee)
         if scheduled_start_at is None:
             scheduled_start_at = datetime.utcnow() + timedelta(hours=current_app.config['TOURNAMENT_FILL_HOURS'])

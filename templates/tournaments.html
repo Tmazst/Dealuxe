@@ -78,13 +78,32 @@
         .create-balances dt { color: #d3cae5; font-size: .75rem; }
         .create-balances dd { margin: 4px 0 0; color: var(--ink); font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
         #createPromoBalance { color: var(--gold); }
-        .type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+        .type-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin: 16px 0; }
         .type-option { position: relative; border: 1px solid var(--line); background: rgba(255,255,255,.045); border-radius: 12px; padding: 14px 10px; cursor: pointer; text-align: center; transition: .2s; }
         .type-option:hover { border-color: var(--accent-1); }
         .type-option.selected { border-color: var(--gold); background: rgba(255,228,107,.08); }
         .type-option img { width: 42px; height: 42px; object-fit: contain; margin-bottom: 8px; }
         .type-option strong { display: block; color: white; font-size: .9rem; }
         .type-option small { display: block; color: var(--muted); font-size: .72rem; margin-top: 3px; }
+        .type-art { display: grid; place-items: center; width: 42px; height: 42px; margin: 0 auto 8px; border: 2px solid #40dcca; border-radius: 50%; color: #40dcca; font-size: .9rem; font-weight: 900; }
+        .type-new-badge { position: absolute; top: 5px; right: 5px; padding: 2px 5px; border-radius: 5px; background: #40dcca; color: #082326; font-size: .62rem; font-weight: 900; text-transform: uppercase; }
+        .type-scroll-hint { display: none; margin: -7px 0 12px; color: var(--muted); font-size: .75rem; }
+        .duel-card-art { display: grid; place-items: center; width: 42px; height: 42px; border: 2px solid #40dcca; border-radius: 50%; color: #40dcca; font-size: .8rem; font-weight: 900; }
+        .type-badge.duel { color: #40dcca; background: rgba(64,220,202,.13); }
+        @media (max-width: 600px) {
+            .type-grid {
+                grid-template-columns: none;
+                grid-auto-flow: column;
+                grid-auto-columns: minmax(155px, 72%);
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
+                scroll-snap-type: x mandatory;
+                padding: 2px 2px 10px;
+                scrollbar-width: thin;
+            }
+            .type-option { scroll-snap-align: start; }
+            .type-scroll-hint { display: block; }
+        }
         .form-field { margin: 14px 0; }
         .form-field label { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 7px; }
         .form-field .game-level-new { display: inline-block; margin-left: 7px; padding: 2px 6px; border: 1px solid #40dcca; border-radius: 5px; background: rgba(64,220,202,.13); color: #40dcca; font-size: .67rem; font-weight: 900; letter-spacing: .04em; text-transform: none; vertical-align: middle; }
@@ -356,20 +375,27 @@
                     <div><dt>Real wallet</dt><dd id="createWalletBalance">Unavailable</dd></div>
                     <div><dt>Promotional credits</dt><dd id="createPromoBalance">Unavailable</dd></div>
                 </dl>
-                <div class="type-grid" id="typeGrid">
-                    <button class="type-option selected" type="button" data-type="standard" data-max="4">
+                <div class="type-grid" id="typeGrid" role="group" aria-label="Tournament formats" tabindex="0">
+                    {% if not config.PILOT_MODE and config.REAL_MONEY_ENABLED and config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED and config.PAID_TOURNAMENT_ENTRY_ENABLED and config.CASH_PRIZES_ENABLED %}
+                    <button class="type-option" type="button" data-type="duel" data-max="2" aria-pressed="false">
+                        <span class="type-new-badge">New</span><span class="type-art" aria-hidden="true">1v1</span>
+                        <strong>Duel</strong><small>2 players · Cash only</small>
+                    </button>
+                    {% endif %}
+                    <button class="type-option selected" type="button" data-type="standard" data-max="4" aria-pressed="true">
                         <img src="/static/images/standard.png" alt="Standard">
                         <strong>Standard</strong><small>4 players{% if config.PILOT_MODE %} &middot; Position 1 qualifies{% endif %}</small>
                     </button>
-                    <button class="type-option" type="button" data-type="premium" data-max="8">
+                    <button class="type-option" type="button" data-type="premium" data-max="8" aria-pressed="false">
                         <img src="/static/images/premium.png" alt="Premium">
                         <strong>Premium</strong><small>8 players{% if config.PILOT_MODE %} &middot; Position 1 qualifies{% endif %}</small>
                     </button>
-                    <button class="type-option" type="button" data-type="deluxe" data-max="16">
+                    <button class="type-option" type="button" data-type="deluxe" data-max="16" aria-pressed="false">
                         <img src="/static/images/deluxe.png" alt="Deluxe">
                         <strong>Deluxe</strong><small>16 players{% if config.PILOT_MODE %} &middot; Position 1 qualifies{% endif %}</small>
                     </button>
                 </div>
+                <p class="type-scroll-hint">Swipe sideways to see all tournament formats.</p>
                 {% if not config.PILOT_MODE and (config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED or config.PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED) %}
                 <div class="form-field" id="paidEntryFeeField">
                     <label for="paidEntryFee">Entry fee per player</label>
@@ -638,7 +664,7 @@
         }
         function amount(value) { return Number(value || 0); }
         function escapeHtml(value) { const node = document.createElement('span'); node.textContent = value || ''; return node.innerHTML; }
-        function labelForType(type) { return { standard: 'Standard · 4 players', premium: 'Premium · 8 players', deluxe: 'Deluxe · 16 players', cup: 'uMshova Cup' }[type] || 'Tournament'; }
+        function labelForType(type) { return { duel: 'Duel · 2 players', standard: 'Standard · 4 players', premium: 'Premium · 8 players', deluxe: 'Deluxe · 16 players', cup: 'uMshova Cup' }[type] || 'Tournament'; }
         function labelForStatus(status) { return { open: 'Open seats', locked: 'Bracket locked', in_progress: 'Live now', completed: 'Complete' }[status] || status; }
         // Advertised top prize (1st place at a FULL bracket) - fixed per type so a
         // partially-filled tournament never shows a misleading "win E10" figure.
@@ -729,7 +755,7 @@
                 const cashEntry = tournament.entry_balance_type === 'real' && amount(tournament.entry_fee) > 0;
                 const cashPrizesEnabled = cashEntry && !pilotMode && tournament.cash_prizes_enabled;
                 const freeFestiveEntry = Boolean(
-                    festivePassState?.eligible && cashEntry && amount(tournament.entry_fee) === 2
+                    festivePassState?.eligible && cashEntry && tournament.type !== 'duel' && amount(tournament.entry_fee) === 2
                 );
                 const entryBadge = cashEntry
                     ? '<span class="entry-badge cash"><i class="fa-solid fa-coins" aria-hidden="true"></i> Cash entry</span>'
@@ -751,7 +777,8 @@
                     const qualifierLabel = entry.qualification_status === 'duplicate_win'
                         ? 'Already qualified'
                         : 'Cup qualifier';
-                    const resultLabel = tournament.is_promotional && !tournament.wallet_payouts_enabled ? `Position ${p}`
+                    const resultLabel = tournament.type === 'duel' && p === 2 ? 'Runner-up'
+                        : tournament.is_promotional && !tournament.wallet_payouts_enabled ? `Position ${p}`
                         : creditEntry && !pilotMode ? `${amount(entry.amount).toFixed(2)} credits`
                         : cashPrizesEnabled ? `E${amount(entry.amount).toFixed(2)}` : (p === 1 ? qualifierLabel : `Position ${p}`);
                     return `<div class="podium-row podium-${p}"><span class="podium-medal">${medal}</span><span class="podium-name">${escapeHtml(entry.username || '—')} ${window.PlayerCredit?.html(entry.credit) || ''}</span><strong class="podium-prize">${resultLabel}</strong></div>`;
@@ -761,6 +788,9 @@
                         : tournament.type === "premium"
                         ? "premium"
                         : "deluxe";
+                const badgeArt = tournament.type === 'duel'
+                    ? '<span class="duel-card-art" aria-hidden="true">1v1</span>'
+                    : `<img class="tournament_badge" src="/static/images/${badge}.png" alt="">`;
                 // Completed cards show the results podium (and explicitly close
                 // the door to new joinings) instead of the advertised prize.
                 const resultBody = tournament.status === 'cancelled'
@@ -779,7 +809,7 @@
                         + `<div class="progress"><span style="width:${progress}%"></span></div>`;
                 return `<article class="tournament-card${cashEntry ? ' cash-tournament' : ''}">
                     <div class="card-entry">
-                        <img class="tournament_badge" src="/static/images/${badge}.png" alt="">
+                        ${badgeArt}
                         ${entryBadge}
                     </div>
                     <div class="card-meta"><span class="type-badge ${escapeHtml(tournament.type)}">${escapeHtml(labelForType(tournament.type))}</span><span class="status ${escapeHtml(tournament.status)}">${escapeHtml(labelForStatus(tournament.status))}</span></div>
@@ -977,7 +1007,11 @@
         document.querySelectorAll('#typeGrid .type-option').forEach((option) => {
             option.addEventListener('click', () => {
                 selectedType = option.dataset.type;
-                document.querySelectorAll('#typeGrid .type-option').forEach((o) => o.classList.toggle('selected', o === option));
+                document.querySelectorAll('#typeGrid .type-option').forEach((o) => {
+                    o.classList.toggle('selected', o === option);
+                    o.setAttribute('aria-pressed', String(o === option));
+                });
+                updateEntryChoice();
             });
         });
 
@@ -993,6 +1027,14 @@
         const promotionalTournament = document.getElementById('promotionalTournament');
         const paidEntryFee = document.getElementById('paidEntryFee');
         function updateEntryChoice() {
+            const duel = selectedType === 'duel';
+            if (promotionalTournament && duel) promotionalTournament.checked = false;
+            if (promotionalTournament) promotionalTournament.disabled = duel;
+            if (paidEntryFee) {
+                const creditOption = paidEntryFee.querySelector('option[value="promotional"]');
+                if (creditOption) creditOption.disabled = duel;
+                if (duel && paidEntryFee.value === 'promotional') paidEntryFee.value = '10';
+            }
             const promotional = Boolean(promotionalTournament?.checked);
             const creditEntry = paidEntryFee?.value === 'promotional';
             if (paidEntryFee) {
@@ -1006,7 +1048,7 @@
                 ? 'Create promotional tournament (host only)'
                 : creditEntry ? 'Create with 10 promotional credits'
                 : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}(
-                    festivePassState?.eligible && Number(paidEntryFee?.value) === 2
+                    festivePassState?.eligible && !duel && Number(paidEntryFee?.value) === 2
                         ? 'Create with my free E2 entry'
                         : `Create & pay E${Number(paidEntryFee?.value || 10).toFixed(2)}`
                 ){% endif %};

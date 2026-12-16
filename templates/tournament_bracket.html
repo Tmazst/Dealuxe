@@ -1147,7 +1147,8 @@
                     const qualifierLabel = entry.qualification_status === 'duplicate_win'
                         ? 'Already qualified'
                         : 'Cup qualifier';
-                    prizeEl.textContent = t.is_promotional && !t.wallet_payouts_enabled ? 'Placement recorded'
+                    prizeEl.textContent = t.tournament_type === 'duel' && placement === 2 ? 'Runner-up'
+                        : t.is_promotional && !t.wallet_payouts_enabled ? 'Placement recorded'
                         : t.entry_balance_type === 'promotional' && !pilotMode ? `${Number(entry.amount || 0).toFixed(2)} credits`
                         : (pilotMode || t.cash_prizes_enabled === false)
                         ? (placement === 1 ? qualifierLabel : 'Placement recorded')

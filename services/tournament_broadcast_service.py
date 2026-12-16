@@ -13,7 +13,7 @@ from services.promotional_credit_service import tournament_entry_balance_type
 from services.tournament_prize_service import prize_preview
 
 
-ORDINARY_TYPES = {'standard', 'premium', 'deluxe'}
+ORDINARY_TYPES = {'duel', 'standard', 'premium', 'deluxe'}
 START_BROADCAST_TYPES = ORDINARY_TYPES | {'cup'}
 MAX_ATTEMPTS = 5
 LIVE_STATUS_EVENT = 'live_status'
@@ -181,7 +181,10 @@ def queue_tournament_results(tournament):
             and qualification.status in {'qualified', 'checked_in'}
         ) else ''
         row = prize_rows.get(placement)
-        lines.append(f'{PLACEMENT_LABELS[placement]}: {user.username} — {_amount(row.prize_amount if row else None, credit_entry)}{suffix}')
+        if tournament.tournament_type == 'duel' and placement == 2:
+            lines.append(f'{PLACEMENT_LABELS[placement]}: {user.username} - Runner-up')
+        else:
+            lines.append(f'{PLACEMENT_LABELS[placement]}: {user.username} — {_amount(row.prize_amount if row else None, credit_entry)}{suffix}')
     lines.extend(['', 'Congratulations to all players!'])
     return _queue(tournament, 'results', '\n'.join(lines))
 

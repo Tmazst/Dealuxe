@@ -21,7 +21,7 @@ from database import (
 from services.festive_entry_pass_service import PAYMENT_METHOD, issue_signup_pass
 from services.payment_reconciliation import PaymentConfirmation, reconcile_payment_callback
 from services.payment_service import payment_service
-from services.tournament_prize_service import build_prize_schedules, calculate_prizes
+from services.tournament_prize_service import build_prize_schedules, calculate_prizes, duel_prize_schedule
 from user.service import initiate_topup
 
 
@@ -48,6 +48,98 @@ def test_prize_configuration_and_rounding():
     for value in ('NaN,25', '62.5,26', '62.5,25,0', '62.5,-25'):
         with pytest.raises(RuntimeError, match='prize percentages'):
             build_prize_schedules({'TOURNAMENT_E2_PLACE_PCTS': value})
+
+
+@pytest.mark.parametrize('fee,winner,platform', [(2, 3.5, 0.5), (5, 8.5, 1.5), (10, 17, 3)])
+def test_duel_cash_final_pays_only_winner(paid_app, fee, winner, platform):
+    client = paid_app.test_client()
+    response = create(client, fee, tournament_type='duel', entry_balance_type='real')
+    assert response.status_code == 200, response.json
+    tournament_id = response.json['tournament']['id']
+    tournament = db.session.get(Tournament, tournament_id)
+    assert tournament.max_players == 2
+    assert tournament.prize_schedule == duel_prize_schedule(paid_app.config['TOURNAMENT_PRIZE_SCHEDULES'][fee])
+    assert response.json['tournament']['prize_preview']['placements'] == [{'placement': 1, 'amount': winner}]
+    assert db.session.get(Player, 1).real_balance == 50 - fee
+    announcement = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='created').one().message_body
+    assert '2-player bracket' in announcement and '2nd place:' not in announcement
+
+    # Each Duel keeps the fee and platform share advertised at creation.
+    paid_app.config['TOURNAMENT_PRIZE_SCHEDULES'] = build_prize_schedules({
+        'TOURNAMENT_E2_PLACE_PCTS': '65,25', 'TOURNAMENT_E2_PLATFORM_PCT': '10',
+        'TOURNAMENT_E5_E10_PLACE_PCTS': '45,26,6,3', 'TOURNAMENT_E5_E10_PLATFORM_PCT': '20',
+    })
+
+    login(client, 2)
+    joined = client.post(f'/api/tournaments/{tournament_id}/join')
+    assert joined.status_code == 200, joined.json
+    assert tournament.status == 'in_progress'
+    assert tournament.prize_pool_amount == fee * 2
+    assert float(tournament.prize_platform_amount) == platform
+    finals = TournamentBracket.query.filter_by(tournament_id=tournament_id, round_name='Final').all()
+    assert len(finals) == 1
+    assert TournamentBracket.query.filter_by(tournament_id=tournament_id, round_name='Third-Place').count() == 0
+    match = TournamentMatch.query.filter_by(bracket_id=finals[0].id).one()
+    _, error = controller.record_tournament_match_result(match.id, match.player1_id, match.player2_id)
+    assert error is None
+    assert tournament.status == 'completed'
+    assert tournament.winner_id == match.player1_id and tournament.runner_up_id == match.player2_id
+    assert db.session.get(Player, match.player1_id).real_balance == pytest.approx(50 - fee + winner)
+    assert db.session.get(Player, match.player2_id).real_balance == pytest.approx(50 - fee)
+    prizes = Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_PRIZE_AWARD).all()
+    assert len(prizes) == 1 and prizes[0].amount == winner
+    result_message = TournamentBroadcast.query.filter_by(tournament_id=tournament_id, event_type='results').one().message_body
+    assert 'Runner-up' in result_message and 'E0.00' not in result_message
+    _, repeat_error = controller.record_tournament_match_result(match.id, match.player1_id, match.player2_id)
+    assert repeat_error == 'Match already completed'
+    assert Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_PRIZE_AWARD).count() == 1
+
+
+def test_duel_rejects_credit_and_paused_cash_and_refunds_unfilled(paid_app):
+    client = paid_app.test_client()
+    refused = create(client, 2, tournament_type='duel', entry_balance_type='promotional')
+    assert refused.status_code == 400 and Tournament.query.count() == 0
+    paid_app.config['CASH_PRIZES_ENABLED'] = False
+    refused = create(client, 2, tournament_type='duel', entry_balance_type='real')
+    assert refused.status_code == 403 and Tournament.query.count() == 0
+    paid_app.config['CASH_PRIZES_ENABLED'] = True
+    created = create(client, 5, tournament_type='duel', entry_balance_type='real')
+    assert created.status_code == 200, created.json
+    tournament_id = created.json['tournament']['id']
+    tournament = db.session.get(Tournament, tournament_id)
+    tournament.schedule.scheduled_start_at = datetime.utcnow() - timedelta(seconds=1)
+    db.session.commit()
+    controller.process_scheduled_events()
+    assert tournament.status == 'cancelled'
+    assert db.session.get(Player, 1).real_balance == 50
+
+
+def test_duel_never_redeems_a_free_e2_pass(paid_app, monkeypatch):
+    monkeypatch.setattr(controller, 'available_pass', lambda *_args, **_kwargs: pytest.fail('A Duel reached the free-pass path'))
+    client = paid_app.test_client()
+    response = create(client, 2, tournament_type='duel', entry_balance_type='real')
+    assert response.status_code == 200, response.json
+    assert db.session.get(Player, 1).real_balance == 48
+
+
+def test_duel_size_migration_keeps_old_rows_and_is_restart_safe():
+    migration = import_module('schema_migrations.versions.20261216_duel_tournament')
+    with sa.create_engine('sqlite://').begin() as connection:
+        connection.execute(sa.text("""CREATE TABLE tournaments (
+            id INTEGER PRIMARY KEY, tournament_type VARCHAR(20) NOT NULL,
+            max_players INTEGER NOT NULL,
+            CONSTRAINT ck_tournaments_max_players_allowed CHECK (
+                (tournament_type = 'cup' AND max_players IN (16, 32, 64)) OR
+                (tournament_type != 'cup' AND max_players IN (4, 8, 16))
+            ))"""))
+        connection.execute(sa.text("INSERT INTO tournaments VALUES (1, 'standard', 4)"))
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+            migration.upgrade()
+        connection.execute(sa.text("INSERT INTO tournaments VALUES (2, 'duel', 2)"))
+        with pytest.raises(sa.exc.IntegrityError):
+            connection.execute(sa.text("INSERT INTO tournaments VALUES (3, 'standard', 2)"))
+        assert connection.execute(sa.text('SELECT COUNT(*) FROM tournaments')).scalar() == 2
 
 
 @pytest.fixture
@@ -393,9 +485,18 @@ def test_tournament_templates_render_paid_prize_controls(paid_app):
         bracket = render_template('tournament_bracket.html', tournament_code='test-code',
                                   tournament_id=1, current_user_id=1)
     assert '<select id="paidEntryFee">' in page
+    assert 'data-type="duel"' in page
+    assert page.index('data-type="duel"') < page.index('data-type="standard"')
+    assert '<span class="type-new-badge">New</span>' in page
+    assert 'Swipe sideways to see all tournament formats.' in page
     assert '<option value="promotional">10 promotional credits</option>' in page
     assert 'id="prize-4th"' in waiting
+    assert 'id="entry-fee-value"' in waiting
     assert 'id="fourth-place-medal"' in bracket
+    paid_app.config['CASH_PRIZES_ENABLED'] = False
+    with paid_app.test_request_context():
+        paused_page = render_template('tournaments.html', is_admin=True)
+    assert 'data-type="duel"' not in paused_page
 
 
 def test_credit_tournament_uses_pilot_ledger_with_live_cash_enabled(paid_app, monkeypatch):

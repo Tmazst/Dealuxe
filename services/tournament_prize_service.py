@@ -7,6 +7,12 @@ LEGACY_PLACE_PCTS = (Decimal('50'), Decimal('12.5'), Decimal('6'))
 CENT = Decimal('0.01')
 
 
+def duel_prize_schedule(base_schedule):
+    """Use the configured cash platform share; award the remainder to first place."""
+    platform = Decimal(str(base_schedule['platform']))
+    return {'placements': [str(Decimal('100') - platform)], 'platform': str(platform)}
+
+
 def build_prize_schedules(environ):
     schedules = {}
     for key, fees, default_places, default_platform in (
