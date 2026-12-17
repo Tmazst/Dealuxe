@@ -761,7 +761,7 @@ def claim_free_cash():
         return jsonify({'error': 'Player profile not found'}), 404
     
     return jsonify({
-        'error': 'Self-service credit claims are disabled. Promotional credits are granted through registration, referrals or administrators.',
+        'error': 'Self-service point claims are disabled. Points are granted through registration, referrals or administrators.',
         'promotional_credit_balance': player.promotional_credit_balance,
         'promotional_credit_expires_at': player.promotional_credit_expires_at.isoformat() if player.promotional_credit_expires_at else None,
     }), 409

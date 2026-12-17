@@ -56,12 +56,12 @@ def _build_credit_message(amount, welcome=False):
     """Build the two public wallet notification variants without delivery IO."""
     credit_amount = _format_credits(amount)
     opening = (
-        f'🎉 Welcome to uMshova! You have received {credit_amount} credits!'
-        if welcome else f'🎉 You have been awarded {credit_amount} uMshova credits!'
+        f'🎉 Welcome to uMshova! You have received {credit_amount} points!'
+        if welcome else f'🎉 You have been awarded {credit_amount} uMshova points!'
     )
     return (
         f'{opening}\n\n'
-        'Your credits are ready to use in a tournament. Create or join a bracket here:\n'
+        'Your points are ready to use in a tournament. Create or join a bracket here:\n'
         f'{_public_tournaments_url()}\n\n'
         'Good luck and enjoy the game!'
         f'{_welcome_group_invitation() if welcome else _membership_invitation()}'
@@ -145,7 +145,7 @@ def queue_admin_real_wallet_deposit(user_id, wallet_adjustment_id, amount):
 
 def queue_tournament_withdrawal(user_id, dispute_id, tournament_name, amount, payment_method):
     """Queue the private withdrawal notice with the refund request."""
-    paid = f'{_format_credits(amount)} credits' if payment_method == 'promotional_credit' else f'E{amount:.2f}'
+    paid = f'{_format_credits(amount)} points' if payment_method == 'promotional_credit' else f'E{amount:.2f}'
     return _queue_credit_notification(
         user_id,
         'tournament_withdrawal',

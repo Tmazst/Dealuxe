@@ -6,8 +6,8 @@
     {% include '_player_credit_assets.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="See every uMshova player's public promotional-credit rank.">
-    <title>Player Credit Ranks | uMshova Dealuxe</title>
+    <meta name="description" content="See every uMshova player's public point rank.">
+    <title>Player Point Ranks | uMshova Dealuxe</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
@@ -78,30 +78,30 @@
         </nav>
 
         <header class="rank-hero">
-            <p class="eyebrow">Public player credits</p>
-            <h1>Build credits.<br><span>Climb the ranks.</span></h1>
-            <p class="hero-copy">Every {{ rank_band_size }} promotional credits earns a new badge level. Follow the field, find your name and see who is setting the pace.</p>
+            <p class="eyebrow">Public player points</p>
+            <h1>Build points.<br><span>Climb the ranks.</span></h1>
+            <p class="hero-copy">Every {{ rank_band_size }} points earns a new badge level. Follow the field, find your name and see who is setting the pace.</p>
         </header>
 
-        <section class="rank-legend" aria-label="Credit rank thresholds">
+        <section class="rank-legend" aria-label="Point rank thresholds">
             {% for rank in ranks %}
             <article class="tier-card tier-card--{{ rank.slug }}">
                 <div class="tier-medal" aria-hidden="true">{{ rank.name[0] }}</div>
                 <h2>{{ rank.name }}</h2>
-                <p>{% if rank.maximum is none %}{{ rank.minimum }}+ credits{% else %}{{ rank.minimum }}–{{ rank.maximum|int }} credits{% endif %}</p>
+                <p>{% if rank.maximum is none %}{{ rank.minimum }}+ points{% else %}{{ rank.minimum }}–{{ rank.maximum|int }} points{% endif %}</p>
             </article>
             {% endfor %}
         </section>
 
         <section class="rank-panel" aria-labelledby="leaderboard-title">
             <div class="rank-panel-head">
-                <div><small>Community standings</small><h2 id="leaderboard-title">Credits leaderboard</h2></div>
+                <div><small>Community standings</small><h2 id="leaderboard-title">Points leaderboard</h2></div>
                 <input class="rank-search" id="rank-search" type="search" placeholder="Find a player…" aria-label="Find a player">
             </div>
             <div class="podium" id="credit-podium" aria-label="Leading players"></div>
             <div class="rank-list" id="credit-rank-list" aria-live="polite"><div class="empty">Loading player ranks…</div></div>
         </section>
-        <p class="rank-note">Only non-withdrawable promotional credits are public. Real wallet balances and personal account details stay private.</p>
+        <p class="rank-note">Only non-withdrawable points are public. Real wallet balances and personal account details stay private.</p>
     </main>
 
     <script>
@@ -134,7 +134,7 @@
                 tierStyle(card, player);
                 card.append(node('span', 'podium-place', `#${player.position}`));
                 const copy = node('div', 'podium-copy');
-                copy.append(playerName(player), node('small', '', `${player.credit_rank.name} · ${pointsLabel(player.credit_points)} credits`));
+                copy.append(playerName(player), node('small', '', `${player.credit_rank.name} · ${pointsLabel(player.credit_points)} points`));
                 card.append(copy);
                 return card;
             }));
@@ -153,7 +153,7 @@
                 tierStyle(row, player);
                 row.append(node('span', 'place', `#${player.position}`), playerName(player));
                 const total = node('span', 'credit-total', pointsLabel(player.credit_points));
-                total.append(node('small', '', ' credits'));
+                total.append(node('small', '', ' points'));
                 row.append(total, node('span', 'rank-badge', player.credit_rank.name));
                 return row;
             }));

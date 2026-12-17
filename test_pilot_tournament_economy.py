@@ -132,8 +132,8 @@ class TestPilotTournamentEconomy(unittest.TestCase):
         ).get_data(as_text=True)
 
         self.assertIn('Play. Market.', arena)
-        self.assertIn('E10 promotional credit', arena)
-        self.assertIn('Create with E10 credit', arena)
+        self.assertIn('10 points', arena)
+        self.assertIn('Create with 10 points', arena)
         self.assertNotIn('Prize pool breakdown', arena)
         self.assertNotIn('Create &amp; pay E10.00', arena)
         self.assertNotIn('real prizes', arena.lower())

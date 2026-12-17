@@ -615,8 +615,8 @@
                         <div class="info-box-value" id="game-level">LEVEL 1 · BASIC</div>
                     </div>
                     <div class="info-box">
-                        <div class="info-box-label">{% if config.PILOT_MODE %}Promotional Entry{% else %}Entry Fee{% endif %}</div>
-                        <div class="info-box-value" id="entry-fee-value">{% if config.PILOT_MODE %}10 credits{% else %}E10.00{% endif %}</div>
+                        <div class="info-box-label">{% if config.PILOT_MODE %}Points Entry{% else %}Entry Fee{% endif %}</div>
+                        <div class="info-box-value" id="entry-fee-value">{% if config.PILOT_MODE %}10 points{% else %}E10.00{% endif %}</div>
                     </div>
                     <div class="info-box">
                         <div class="info-box-label">Max Players</div>
@@ -806,7 +806,7 @@
             document.getElementById('tournament-name').textContent = (data.is_promotional ? 'PROMOTIONAL — ' : '') + (data.tournament_name || 'Tournament');
             document.getElementById('tournament-type').textContent = (data.tournament_type || 'STANDARD').toUpperCase();
             document.getElementById('entry-fee-value').textContent = data.entry_balance_type === 'promotional'
-                ? `${Number(data.entry_fee ?? 10).toFixed(2)} credits`
+                ? `${Number(data.entry_fee ?? 10).toLocaleString(undefined, {maximumFractionDigits:2})} points`
                 : `E${Number(data.entry_fee ?? 10).toFixed(2)}`;
             document.getElementById('game-level').textContent = Number(data.game_level) === 2 ? 'LEVEL 2 · ADVANCED' : 'LEVEL 1 · BASIC';
             document.getElementById('current-players').textContent = data.current_players ?? data.current_player_count ?? 0;
@@ -829,7 +829,7 @@
             } else {
                 const preview = data.prize_preview || {total: 0, placements: []};
                 const formatPrize = value => data.entry_balance_type === 'promotional'
-                    ? `${Number(value).toFixed(2)} credits`
+                    ? `${Number(value).toLocaleString(undefined, {maximumFractionDigits:2})} points`
                     : `E${Number(value).toFixed(2)}`;
                 document.getElementById('prize-pool').textContent = formatPrize(preview.total);
                 prizeIds.forEach((id, index) => {
@@ -913,7 +913,9 @@
             if (feeNotice && tournamentStatus === 'open' && currentParticipant && !currentParticipant.is_creator) {
                 const fee = Number(currentPayment?.paid_amount ?? currentParticipant.paid_amount ?? 0).toFixed(2);
                 if (Number(fee) > 0) {
-                    const amount = tournamentEntryBalanceType === 'promotional' ? `${fee} credits` : `E${fee}`;
+                    const amount = tournamentEntryBalanceType === 'promotional'
+                        ? `${Number(fee).toLocaleString(undefined, {maximumFractionDigits:2})} points`
+                        : `E${fee}`;
                     leaveFeeNotice = `Your entry fee of ${amount} will be submitted for refund approval.`;
                 } else {
                     leaveFeeNotice = '';

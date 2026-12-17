@@ -143,13 +143,13 @@ def claim_credits():
     user = _current_user()
     status = claim_account_credits(user.id) if user.is_active else 'unavailable'
     if status == 'granted':
-        flash('50 credits added to your wallet. Use them within 30 days.', 'success')
+        flash('50 points added to your wallet. Use them within 30 days.', 'success')
     elif status == 'claimed':
-        flash('You have already claimed these 50 credits.', 'error')
+        flash('You have already claimed these 50 points.', 'error')
     elif status == 'signup_awarded':
-        flash('Your account already received the 50-credit signup award.', 'error')
+        flash('Your account already received the 50-point signup award.', 'error')
     else:
-        flash('This credit offer is unavailable for your account.', 'error')
+        flash('This points offer is unavailable for your account.', 'error')
     return redirect(url_for('user.account_page'))
 
 

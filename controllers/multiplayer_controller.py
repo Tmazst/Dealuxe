@@ -417,7 +417,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             return
         
         if not player.has_sufficient_balance(bet_amount, bet_type):
-            balance_label = 'promotional credit' if bet_type == 'fake' else bet_type
+            balance_label = 'points' if bet_type == 'fake' else bet_type
             emit('error', {'message': f'Insufficient {balance_label} balance. You have {player.promotional_credit_balance if bet_type == "fake" else player.real_balance}'})
             return
         
@@ -484,7 +484,7 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             emit('error', {'message': 'Real-stake multiplayer is paused'})
             return
         if not player.has_sufficient_balance(room.bet_amount, room.bet_type):
-            balance_label = 'promotional credit' if room.bet_type == 'fake' else room.bet_type
+            balance_label = 'points' if room.bet_type == 'fake' else room.bet_type
             emit('error', {'message': f'Insufficient {balance_label} balance. You have {player.promotional_credit_balance if room.bet_type == "fake" else player.real_balance}'})
             return
         

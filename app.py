@@ -426,6 +426,7 @@ def multiplayer_game(room_code):
         'bracket_url': None,
         'game_level': 1,
         'room_code': room_code,
+        'bet_type': room.bet_type if room else 'fake',
     }
     if room and requester_id and room.is_player_in_room(requester_id):
         requester = db.session.get(User, requester_id)

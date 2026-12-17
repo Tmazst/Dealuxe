@@ -345,7 +345,7 @@
         <nav class="header-nav">
             <a href="/lobby">Lobby</a>
             <a href="/">Tournaments</a>
-            <a href="/credits">Credit Ranks</a>
+            <a href="/credits">Point Ranks</a>
             <a class="primary" href="/account">My Account</a>
             <form method="post" action="/api/auth/logout" style="display:inline;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -400,7 +400,7 @@
                         {{ profile_form.mobile_money_number.label(class="form-label") }}
                         {{ profile_form.mobile_money_number(class="form-control", placeholder="e.g. +268 76 000 000", aria_describedby="mobile-money-help") }}
                         <div id="mobile-money-help" style="font-size:.75rem; color: var(--muted); margin-top:4px;">Optional. Used for mobile money payments. If blank, we use your phone number.</div>
-                        {% if config.PILOT_MODE %}<div style="font-size:.75rem; color: var(--muted); margin-top:4px;">Identity verification is not required for the current promotional-credit pilot. No cash payout is offered for ordinary pilot tournaments.</div>{% endif %}
+                        {% if config.PILOT_MODE %}<div style="font-size:.75rem; color: var(--muted); margin-top:4px;">Identity verification is not required for the current points pilot. No cash payout is offered for ordinary pilot tournaments.</div>{% endif %}
                     </div>
                     <div class="form-group">
                         <label class="form-label">{{ profile_form.country.label.text }}</label>
@@ -448,8 +448,8 @@
                         <div class="amount real" id="walletRealBalance">E{{ '%.2f'|format(player.real_balance or 0) }}</div>
                     </div>
                     <div class="balance-tile">
-                        <div class="label">Credits</div>
-                        <div class="amount promotional">E{{ '%.2f'|format(player.promotional_credit_balance or 0) }}</div>
+                        <div class="label">Points</div>
+                        <div class="amount promotional">{{ '{:,.2f}'.format(player.promotional_credit_balance or 0).rstrip('0').rstrip('.') }} points</div>
                         <small>Non-withdrawable · valid for 30 days</small>
                     </div>
                 </div>
@@ -457,7 +457,7 @@
                     {{ medal(public_credit) }}
                     <div class="credit-rank-copy">
                         <strong>{{ public_credit.credit_rank.name }} rank</strong>
-                        <span>{{ '%g'|format(public_credit.credit_points) }} public credit points</span>
+                        <span>{{ '%g'|format(public_credit.credit_points) }} public points</span>
                         <div class="credit-rank-progress" role="progressbar" aria-label="Progress through {{ public_credit.credit_rank.name }} rank" aria-valuenow="{{ public_credit.credit_rank.progress_percent }}" aria-valuemin="0" aria-valuemax="100"><i style="width:{{ public_credit.credit_rank.progress_percent }}%"></i></div>
                         {% if public_credit.credit_rank.next_rank %}
                         <span>{{ '%g'|format(public_credit.credit_rank.points_to_next) }} points to {{ public_credit.credit_rank.next_rank }}</span>
@@ -469,15 +469,15 @@
                 </div>
                 {% if account_credit_claim_status == 'available' %}
                 <div class="upload-block">
-                    <h3>Claim 50 credits</h3>
-                    <p class="upload-file">One-time credits for tournament play. Valid for 30 days from claim; cannot be withdrawn.</p>
+                    <h3>Claim 50 points</h3>
+                    <p class="upload-file">One-time points for tournament play. Valid for 30 days from claim; cannot be withdrawn.</p>
                     <form method="post" action="{{ url_for('user.claim_credits') }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button class="btn gold" type="submit">Claim 50 credits</button>
+                        <button class="btn gold" type="submit">Claim 50 points</button>
                     </form>
                 </div>
                 {% elif account_credit_claim_status == 'claimed' %}
-                <p class="upload-file">Your one-time 50-credit claim has been used.</p>
+                <p class="upload-file">Your one-time 50-point claim has been used.</p>
                 {% endif %}
                 <div class="info-row"><span>Games played</span><strong>{{ player.total_games or 0 }}</strong></div>
                 <div class="info-row"><span>Wins / Losses</span><strong>{{ player.wins or 0 }} / {{ player.losses or 0 }}</strong></div>
@@ -762,12 +762,11 @@
         </div>
 
         <section class="card" style="margin-top:18px;">
-            <h2>🤝 Invite &amp; Earn Tournament Credit</h2>
+            <h2>🤝 Invite &amp; Earn Tournament Points</h2>
             <p class="page-sub">
                 Referral codes are available to every user on every plan. Share your code;
-                after the new player completes their first valid tournament,{% if config.PILOT_MODE %} you receive
-                10 credits for playing.
-                {% else %} you receive 10 real non-withdrawable balance to play with.{% endif %}
+                after the new player completes their first valid tournament, you receive
+                10 points for playing.
             </p>
             <div class="form-group">
                 <label class="form-label" for="referralCode">Your referral code</label>
@@ -846,12 +845,17 @@
                         {% for tx in transactions %}
                             <tr{% if tx.external_ref_id %} data-reference="{{ tx.external_ref_id }}"{% endif %}>
                                 <td>{{ tx.created_at.strftime('%d %b %Y %H:%M') }}</td>
-                                <td>{{ tx.transaction_type|replace('_', ' ')|title }}</td>
+                                <td>
+                                    {% if tx.transaction_type == 'promotional_credit' %}Points
+                                    {% elif tx.transaction_type == 'promotional_entry' %}Points entry
+                                    {% elif tx.transaction_type == 'promotional_entry_reversal' %}Points entry reversal
+                                    {% else %}{{ tx.transaction_type|replace('_', ' ')|title }}{% endif %}
+                                </td>
                                 <td>
                                     {% if tx.payment_environment and tx.external_ref_id %}
                                         Reference: {{ tx.external_ref_id }}
                                     {% else %}
-                                        {{ tx.description or '—' }}
+                                        {{ (tx.description or '—')|replace('Promotional credits', 'Points')|replace('promotional credits', 'points')|replace('Promotional credit', 'Points')|replace('promotional credit', 'points')|replace(' credits', ' points') }}
                                     {% endif %}
                                 </td>
                                 <td>
@@ -868,7 +872,11 @@
                                     {% endif %}
                                 </td>
                                 <td class="{% if tx.amount > 0 %}tx-positive{% else %}tx-negative{% endif %}">
-                                    {{ '+' if tx.amount > 0 else '' }}E{{ '%.2f'|format(tx.amount) }}
+                                    {% if tx.balance_type == 'promotional' %}
+                                        {{ '+' if tx.amount > 0 else '' }}{{ '{:,.2f}'.format(tx.amount).rstrip('0').rstrip('.') }} points
+                                    {% else %}
+                                        {{ '+' if tx.amount > 0 else '' }}E{{ '%.2f'|format(tx.amount) }}
+                                    {% endif %}
                                 </td>
                             </tr>
                         {% endfor %}

@@ -257,3 +257,5 @@ skills/verify-responsive-ui/SKILL.md
 !skills/verify-responsive-ui/SKILL.md
 skills/verify-responsive-ui/SKILL.md
 AGENTS.md
+test_user_account.py
+test_pilot_tournament_economy.py

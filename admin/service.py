@@ -417,7 +417,10 @@ def dashboard_summary():
         'pending_wallet_withdrawals': WalletWithdrawal.query.filter_by(status='pending_review').count(),
         'total_credits_awarded': round(
             db.session.query(db.func.coalesce(db.func.sum(WalletAdjustment.delta), 0))
-            .filter(WalletAdjustment.delta > 0).scalar() or 0, 2
+            .filter(
+                WalletAdjustment.delta > 0,
+                WalletAdjustment.balance_type.in_(('promotional', 'fake')),
+            ).scalar() or 0, 2
         ),
         'recent_audit_actions': AdminAuditLog.query.count(),
     }
@@ -747,13 +750,13 @@ def adjust_wallet(
     }
 
 
-def award_credits(admin_user_id, user_id, amount, balance_type='promotional', reason='Promotional credits awarded'):
+def award_credits(admin_user_id, user_id, amount, balance_type='promotional', reason='Points awarded'):
     """Award nonwithdrawable promotional credits to a player's wallet."""
     if float(amount) <= 0:
         raise ValueError('amount must be positive')
     return adjust_wallet(
         admin_user_id, user_id, balance_type, float(amount),
-        reason or 'Promotional credits awarded',
+        reason or 'Points awarded',
         notify_credit_award=True,
     )
 
@@ -765,10 +768,10 @@ def renew_promotional_credits(admin_user_id, user_id, reason):
         raise ValueError('Player profile not found')
     balance = round(float(player.promotional_credit_balance or 0.0), 2)
     if balance <= 0:
-        raise ValueError('There is no promotional credit balance to renew')
+        raise ValueError('There is no points balance to renew')
     reason = str(reason or '').strip()
     if not reason:
-        raise ValueError('A reason is required to renew promotional credits')
+        raise ValueError('A reason is required to renew points')
 
     from config import GameConfig
     expires_at = datetime.utcnow() + GameConfig.get_promotional_credit_expiry()
@@ -776,7 +779,7 @@ def renew_promotional_credits(admin_user_id, user_id, reason):
     log_admin_action(
         admin_user_id, 'wallet.promotional_credits.renew',
         entity_type='wallet', entity_id=user_id,
-        summary=f'Renewed promotional credits for user #{user_id}',
+        summary=f'Renewed points for user #{user_id}',
         details=json.dumps({'balance': balance, 'reason': reason}),
     )
     db.session.commit()
@@ -2276,7 +2279,7 @@ def resolve_dispute(dispute_id, admin_user_id, status='resolved', resolution=Non
             tournament = db.session.get(Tournament, participant.tournament_id)
             amount = participant.paid_amount
             amount_label = (
-                f'{amount:.2f}'.rstrip('0').rstrip('.') + ' credits'
+                f'{amount:.2f}'.rstrip('0').rstrip('.') + ' points'
                 if participant.payment_method == 'promotional_credit' else f'E{amount:.2f}'
             )
             refund_alert = (dispute.user_id, dispute.id, tournament.tournament_name, amount_label)

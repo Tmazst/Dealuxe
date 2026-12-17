@@ -221,7 +221,7 @@
         <nav style="flex-wrap:wrap" class="nav" aria-label="Main navigation">
             <a class="brand" href="/"><i class="fa-solid fa-crown"></i>MARKETING & GAMING HYBRID</a>
             <div class="nav-links">
-                <a href="/credits"><i class="fa-solid fa-ranking-star"></i><span class="nav-label">Credit ranks</span></a>
+                <a href="/credits"><i class="fa-solid fa-ranking-star"></i><span class="nav-label">Point ranks</span></a>
                 <!-- <a href="#tournaments"><i class="fa-solid fa-trophy"></i><span class="nav-label">Tournaments</span></a>  -->
                 <!-- <a href="#how-to-play"><i class="fa-solid fa-book-open"></i><span class="nav-label">How to play</span></a> -->
                 <!-- <a href="/lobby"><i class="fa-solid fa-gamepad"></i><span class="nav-label">Versus lobby</span></a>  -->
@@ -248,7 +248,7 @@
             <a class="button button-primary button-create" href="#" id="createTournamentBtn" aria-haspopup="dialog"><i class="fa-solid fa-trophy"></i> Create tournament</a>
             <!-- Connected to GET /api/tournaments/me/next-match; points at the player's next fixture (game room / bracket) or falls back to /lobby -->
             <a class="button button-secondary" href="#" id="nextMatchBtn"><i class="fa-regular fa-circle-play"></i> Next Match</a>
-            <a class="button button-secondary" href="/credits"><i class="fa-solid fa-ranking-star"></i> Credit ranks</a>
+            <a class="button button-secondary" href="/credits"><i class="fa-solid fa-ranking-star"></i> Point ranks</a>
         </div>
         <p style="max-width:1200px;margin:0 auto;" class="hero-note" id="nextMatchInfo" style="display:none;"></p>
         <div style="max-width:1200px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
@@ -280,7 +280,7 @@
                     <a class="button button-secondary" href="#how-to-play"><i class="fa-regular fa-circle-play"></i> Learn the game</a>
                 </div>
                 {% if config.PILOT_MODE %}
-                <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> Entry uses 10 non-withdrawable promotional credit.</p>
+                <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> Entry uses 10 non-withdrawable points.</p>
                 {% else %}
                 <p class="hero-note"><i class="fa-solid fa-shield-halved"></i> {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}E2, E5 or E10 entry. See the prize breakdown for each bracket.{% else %}E10.00 entry fee. Live knockout tournament brackets.{% endif %}</p>
                 {% endif %}
@@ -321,7 +321,7 @@
         </section>
 
         <section class="prize-strip" aria-label="Tournament highlights">
-            <article><i class="fa-solid fa-ticket"></i><div><span>Entry</span><strong>{% if config.PILOT_MODE %}E10 promotional credit{% elif config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}E2, E5 or E10 per player{% else %}E10 per player{% endif %}</strong></div></article>
+            <article><i class="fa-solid fa-ticket"></i><div><span>Entry</span><strong>{% if config.PILOT_MODE %}10 points{% elif config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}E2, E5 or E10 per player{% else %}E10 per player{% endif %}</strong></div></article>
             <article><i class="fa-solid fa-users"></i><div><span>Formats</span><strong>4, 8 &amp; 16-player brackets</strong></div></article>
             <article><i class="fa-solid fa-ranking-star"></i><div><span>Reward</span><strong>{% if config.PILOT_MODE %}Placement progress and Cup qualification{% else %}Live results and prize placements{% endif %}</strong></div></article>
         </section>
@@ -338,7 +338,7 @@
 
         <section class="section" id="tournaments" aria-labelledby="tournaments-title">
             <div class="section-head">
-                <div><div class="eyebrow"><i class="fa-solid fa-circle"></i> Choose your table</div><h2 id="tournaments-title">Tournament brackets</h2><p>{% if config.PILOT_MODE %}Pick an ordinary 4, 8 or 16-player bracket, use promotional credit and play to qualify for a Cup.{% else %}Choose a cash or promotional-credit tournament and reserve your seat.{% endif %}</p></div>
+                <div><div class="eyebrow"><i class="fa-solid fa-circle"></i> Choose your table</div><h2 id="tournaments-title">Tournament brackets</h2><p>{% if config.PILOT_MODE %}Pick an ordinary 4, 8 or 16-player bracket, use points and play to qualify for a Cup.{% else %}Choose a cash or points tournament and reserve your seat.{% endif %}</p></div>
                 <div class="filters" aria-label="Tournament filters">
                     <button class="filter" type="button" data-filter="all">All</button>
                     <button class="filter active" type="button" data-filter="open">Open</button>
@@ -367,13 +367,13 @@
                 <div class="modal-head">
                     <div>
                         <h3 id="createModalTitle" tabindex="-1"><i class="fa-solid fa-trophy" style="color:var(--gold); margin-right:8px;"></i>Create a tournament</h3>
-                        <p>{% if config.PILOT_MODE %}Choose a bracket size and use E10 promotional credit to reserve your seat.{% else %}Choose a bracket size and entry fee. Cash entries are paid from your real wallet.{% endif %}</p>
+                        <p>{% if config.PILOT_MODE %}Choose a bracket size and use 10 points to reserve your seat.{% else %}Choose a bracket size and entry fee. Cash entries are paid from your real wallet.{% endif %}</p>
                     </div>
                     <button class="modal-close" type="button" id="createModalClose" aria-label="Close">&times;</button>
                 </div>
                 <dl class="create-balances">
                     <div><dt>Real wallet</dt><dd id="createWalletBalance">Unavailable</dd></div>
-                    <div><dt>Promotional credits</dt><dd id="createPromoBalance">Unavailable</dd></div>
+                    <div><dt>Points</dt><dd id="createPromoBalance">Unavailable</dd></div>
                 </dl>
                 <div class="type-grid" id="typeGrid" role="group" aria-label="Tournament formats" tabindex="0">
                     {% if not config.PILOT_MODE and config.REAL_MONEY_ENABLED and config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED and config.PAID_TOURNAMENT_ENTRY_ENABLED and config.CASH_PRIZES_ENABLED %}
@@ -402,9 +402,9 @@
                     <select id="paidEntryFee">
                         {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}<option value="2">E2</option><option value="5">E5</option>{% endif %}
                         <option value="10" selected>E10</option>
-                        {% if config.PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED %}<option value="promotional">10 promotional credits</option>{% endif %}
+                        {% if config.PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED %}<option value="promotional">10 points</option>{% endif %}
                     </select>
-                    <small id="creditEntryHint" hidden>Entry and prizes use promotional credits only.</small>
+                    <small id="creditEntryHint" hidden>Entry and prizes use points only.</small>
                     {% if config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}
                     <small id="cashEntryHint">Paid brackets start only when every seat is filled. If the deadline passes, entries are refunded to your uMshova wallet.</small>
                     {% endif %}
@@ -480,7 +480,7 @@
                 <div class="modal-actions">
                     <button class="button button-secondary" type="button" id="createCancelBtn">Cancel</button>
                     <button class="button button-primary button-create" type="button" id="createSubmitBtn">
-                        <span id="createSubmitReady"><i class="fa-solid fa-bolt" aria-hidden="true"></i> <span id="createSubmitLabel">{% if config.PILOT_MODE %}Create with 10 credits{% else %}Create &amp; pay E10.00{% endif %}</span></span>
+                        <span id="createSubmitReady"><i class="fa-solid fa-bolt" aria-hidden="true"></i> <span id="createSubmitLabel">{% if config.PILOT_MODE %}Create with 10 points{% else %}Create &amp; pay E10.00{% endif %}</span></span>
                         <span id="createSubmitLoading" hidden><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Creating tournament…</span>
                     </button>
                 </div>
@@ -597,9 +597,9 @@
                 }
                 if (!response.ok) throw new Error('Unable to prepare your invitation link.');
                 const referral = await response.json();
-                const credits = Number(referral.pilot_reward_credits || 10);
+                const rewardPoints = Number(referral.pilot_reward_credits || 10);
                 const message = pilotMode
-                    ? `Join me on uMshova Dealuxe. Use my invitation link to get started — I earn ${credits} credits when your account is verified.`
+                    ? `Join me on uMshova Dealuxe. Use my invitation link to get started — I earn ${rewardPoints} points when your account is verified.`
                     : 'Join me on uMshova Dealuxe using my invitation link.';
                 if (navigator.share) {
                     await navigator.share({ title: 'Join uMshova Dealuxe', text: message, url: referral.link });
@@ -663,6 +663,9 @@
             }
         }
         function amount(value) { return Number(value || 0); }
+        function pointAmount(value) {
+            return amount(value).toLocaleString(undefined, {maximumFractionDigits: 2});
+        }
         function escapeHtml(value) { const node = document.createElement('span'); node.textContent = value || ''; return node.innerHTML; }
         function labelForType(type) { return { duel: 'Duel · 2 players', standard: 'Standard · 4 players', premium: 'Premium · 8 players', deluxe: 'Deluxe · 16 players', cup: 'uMshova Cup' }[type] || 'Tournament'; }
         function labelForStatus(status) { return { open: 'Open seats', locked: 'Bracket locked', in_progress: 'Live now', completed: 'Complete' }[status] || status; }
@@ -760,7 +763,7 @@
                 const entryBadge = cashEntry
                     ? '<span class="entry-badge cash"><i class="fa-solid fa-coins" aria-hidden="true"></i> Cash entry</span>'
                     : creditEntry
-                        ? '<span class="entry-badge credits"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Promotional credits</span>'
+                        ? '<span class="entry-badge credits"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Points</span>'
                         : '';
                 const prizePool = amount(tournament.prize_preview?.placements?.[0]?.amount);
                 const current = amount(tournament.current_players);
@@ -779,7 +782,7 @@
                         : 'Cup qualifier';
                     const resultLabel = tournament.type === 'duel' && p === 2 ? 'Runner-up'
                         : tournament.is_promotional && !tournament.wallet_payouts_enabled ? `Position ${p}`
-                        : creditEntry && !pilotMode ? `${amount(entry.amount).toFixed(2)} credits`
+                        : creditEntry && !pilotMode ? `${pointAmount(entry.amount)} points`
                         : cashPrizesEnabled ? `E${amount(entry.amount).toFixed(2)}` : (p === 1 ? qualifierLabel : `Position ${p}`);
                     return `<div class="podium-row podium-${p}"><span class="podium-medal">${medal}</span><span class="podium-name">${escapeHtml(entry.username || '—')} ${window.PlayerCredit?.html(entry.credit) || ''}</span><strong class="podium-prize">${resultLabel}</strong></div>`;
                 }).join('')}</div>` : null;
@@ -803,7 +806,7 @@
                         : tournament.is_promotional && !tournament.wallet_payouts_enabled
                             ? '<div class="card-prize"><small>Play for placement</small></div>'
                             : creditEntry && !pilotMode
-                                ? `<div class="card-prize"><span>Top prize</span><strong>${prizePool.toFixed(2)} credits</strong></div>`
+                                ? `<div class="card-prize"><span>Top prize</span><strong>${pointAmount(prizePool)} points</strong></div>`
                                 : '<div class="card-prize"><span>Pilot goal</span><strong>QUALIFY</strong></div>')
                         + `<div class="slots"><span><i class="fa-solid fa-users"></i> <strong>${current}</strong> Currently joined</span><span>${Math.max(maximum - current, 0)} left</span></div>`
                         + `<div class="progress"><span style="width:${progress}%"></span></div>`;
@@ -820,7 +823,7 @@
                             ${canJoin
                                 ? `<button class="button button-join" type="button" onclick="joinTournament(${Number(tournament.id)})">
                                         <i class="fa-solid fa-bolt"></i>
-                                        ${freeFestiveEntry ? 'Use my free E2 entry' : creditEntry ? `Join with ${amount(tournament.entry_fee).toFixed(2)} credits` : `Join for E${amount(tournament.entry_fee).toFixed(2)}`}
+                                        ${freeFestiveEntry ? 'Use my free E2 entry' : creditEntry ? `Join with ${pointAmount(tournament.entry_fee)} points` : `Join for E${amount(tournament.entry_fee).toFixed(2)}`}
                                 </button>`
                                 : `<button class="button button-primary" type="button" onclick="viewBracket(${Number(tournament.id)})">
                                         <i class="fa-solid ${isComplete ? 'fa-trophy' : 'fa-gamepad'}"></i>
@@ -954,6 +957,11 @@
             return prefix + Number(value).toFixed(2);
         }
 
+        function formatPointBalance(value) {
+            if (value == null || value === '' || !Number.isFinite(Number(value))) return 'Unavailable';
+            return pointAmount(value) + ' points';
+        }
+
         async function beginCreateTournament() {
             const createDestination = '/tournaments?create=1';
             let account;
@@ -964,7 +972,7 @@
             } catch (err) { window.location.href = '/login?next=' + encodeURIComponent(createDestination); return; }
             const player = account?.player;
             document.getElementById('createWalletBalance').textContent = formatCreateBalance(player?.real_balance, 'E');
-            document.getElementById('createPromoBalance').textContent = formatCreateBalance(player?.promotional_credit_balance ?? player?.fake_balance);
+            document.getElementById('createPromoBalance').textContent = formatPointBalance(player?.promotional_credit_balance ?? player?.fake_balance);
             openCreateModal();
             createModal.querySelector('.modal').scrollTop = 0;
             document.getElementById('createModalTitle').focus({ preventScroll: true });
@@ -1046,8 +1054,8 @@
             }
             document.getElementById('createSubmitLabel').textContent = promotional
                 ? 'Create promotional tournament (host only)'
-                : creditEntry ? 'Create with 10 promotional credits'
-                : {% if config.PILOT_MODE %}'Create with 10 credits'{% else %}(
+                : creditEntry ? 'Create with 10 points'
+                : {% if config.PILOT_MODE %}'Create with 10 points'{% else %}(
                     festivePassState?.eligible && !duel && Number(paidEntryFee?.value) === 2
                         ? 'Create with my free E2 entry'
                         : `Create & pay E${Number(paidEntryFee?.value || 10).toFixed(2)}`

@@ -345,10 +345,10 @@ class TestUserAccount(unittest.TestCase):
 
     def test_existing_player_claims_50_credits_once_for_30_days(self):
         self._login(self.user)
-        self.assertIn(b'Claim 50 credits', self.client.get('/account').data)
+        self.assertIn(b'Claim 50 points', self.client.get('/account').data)
         response = self.client.post('/account/claim-credits', follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b'50 credits added', response.data)
+        self.assertIn(b'50 points added', response.data)
         player = get_player_by_user_id(self.user.id)
         self.assertEqual(player.promotional_credit_balance, 50.0)
         self.assertGreater(player.promotional_credit_expires_at - datetime.utcnow(), timedelta(days=29))
@@ -357,7 +357,7 @@ class TestUserAccount(unittest.TestCase):
         self.assertEqual(claim.amount, 50.0)
         self.assertEqual(claim.balance_before, 0.0)
         self.assertEqual(claim.balance_after, 50.0)
-        self.assertNotIn(b'Claim 50 credits</button>', response.data)
+        self.assertNotIn(b'Claim 50 points</button>', response.data)
 
         again = self.client.post('/account/claim-credits', follow_redirects=True)
         self.assertIn(b'already claimed', again.data)
@@ -373,9 +373,9 @@ class TestUserAccount(unittest.TestCase):
         ))
         db.session.commit()
         self._login(self.other)
-        self.assertNotIn(b'Claim 50 credits</button>', self.client.get('/account').data)
+        self.assertNotIn(b'Claim 50 points</button>', self.client.get('/account').data)
         response = self.client.post('/account/claim-credits', follow_redirects=True)
-        self.assertIn(b'already received the 50-credit signup award', response.data)
+        self.assertIn(b'already received the 50-point signup award', response.data)
         self.assertEqual(player.promotional_credit_balance, 0.0)
 
     def test_account_claim_adds_to_unexpired_legacy_credits(self):

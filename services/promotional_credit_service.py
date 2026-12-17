@@ -71,7 +71,7 @@ def debit_tournament_entry(player, amount, tournament_id):
     """Debit one pilot entry without committing the surrounding transaction."""
     tournament = db.session.get(Tournament, tournament_id)
     if tournament is None or tournament_entry_balance_type(tournament) != 'promotional':
-        raise ValueError('This tournament does not accept promotional credits')
+        raise ValueError('This tournament does not accept points')
     amount = round(float(amount), 2)
     reference = _entry_reference(player.id, tournament_id)
     existing = Transaction.query.filter_by(
@@ -89,11 +89,11 @@ def debit_tournament_entry(player, amount, tournament_id):
     if amount <= 0:
         raise ValueError('Pilot tournament entry cost must be greater than zero')
     if not player.has_active_promotional_credits():
-        raise ValueError('Promotional credits have expired')
+        raise ValueError('Your points have expired')
 
     balance_before = round(float(player.promotional_credit_balance or 0.0), 2)
     if balance_before < amount:
-        raise ValueError('Insufficient promotional credit')
+        raise ValueError('Insufficient points')
 
     player.promotional_credit_balance = round(balance_before - amount, 2)
     transaction = Transaction(

@@ -20,7 +20,7 @@ class WalletNotificationMessageTests(unittest.TestCase):
         with self.app.app_context():
             message = _build_credit_message(50, welcome=True)
         self.assertIn('Welcome to uMshova', message)
-        self.assertIn('received 50 credits', message)
+        self.assertIn('received 50 points', message)
         self.assertIn('https://chat.whatsapp.com/test-invite', message)
         self.assertNotIn('https://forms.gle/test-membership', message)
 

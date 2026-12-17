@@ -407,11 +407,11 @@ def award_user_credits(user_id):
             session['user_id'], user_id,
             float(data.get('amount', 0)),
             data.get('balance_type', 'promotional'),
-            data.get('reason', 'Promotional credits awarded'),
+            data.get('reason', 'Points awarded'),
         )
     except (ValueError, TypeError) as exc:
         return jsonify({'error': str(exc)}), 400
-    return jsonify({'message': 'Credits awarded', 'wallet': result})
+    return jsonify({'message': 'Points awarded', 'wallet': result})
 
 
 @admin_bp.route('/users/<int:user_id>/credits/renew', methods=['POST'])
@@ -424,7 +424,7 @@ def renew_user_promotional_credits(user_id):
         )
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
-    return jsonify({'message': 'Promotional credits renewed', 'wallet': result})
+    return jsonify({'message': 'Points renewed', 'wallet': result})
 
 
 @admin_bp.route('/wallets/<int:user_id>/adjust', methods=['POST'])

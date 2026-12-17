@@ -255,13 +255,13 @@ function displayPlayerBalance(balance) {
     
     balanceDisplay.innerHTML = `
         <div class="balance-row">
-            <span class="balance-label">Awarded Money:</span>
-            <span class="balance-value ${freeExpired ? 'expired' : ''}">${fakeBalance.toFixed(2)} SZL</span>
+            <span class="balance-label">Points:</span>
+            <span class="balance-value ${freeExpired ? 'expired' : ''}">${window.formatGameAmount(fakeBalance, 'fake')}</span>
         </div>
         <div class="balance-disclaimer">
-            This is not real money
+            Points are non-withdrawable
         </div>
-        ${freeExpired ? '<div class="balance-note">Free cash expired. Click to claim new free cash!</div>' : ''}
+        ${freeExpired ? '<div class="balance-note">Your points have expired.</div>' : ''}
     `;
 
     console.log('[GAME-START] Balance displayed:', balance);
@@ -450,7 +450,7 @@ function ensureModalVisible() {
 function updateHeaderBrand(prizePool) {
     const brandElement = document.querySelector('.site-header .brand');
     if (brandElement) {
-        brandElement.textContent = `🎁${prizePool.toFixed(2)} SZL`;
+        brandElement.textContent = `🎁${window.formatGameAmount(prizePool, gameStartForm.betType)}`;
     }
 }
 
@@ -460,12 +460,12 @@ function updateBetBalanceDisplay(currentBal, betAmount) {
     const afterBetEl = document.getElementById('after-bet-value');
     
     if (currentBalanceEl) {
-        currentBalanceEl.textContent = `${currentBal.toFixed(2)} SZL`;
+        currentBalanceEl.textContent = window.formatGameAmount(currentBal, 'fake');
     }
     
     if (afterBetEl) {
         const remaining = currentBal - betAmount;
-        afterBetEl.textContent = `${remaining.toFixed(2)} SZL`;
+        afterBetEl.textContent = window.formatGameAmount(remaining, 'fake');
         
         // Color code based on validity
         if (remaining < 0) {

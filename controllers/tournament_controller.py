@@ -882,7 +882,7 @@ def approve_withdrawal_refund(participant, *, refund_reference=None):
         refund_signup_pass(participant)
     elif participant.payment_method == 'promotional_credit':
         if not reverse_tournament_entry(player, amount, tournament_id):
-            raise ValueError('The original promotional debit could not be reversed')
+            raise ValueError('The original points entry could not be reversed')
     else:
         if not current_app.config.get('REAL_MONEY_ENABLED'):
             raise ValueError('Real-wallet refunds are paused')
@@ -1784,11 +1784,11 @@ def create_tournament():
         )) or pilot:
             return jsonify({'error': 'Cash Duel tournaments are not available'}), 403
     if pilot and entry_balance_type == 'real':
-        return jsonify({'error': 'Pilot tournaments use promotional credits'}), 400
+        return jsonify({'error': 'Pilot tournaments use points'}), 400
     if entry_balance_type == 'promotional' and not (
         pilot or current_app.config.get('PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED')
     ):
-        return jsonify({'error': 'Promotional-credit tournaments are paused'}), 403
+        return jsonify({'error': 'Points tournaments are paused'}), 403
     if promotional and 'entry_balance_type' in data:
         return jsonify({'error': 'Hosted promotional tournaments use their own entry settings'}), 400
 
@@ -1902,7 +1902,7 @@ def create_tournament():
         # rollback restores the credit if any downstream creation step fails.
         db.session.rollback()
         current_app.logger.exception('Tournament creation transaction failed')
-        return jsonify({'error': 'Tournament could not be created; entry credit was not charged'}), 500
+        return jsonify({'error': 'Tournament could not be created; entry points were not charged'}), 500
     _emit_tournament_updated(tournament)
 
     try:
@@ -1979,7 +1979,7 @@ def join_tournament(tournament_id):
     except Exception:
         db.session.rollback()
         current_app.logger.exception('Tournament join transaction failed')
-        return jsonify({'error': 'Tournament could not be joined; entry credit was not charged'}), 500
+        return jsonify({'error': 'Tournament could not be joined; entry points were not charged'}), 500
 
     # Notify waiting rooms so their participant list refreshes in real time.
     if _socketio is not None:

@@ -1,9 +1,9 @@
 {% macro medal(credit, show_points=false) -%}
     {%- if credit -%}
     {%- set points = '{:,.2f}'.format(credit.credit_points).rstrip('0').rstrip('.') if show_points else '' -%}
-    <span class="player-credit" title="{{ credit.credit_rank.name }} rank" aria-label="{{ credit.credit_rank.name }} rank{% if show_points %}, {{ points }} credits{% endif %}" role="img">
+    <span class="player-credit" title="{{ credit.credit_rank.name }} rank" aria-label="{{ credit.credit_rank.name }} rank{% if show_points %}, {{ points }} points{% endif %}" role="img">
         <span class="player-credit-medal player-credit-medal--{{ credit.credit_rank.slug }}" aria-hidden="true">{{ credit.credit_rank.name[0] }}</span>
-        {% if show_points %}<span class="player-credit-points" aria-hidden="true">{{ points }} credits</span>{% endif %}
+        {% if show_points %}<span class="player-credit-points" aria-hidden="true">{{ points }} points</span>{% endif %}
     </span>
     {%- endif -%}
 {%- endmacro %}

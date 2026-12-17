@@ -108,12 +108,12 @@ def create_game_session():
                 if datetime.now() > player.fake_balance_expires_at:
                     return jsonify({
                         'success': False,
-                        'error': 'Free cash expired. Please claim new free cash.'
+                        'error': 'Your points have expired.'
                     }), 400
             
             return jsonify({
                 'success': False,
-                'error': f'Insufficient {bet_type} balance'
+                'error': 'Insufficient points' if bet_type == 'fake' else f'Insufficient {bet_type} balance'
             }), 400
         
         # Deduct bet from player balance
@@ -352,7 +352,7 @@ def claim_free_cash():
                 
                 return jsonify({
                     'success': False,
-                    'error': f'Free cash still active. {hours_remaining:.1f} hours remaining.'
+                    'error': f'Points are still active. {hours_remaining:.1f} hours remaining.'
                 }), 400
         
         # Award free cash
@@ -377,7 +377,7 @@ def claim_free_cash():
             status=500, details={'exception_type': type(exc).__name__},
         )
         return safe_internal_error(
-            'Promotional credit request could not be completed',
+            'Points request could not be completed',
             'credit_request_failed',
             extra={'success': False},
         )

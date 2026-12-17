@@ -1165,7 +1165,7 @@ function showGameModal(){
                 prizeDisplay.style.display = 'block';
                 if (winningsAmount) {
                     const prizePool = parseFloat(sessionStorage.getItem('prize_pool')) || 0;
-                    winningsAmount.textContent = `${prizePool.toFixed(2)} SZL`;
+                    winningsAmount.textContent = window.formatGameAmount(prizePool);
                 }
             }
         } else {
@@ -1379,7 +1379,7 @@ async function displayGameOverFinancials(isPlayerWinner) {
     if (isPlayerWinner && prizeDisplay) {
         prizeDisplay.style.display = 'block';
         if (winningsAmount) {
-            winningsAmount.textContent = `${prizePool.toFixed(2)} SZL`;
+            winningsAmount.textContent = window.formatGameAmount(prizePool);
             console.log('[GAME-OVER] Displayed winnings:', prizePool.toFixed(2));
         }
     }
@@ -1404,8 +1404,10 @@ async function displayGameOverFinancials(isPlayerWinner) {
             
             // TRUST THE BACKEND - use the balance it returns
             if (data.success && data.new_balance && finalBalance) {
-                const backendBalance = data.new_balance.fake || data.new_balance;
-                finalBalance.textContent = `${backendBalance.toFixed(2)} SZL`;
+                const backendBalance = typeof data.new_balance === 'object'
+                    ? (window.gameBalanceType === 'fake' ? data.new_balance.fake : data.new_balance.real)
+                    : data.new_balance;
+                finalBalance.textContent = window.formatGameAmount(backendBalance);
                 console.log('[GAME-OVER] Final balance from backend:', backendBalance.toFixed(2));
             } else if (finalBalance) {
                 // Fallback if no balance in response

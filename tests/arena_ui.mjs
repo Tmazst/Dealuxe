@@ -123,8 +123,8 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     assert.equal(paths.at(-1), '/api/arena/player' + (tournamentId === null ? '' : `?tournament_id=${tournamentId}`));
     assert.equal(node('player-name-1').textContent, 'Lwazi', 'Seat zero is at the bottom');
     if (creditSource) {
-        assert.equal(node('player-credit-1').lastElementChild.attributes.get('aria-label'), 'Gold rank, 123.45 credits');
-        assert.equal(node('player-credit-0').lastElementChild.attributes.get('aria-label'), 'Silver rank, 50 credits');
+        assert.equal(node('player-credit-1').lastElementChild.attributes.get('aria-label'), 'Gold rank, 123.45 points');
+        assert.equal(node('player-credit-0').lastElementChild.attributes.get('aria-label'), 'Silver rank, 50 points');
     }
     assert.equal(node('avatar-image-1').src, '/api/tournaments/1/players/1/profile-image?v=profile.jpg');
     assert.equal(node('avatar-fallback-1').hidden, false, 'Initials remain until the image loads');
@@ -195,8 +195,8 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     await refresh();
     assert.equal(node('player-name-1').textContent, 'Sibusiso', 'Seat one is also at the bottom');
     if (creditSource) {
-        assert.equal(node('player-credit-1').lastElementChild.attributes.get('aria-label'), 'Silver rank, 50 credits');
-        assert.equal(node('player-credit-0').lastElementChild.attributes.get('aria-label'), 'Gold rank, 123.45 credits');
+        assert.equal(node('player-credit-1').lastElementChild.attributes.get('aria-label'), 'Silver rank, 50 points');
+        assert.equal(node('player-credit-0').lastElementChild.attributes.get('aria-label'), 'Gold rank, 123.45 points');
     }
     assert.equal(node('draw-feedback').hidden, true);
     next = {settings:state.settings, scene:'assigned', assignment:{

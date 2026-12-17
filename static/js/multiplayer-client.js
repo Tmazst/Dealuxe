@@ -335,7 +335,7 @@ if (socket) {
                 var betTotal = data.bet_total;
                 if (typeof betTotal !== 'undefined' && betTotal !== null) {
                     var brandEl = document.querySelector('.brand');
-                    if (brandEl) brandEl.textContent = '🎁' + (Number(betTotal).toFixed(2)) + 'SZL';
+                    if (brandEl) brandEl.textContent = '🎁' + window.formatGameAmount(betTotal);
                 }
             } catch (e) {}
             // Update progress bars for multiplayer
@@ -464,7 +464,7 @@ if (socket) {
                 var b = (typeof payload.bet_total !== 'undefined' && payload.bet_total !== null) ? payload.bet_total : (payload.game_state && payload.game_state.bet_total);
                 if (typeof b !== 'undefined' && b !== null) {
                     var brandEl2 = document.querySelector('.brand');
-                    if (brandEl2) brandEl2.textContent = '🎁' + (Number(b).toFixed(2)) + 'SZL';
+                    if (brandEl2) brandEl2.textContent = '🎁' + window.formatGameAmount(b);
                 }
             } catch (e) {}
         }
@@ -575,9 +575,11 @@ if (socket) {
             if (!nb) return;
             var finalBalanceEl = document.getElementById('final-balance');
             if (finalBalanceEl) {
-                var val = (typeof nb.fake === 'number') ? nb.fake : (typeof nb.real === 'number' ? nb.real : null);
+                var val = window.gameBalanceType === 'fake'
+                    ? (typeof nb.fake === 'number' ? nb.fake : null)
+                    : (typeof nb.real === 'number' ? nb.real : null);
                 if (val !== null) {
-                    finalBalanceEl.textContent = val.toFixed(2) + ' SZL';
+                    finalBalanceEl.textContent = window.formatGameAmount(val);
                 }
             }
         } catch (e) {

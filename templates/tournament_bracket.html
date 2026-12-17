@@ -981,7 +981,9 @@
             const prizes = tournamentData.prizes || [];
             const prizeByUser = {};
             const creditEntry = tournament.entry_balance_type === 'promotional';
-            const formatPrize = value => creditEntry ? `${Number(value).toFixed(2)} credits` : `E${Number(value).toFixed(2)}`;
+            const formatPrize = value => creditEntry
+                ? `${Number(value).toLocaleString(undefined, {maximumFractionDigits:2})} points`
+                : `E${Number(value).toFixed(2)}`;
             if (!pilotMode && (tournament.cash_prizes_enabled !== false || creditEntry)) {
                 prizes.forEach((p) => {
                     if (p && p.user_id != null && Number(p.amount) > 0) prizeByUser[p.user_id] = Number(p.amount);
@@ -1149,7 +1151,8 @@
                         : 'Cup qualifier';
                     prizeEl.textContent = t.tournament_type === 'duel' && placement === 2 ? 'Runner-up'
                         : t.is_promotional && !t.wallet_payouts_enabled ? 'Placement recorded'
-                        : t.entry_balance_type === 'promotional' && !pilotMode ? `${Number(entry.amount || 0).toFixed(2)} credits`
+                        : t.entry_balance_type === 'promotional' && !pilotMode
+                            ? `${Number(entry.amount || 0).toLocaleString(undefined, {maximumFractionDigits:2})} points`
                         : (pilotMode || t.cash_prizes_enabled === false)
                         ? (placement === 1 ? qualifierLabel : 'Placement recorded')
                         : `E${Number(entry.amount || 0).toFixed(2)}`;

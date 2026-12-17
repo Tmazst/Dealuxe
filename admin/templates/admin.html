@@ -92,8 +92,8 @@
                     <th>Admin</th>
                     <th>Super</th>
                     <th>Real Balance</th>
-                    <th>Promotional Credits</th>
-                    <th>Credits Expire</th>
+                    <th>Points</th>
+                    <th>Points Expire</th>
                     <th>Verified Invites</th>
                     <th>Actions</th>
                 </tr>
@@ -766,7 +766,7 @@
                 <div class="summary-card"><span class="pill">Open</span><strong>${data.open_tournaments}</strong></div>
                 <div class="summary-card"><span class="pill">Pending Disputes</span><strong>${data.pending_disputes}</strong></div>
                 <div class="summary-card"><a class="pill" href="{{ url_for('admin.wallet_withdrawals') }}">Withdrawals awaiting review</a><strong>${data.pending_wallet_withdrawals}</strong></div>
-                <div class="summary-card"><span class="pill">Credits Awarded</span><strong>E${data.total_credits_awarded}</strong></div>
+                <div class="summary-card"><span class="pill">Points Awarded</span><strong>${Number(data.total_credits_awarded || 0).toLocaleString(undefined, {maximumFractionDigits:2})} points</strong></div>
             `;
         }
 
@@ -876,16 +876,16 @@
                     <td>${user.is_admin ? 'Yes' : 'No'}</td>
                     <td>${user.is_super_admin ? 'Yes' : 'No'}</td>
                     <td><input type="number" step="0.01" value="${user.real_balance ?? 0}" data-field="real_balance" aria-label="Real balance for ${escapeHtml(user.username)}"></td>
-                    <td><input type="number" step="0.01" value="${user.promotional_credit_balance ?? user.fake_balance ?? 0}" data-field="promotional_credit_balance" aria-label="Promotional credit balance"></td>
+                    <td><input type="number" step="0.01" value="${user.promotional_credit_balance ?? user.fake_balance ?? 0}" data-field="promotional_credit_balance" aria-label="Points balance"></td>
                     <td>${user.promotional_credit_expires_at ? escapeHtml(user.promotional_credit_expires_at.replace('T', ' ').slice(0, 16)) : 'Not set'}</td>
                     <td><input type="number" min="0" step="1" value="${user.verified_referral_count ?? 0}" data-field="verified_referral_count" aria-label="Administrator-verified invite count"></td>
                     <td>
                         <button data-action="viewActivity" data-id="${user.id}">View</button>
                         <button data-action="toggleActive" data-id="${user.id}">${user.is_active ? 'Disable' : 'Enable'}</button>
                         <button data-action="saveBalances" data-id="${user.id}">Save</button>
-                        <button data-action="awardCredits" data-id="${user.id}">Award Credits</button>
+                        <button data-action="awardCredits" data-id="${user.id}">Award Points</button>
                         <button data-action="depositRealWallet" data-id="${user.id}">Deposit Real Balance + WhatsApp</button>
-                        <button data-action="renewCredits" data-id="${user.id}">Renew Credits</button>
+                        <button data-action="renewCredits" data-id="${user.id}">Renew Points</button>
                     </td>
                 `;
                 usersTableBody.appendChild(row);
@@ -1262,11 +1262,17 @@
                     const row = document.createElement('tr');
                     const sign = tx.amount >= 0 ? '+' : '';
                     const color = tx.amount >= 0 ? '#15803d' : '#b91c1c';
+                    const usesPoints = tx.balance_type === 'promotional';
+                    const formatLedgerValue = value => value == null
+                        ? '—'
+                        : usesPoints
+                            ? `${Number(value).toLocaleString(undefined, {maximumFractionDigits:2})} points`
+                            : `E${Number(value).toFixed(2)}`;
                     row.innerHTML = `
                         <td>${tx.id}</td>
                         <td>${escapeHtml(tx.transaction_type || '')}</td>
-                        <td style="color:${color}">${sign}E${Number(tx.amount).toFixed(2)}</td>
-                        <td>${tx.balance_before != null ? 'E' + Number(tx.balance_before).toFixed(2) : '—'} → ${tx.balance_after != null ? 'E' + Number(tx.balance_after).toFixed(2) : '—'}</td>
+                        <td style="color:${color}">${sign}${formatLedgerValue(tx.amount)}</td>
+                        <td>${formatLedgerValue(tx.balance_before)} → ${formatLedgerValue(tx.balance_after)}</td>
                         <td>${escapeHtml(tx.status || '')}</td>
                         <td>${escapeHtml(tx.description || '')}</td>
                         <td>${escapeHtml(tx.created_at || '')}</td>
@@ -1862,16 +1868,16 @@
                     }
                 }
                 if (action === 'awardCredits') {
-                    const amount = prompt('Amount to award (E):', '10');
+                    const amount = prompt('Points to award:', '10');
                     if (amount === null) return;
-                    const reason = prompt('Reason:', 'Promotional credits');
+                    const reason = prompt('Reason:', 'Points awarded');
                     await sendJson(`/api/admin/users/${userId}/credits`, {
                         method: 'POST',
-                        body: { amount: parseFloat(amount) || 0, balance_type: 'promotional', reason: reason || 'Promotional credits' },
+                        body: { amount: parseFloat(amount) || 0, balance_type: 'promotional', reason: reason || 'Points awarded' },
                     });
                 }
                 if (action === 'renewCredits') {
-                    const reason = prompt('Reason for renewing this promotional balance:');
+                    const reason = prompt('Reason for renewing this points balance:');
                     if (reason === null) return;
                     await sendJson(`/api/admin/users/${userId}/credits/renew`, {
                         body: { reason: reason.trim() },

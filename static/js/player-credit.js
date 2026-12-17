@@ -11,7 +11,7 @@
         const icon = document.createElement('span');
         const points = credit.credit_points;
         const showTotal = showPoints && Number.isFinite(points) && points >= 0;
-        const label = showTotal ? `${formatter.format(points)} credits` : '';
+        const label = showTotal ? `${formatter.format(points)} points` : '';
         wrapper.className = 'player-credit';
         wrapper.title = `${name} rank`;
         wrapper.setAttribute('role', 'img');

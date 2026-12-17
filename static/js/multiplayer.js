@@ -209,11 +209,13 @@ function updateAvailableRooms(rooms) {
                     </div>
                     <div class="stat-item">
                         <span>${betTypeIcon}</span>
-                        <span>${room.bet_amount} SZL</span>
+                        <span>${room.bet_type === 'fake'
+                            ? `${Number(room.bet_amount || 0).toLocaleString(undefined, {maximumFractionDigits:2})} points`
+                            : `${Number(room.bet_amount || 0).toFixed(2)} SZL`}</span>
                     </div>
                     <div class="stat-item">
                         <i class="fa-solid fa-tag stat-icon"></i>
-                        <span>${room.bet_type}</span>
+                        <span>${room.bet_type === 'fake' ? 'points' : 'cash'}</span>
                     </div>
                     <div class="stat-item room-age">
                         <i class="fa-solid fa-clock"></i>

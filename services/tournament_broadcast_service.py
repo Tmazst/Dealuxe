@@ -29,7 +29,7 @@ def _enabled():
 
 def _amount(amount, credit_entry):
     value = f'{float(amount or 0):.2f}'
-    return f"{value.rstrip('0').rstrip('.')} credits" if credit_entry else f'E{value}'
+    return f"{value.rstrip('0').rstrip('.')} points" if credit_entry else f'E{value}'
 
 
 def _group_id():
