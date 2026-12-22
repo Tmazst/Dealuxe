@@ -24,6 +24,7 @@ test_*
 !/tests/test_facebook_integration.py
 !/tests/test_external_account_compatibility.py
 !/tests/test_facebook_migration_contract.py
+!/tests/test_community_pages.py
 !test_tournament_prize_schedules.py
 *_test.py
 !/tools/staging_provision_multiplayer_test.py

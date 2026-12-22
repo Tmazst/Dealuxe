@@ -105,3 +105,25 @@ def player_identities(user_ids):
 def rank_definitions():
     """Return display metadata for the three public rank bands."""
     return [dict(rank) for rank in _RANKS]
+
+
+def public_ranked_players():
+    """One ranking order and tie policy for the full leaderboard and homepage."""
+    from database import Player, User, db
+
+    rows = db.session.query(User.id, User.username, User.profile_image_path,
+                            Player.promotional_credit_balance).join(
+        Player, Player.user_id == User.id,
+    ).filter(User.is_active.is_(True)).all()
+    ranked = [dict(user_id=user_id, username=username, profile_image_path=profile_path,
+                   **_credit_summary(balance))
+              for user_id, username, profile_path, balance in rows]
+    ranked.sort(key=lambda row: (-row['credit_points'], row['username'].casefold(), row['user_id']))
+    previous = None
+    position = 0
+    for index, row in enumerate(ranked, start=1):
+        if row['credit_points'] != previous:
+            previous = row['credit_points']
+            position = index
+        row['position'] = position
+    return ranked

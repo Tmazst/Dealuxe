@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% include '_pwa_head.html' %}
+    {% include '_security_head.html' %}
+    <title>About &amp; Trust · uMshova Dealuxe</title>
+    <meta name="description" content="Meet the uMshova Dealuxe community, explore completed tournaments and learn how fair play and player support work.">
+    <link rel="stylesheet" href="{{ static_asset_url('css/legal.css') }}">
+    <link rel="stylesheet" href="{{ static_asset_url('css/community.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <header class="legal-header">
+        <a class="legal-brand" href="/"><img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt=""><span>uMshova <b>Dealuxe</b></span></a>
+        <nav aria-label="About navigation"><a href="/#tournaments">Tournaments</a><a href="/credits">Leaderboard</a><a href="#help">Help centre</a></nav>
+    </header>
+    <main class="about-page">
+        <section class="about-hero" aria-labelledby="about-title">
+            <p class="community-kicker">About &amp; trust</p>
+            <h1 id="about-title">A community built <span>around the table.</span></h1>
+            <p>uMshova Dealuxe brings people together through strategic card play, competition and entertainment. We are developing a community where players can improve their skills, meet opponents and follow the results of real competitions.</p>
+        </section>
+        <section class="about-section" aria-labelledby="community-milestones">
+            <h2 id="community-milestones">Our community in numbers</h2>
+            <dl class="community-stats">
+                {% for stat in stats %}<div class="community-stat"><i class="fa-solid {{ stat.icon }}" aria-hidden="true"></i><dt>{{ stat.label }}</dt><dd>{{ stat.value }}</dd></div>{% endfor %}
+            </dl>
+            <p class="community-footnote">Points awarded represents lifetime recorded grants and awards, not the sum of current balances or cash paid out.</p>
+        </section>
+        <section class="about-section" aria-labelledby="journey-title">
+            <p class="community-kicker">Our journey</p>
+            <h2 id="journey-title">From online qualifiers to in-person play</h2>
+            <p>Our competitions have included physical tournaments and online live events. The tournament board and published brackets provide a record of results.</p>
+            <article class="journey-feature">
+                <figure><img src="{{ static_asset_url('images/community/cup-002-poster.png') }}" width="2481" height="3508" loading="lazy" alt="Official uMshova Cup 002 promotional poster, 28 November 2026 at Caritas, Manzini"><figcaption>Original Cup 002 event artwork</figcaption></figure>
+                <div><h3>uMshova Cup 002</h3><p>Online qualifiers advanced to in-person card rounds at Caritas in Manzini. The pilot tournament brought online competition into a physical venue.</p>
+                    <dl><div><dt>Event date</dt><dd>28 November 2026</dd></div><div><dt>Venue</dt><dd>Caritas, Manzini</dd></div><div><dt>Published prize pool</dt><dd>E1,000</dd></div><div><dt>Champion</dt><dd>Lihle The Great</dd></div></dl>
+                </div>
+            </article>
+        </section>
+        <section class="about-section" aria-labelledby="champions-title">
+            <p class="community-kicker">Competition results</p><h2 id="champions-title">Recent champions</h2>
+            <p>Results are drawn from completed tournament brackets, so players can inspect the published competition records.</p>
+            {% if champions %}<div class="champion-grid">
+                {% for champion in champions %}<article class="champion-card"><strong>{{ champion.username }}</strong><span>{{ champion.name }}</span>{% if champion.completed_at %}<span>{{ champion.completed_at.strftime('%d %B %Y') }}</span>{% endif %}<a href="{{ url_for('tournament_bracket_page', tournament_id=champion.tournament_id) }}">View completed bracket &rarr;</a></article>{% endfor %}
+            </div>{% else %}<p class="community-empty">Completed bracket results will appear here as tournaments finish.</p>{% endif %}
+        </section>
+        <section class="about-section" aria-labelledby="fair-play-title">
+            <p class="community-kicker">Compete with confidence</p><h2 id="fair-play-title">Fair play and accountability</h2>
+            <div class="trust-grid">
+                <article class="trust-card"><h3>Server-controlled gameplay</h3><p>Our game server validates turns and card plays, applies game rules and records match results. Players do not receive their opponent's private hand during normal play.</p></article>
+                <article class="trust-card"><h3>Transparent tournament rules</h3><p>Entry requirements, bracket sizes and available prize information are displayed before entry. Match records and completed brackets help players follow results and flag disputes.</p></article>
+                <article class="trust-card"><h3>Player information</h3><p>Only public gaming information such as usernames, profile images, public points and competition results appears on our community pages. Private identity and wallet information is protected. <a href="{{ url_for('legal.privacy_policy') }}">Read our privacy policy</a>.</p></article>
+                <article class="trust-card"><h3>Support and disputes</h3><p>If a technical problem affects a match or entry, contact us with the tournament or room reference. We review the available server records and handle refunds and disputes under our <a href="{{ url_for('legal.terms_of_service') }}">Terms of Service</a>.</p></article>
+            </div>
+        </section>
+        <section class="about-section" aria-labelledby="operator-title">
+            <p class="community-kicker">Meet the operator</p><h2 id="operator-title">Tech Xolutions</h2>
+            <div class="trust-card about-contact"><p>uMshova Dealuxe is operated by Tech Xolutions. Our focus is connecting gaming, strategic thinking and community competition. For player support, event enquiries or privacy requests, contact <a href="mailto:queries@umshova.eswtn.com">queries@umshova.eswtn.com</a>.</p></div>
+        </section>
+        <section class="about-section" id="help" aria-labelledby="help-title">
+            <p class="community-kicker">Help centre</p><h2 id="help-title">Frequently asked questions</h2>
+            <details class="help-topic"><summary>How do I register?</summary><p>Create an account through <a href="/register">registration</a>, then sign in and open the tournament board.</p></details>
+            <details class="help-topic"><summary>What are points and medals?</summary><p>Points are non-withdrawable promotional or gaming value. They may expire. Bronze, Silver and Gold medals reflect the current public points total. See the <a href="/credits">leaderboard</a>.</p></details>
+            <details class="help-topic"><summary>How do I join a tournament?</summary><p>Choose an open tournament, review its entry conditions and available seats, and join. Your bracket and next-match link will appear when your match is assigned.</p></details>
+            <details class="help-topic"><summary>Can I leave or rejoin a tournament?</summary><p>While a tournament remains open, eligible participants can withdraw and may rejoin if space remains. An unpaid refund request is cancelled when its original entry is reused; if the fee has been refunded, a fresh entry is required. Once the tournament is locked, withdrawal rules change.</p></details>
+            <details class="help-topic"><summary>How are refunds and technical issues handled?</summary><p>Refund requests are reviewed through the supported wallet and dispute processes. Report technical problems to support with your gaming username and tournament or room reference. Approved refunds are processed according to the <a href="{{ url_for('legal.terms_of_service') }}">Terms of Service</a>.</p></details>
+            <details class="help-topic"><summary>How can I delete my account?</summary><p>Submit a verified request using the <a href="{{ url_for('legal.data_deletion') }}">User Data Deletion page</a>. It also explains how to track the status of your request.</p></details>
+        </section>
+        <section class="about-section"><a class="legal-button" href="/#tournaments">Explore tournaments</a></section>
+    </main>
+    {% include '_legal_footer.html' %}
+</body>
+</html>

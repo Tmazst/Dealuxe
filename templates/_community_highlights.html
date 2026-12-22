@@ -1,0 +1,21 @@
+<section class="community-section community-highlights" aria-labelledby="community-title">
+    <div class="community-heading">
+        <div><p class="community-kicker">Our gaming community</p><h2 id="community-title">The numbers tell our story.</h2></div>
+        <a class="community-link" href="{{ url_for('about_page') }}">About uMshova <span aria-hidden="true">&rarr;</span></a>
+    </div>
+    <dl class="community-stats">
+        {% for stat in community.stats %}
+        <div class="community-stat">
+            <i class="fa-solid {{ stat.icon }}" aria-hidden="true"></i>
+            <dt>{{ stat.label }}</dt>
+            <dd>{{ stat.value }}</dd>
+        </div>
+        {% endfor %}
+    </dl>
+    <p class="community-footnote">Player, tournament and lifetime points totals come from our platform records. Featured-event milestones reflect completed events.</p>
+    <div class="campaign-values" aria-label="Our campaign values">
+        <article class="campaign-value"><i class="fa-solid fa-brain" aria-hidden="true"></i><div><h3>Switch your mind</h3><p>Think strategically.</p></div></article>
+        <article class="campaign-value"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><div><h3>Refresh</h3><p>Take a break and recharge your mind.</p></div></article>
+        <article class="campaign-value"><i class="fa-solid fa-chess-knight" aria-hidden="true"></i><div><h3>Compete</h3><p>Challenge yourself and rise through the ranks.</p></div></article>
+    </div>
+</section>

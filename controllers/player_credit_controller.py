@@ -1,12 +1,14 @@
 """Public promotional-credit leaderboard and rank page."""
 
-from flask import Blueprint, jsonify, render_template
+from flask import Blueprint, abort, current_app, jsonify, render_template, send_from_directory
+from pathlib import Path
+import re
 
 from database import Player, User, db
 from services.player_credit_rank_service import (
     RANK_BAND_SIZE,
-    public_credit_summary,
     rank_definitions,
+    public_ranked_players,
 )
 
 
@@ -14,29 +16,25 @@ player_credit_bp = Blueprint('player_credit', __name__)
 
 
 def _public_players():
-    players = (
-        db.session.query(Player, User.username)
-        .join(User, Player.user_id == User.id)
-        .filter(User.is_active.is_(True))
-        .all()
-    )
-    rows = []
-    for player, username in players:
-        summary = public_credit_summary(player)
-        rows.append({
-            'username': username,
-            **summary,
-        })
-    rows.sort(key=lambda row: (-row['credit_points'], row['username'].casefold()))
+    return [{key: row[key] for key in ('username', 'credit_points', 'credit_rank', 'position')}
+            for row in public_ranked_players()]
 
-    position = 0
-    previous_points = None
-    for index, row in enumerate(rows, start=1):
-        if previous_points is None or row['credit_points'] != previous_points:
-            position = index
-            previous_points = row['credit_points']
-        row['position'] = position
-    return rows
+
+@player_credit_bp.get('/api/player-credits/<int:user_id>/profile-image')
+def credit_profile_image(user_id):
+    """Serve only the active player's dedicated public avatar, never identity uploads."""
+    player = Player.query.filter_by(user_id=user_id).first()
+    user = db.session.get(User, user_id)
+    if not player or not user or not user.is_active:
+        abort(404)
+    match = re.fullmatch(rf'{user_id}/(profile_[0-9a-f]{{12}}\.(?:png|jpe?g))',
+                         user.profile_image_path or '', flags=re.IGNORECASE)
+    if not match:
+        abort(404)
+    root = Path(current_app.config.get('UPLOAD_FOLDER') or Path(current_app.instance_path) / 'uploads')
+    response = send_from_directory(root / str(user_id), match.group(1))
+    response.headers['Cache-Control'] = 'public, max-age=300'
+    return response
 
 
 @player_credit_bp.get('/credits')

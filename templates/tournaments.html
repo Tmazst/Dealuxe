@@ -10,6 +10,8 @@
     <meta name="description" content="{% if config.PILOT_MODE %}Practice, learn and qualify through uMshova Deluxe pilot tournaments.{% else %}Join uMshova Deluxe tournaments, compete in live matches, and claim the prize pool.{% endif %}">
     <title>uMshova Deluxe | Tournament Arena</title>
     <link rel="stylesheet" href="{{ stylesheet_url('css/style.css') }}">
+    <link rel="stylesheet" href="{{ static_asset_url('css/community.css') }}">
+    <script defer src="{{ static_asset_url('js/community-leaders.js') }}"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root { --ink: #f8f7ff; --line: rgba(255,255,255,.12); --panel: rgba(15,23,36,.82); --gold: #ffe46b; }
@@ -320,6 +322,8 @@
             </aside>
         </section>
 
+        {% if community is defined %}{% include '_community_highlights.html' %}{% endif %}
+
         <section class="prize-strip" aria-label="Tournament highlights">
             <article><i class="fa-solid fa-ticket"></i><div><span>Entry</span><strong>{% if config.PILOT_MODE %}10 points{% elif config.TOURNAMENT_PRIZE_SCHEDULES_ENABLED %}E2, E5 or E10 per player{% else %}E10 per player{% endif %}</strong></div></article>
             <article><i class="fa-solid fa-users"></i><div><span>Formats</span><strong>4, 8 &amp; 16-player brackets</strong></div></article>
@@ -350,6 +354,8 @@
                 <div class="empty-state"><i class="fa-solid fa-spinner fa-spin"></i><h3>Loading the tournament board</h3><p>{% if config.PILOT_MODE %}Finding the latest pilot brackets and qualification results.{% else %}Finding the latest brackets and prize pools.{% endif %}</p></div>
             </div>
         </section>
+
+        {% if community is defined %}{% include '_community_leaders.html' %}{% endif %}
 
         <section class="how-to-play" id="how-to-play" aria-labelledby="how-title">
             <div class="how-grid">

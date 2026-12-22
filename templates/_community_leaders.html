@@ -1,0 +1,31 @@
+{% from '_player_credit.html' import medal %}
+<section class="community-section leading-players" id="leading-players" aria-labelledby="leading-players-title">
+    <div class="community-heading">
+        <div><p class="community-kicker">Points leaderboard</p><h2 id="leading-players-title">Top 8 leading players</h2><p>Meet the players setting the pace today.</p></div>
+        <a class="community-link" href="{{ url_for('player_credit.credit_rankings_page') }}">View full leaderboard <span aria-hidden="true">&rarr;</span></a>
+    </div>
+    {% if community.leaders %}
+    <div data-leader-carousel class="leader-carousel">
+        <div class="leader-controls" aria-label="Leaderboard carousel controls" hidden>
+            <button type="button" data-leader-prev aria-label="Previous player">&#8592;</button>
+            <button type="button" data-leader-pause aria-label="Pause automatic scrolling" aria-pressed="false">Pause</button>
+            <button type="button" data-leader-next aria-label="Next player">&#8594;</button>
+        </div>
+        <div class="leader-viewport" data-leader-viewport tabindex="0" aria-label="Top players, scroll sideways">
+            <div class="leader-track" data-leader-track role="list">
+                {% for player in community.leaders %}
+                <article class="leader-card" role="listitem" data-leader-card>
+                    <span class="leader-position">#{{ player.position }}</span>
+                    <div class="leader-avatar"><span aria-hidden="true">{{ player.username[0]|upper }}</span>{% if player.avatar_url %}<img src="{{ player.avatar_url }}" alt="" loading="lazy" width="64" height="64" data-leader-avatar>{% endif %}</div>
+                    <h3 title="{{ player.username }}">{{ player.username }}</h3>
+                    <div class="leader-points">{{ medal(player) }} <strong>{{ '{:,.2f}'.format(player.credit_points).rstrip('0').rstrip('.') }}</strong> <span>points</span></div>
+                    <span class="leader-rank">{{ player.credit_rank.name }} rank</span>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <p class="community-empty">The leaderboard will appear as players join the community.</p>
+    {% endif %}
+</section>

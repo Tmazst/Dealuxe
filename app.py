@@ -49,6 +49,7 @@ from controllers.platform_integration_controller import platform_integration_bp
 from services.spectator_service import masked_player_state
 from services.festive_entry_pass_service import campaign_public_active
 from services.player_credit_rank_service import player_identities
+from services.community_service import homepage_community, community_stats, recent_champions
 from admin.routes import admin_bp
 from user.routes import user_bp
 from hybrid.routes import hybrid_bp
@@ -93,6 +94,8 @@ app.config['ADVANCED_GAME_ENABLED'] = os.environ.get(
 app.config['BACKGROUND_SCHEDULER_ENABLED'] = os.environ.get(
     'BACKGROUND_SCHEDULER_ENABLED', 'true'
 ).lower() in {'1', 'true', 'yes', 'on'}
+app.config['COMMUNITY_PHYSICAL_TOURNAMENTS'] = max(0, int(os.environ.get('COMMUNITY_PHYSICAL_TOURNAMENTS', '2')))
+app.config['COMMUNITY_ONLINE_LIVE_TOURNAMENTS'] = max(0, int(os.environ.get('COMMUNITY_ONLINE_LIVE_TOURNAMENTS', '1')))
 
 # allow Flask to load spectator templates from the livescores_fixtures_updates folder
 app.jinja_loader = ChoiceLoader([
@@ -357,7 +360,13 @@ def index():
     return render_template(
         "tournaments.html", form=form, is_admin=_session_is_admin(),
         festive_campaign_visible=campaign_public_active(),
+        community=homepage_community(),
     )
+
+
+@app.get('/about')
+def about_page():
+    return render_template('about.html', stats=community_stats(), champions=recent_champions())
 
 @app.route("/get_player_fake_balance")
 def get_balance():
@@ -533,6 +542,7 @@ def tournaments_page():
     return render_template(
         "tournaments.html", is_admin=_session_is_admin(),
         festive_campaign_visible=campaign_public_active(),
+        community=homepage_community(),
     )
 
 
