@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <title>uMshova Dealuxe</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script src="https://connect.facebook.net/en_US/fbinstant.8.0.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header><img src="https://staging.umshova.games/static/fb_instant_game/festive-icon-512.png" alt=""><div><strong>uMshova</strong><span>DEALUXE</span></div></header>
+    <section class="panel" id="loading-panel">
+      <p class="eyebrow">Facebook Instant Games</p>
+      <h1>Loading your table…</h1>
+      <progress id="loading-progress" max="100" value="5"></progress>
+      <p id="status" role="status">Starting the Meta game client.</p>
+      <button id="retry" type="button" hidden>Try again</button>
+    </section>
+    <section class="panel" id="registration-panel" hidden>
+      <p class="eyebrow">Create your uMshova account</p>
+      <h1>Choose a gaming username</h1>
+      <p>Facebook does not provide your email, phone number or password to this registration flow.</p>
+      <form id="registration-form">
+        <label for="username">Gaming username</label>
+        <input id="username" name="username" minlength="3" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,79}" autocomplete="username" required>
+        <label class="consent"><input id="accepted-terms" type="checkbox" required> I accept the Terms of Service and acknowledge the Privacy Policy.</label>
+        <div class="policy-actions"><button type="button" data-policy-path="/terms-of-service">Terms</button><button type="button" data-policy-path="/privacy-policy">Privacy</button></div>
+        <button class="primary" type="submit">Create account</button>
+        <button id="show-linking" type="button">I already have a uMshova account</button>
+      </form>
+      <p id="registration-error" class="error" role="alert"></p>
+    </section>
+    <section class="panel" id="staging-test-panel" hidden>
+      <p class="eyebrow">Staging multiplayer test · Phase 3</p>
+      <h1>Test player sign in</h1>
+      <p>Enter your assigned private test code to join the free tournament. This is a simulated platform identity.</p>
+      <form id="staging-test-form">
+        <label for="staging-test-code">Test access code</label>
+        <input id="staging-test-code" type="password" required minlength="32" maxlength="128" autocomplete="off">
+        <button class="primary" type="submit">Enter test lobby</button>
+      </form>
+      <p id="staging-test-error" class="error" role="alert"></p>
+    </section>
+    <section class="panel" id="linking-panel" hidden>
+      <p class="eyebrow">Existing uMshova player</p>
+      <h1>Keep your account history</h1>
+      <p>Sign in on the secure uMshova website before linking. We never merge accounts using a display name, email address or profile picture.</p>
+      <div class="capability-card"><strong>Account linking is not yet enabled for Meta testing</strong><span>The signed linking interface is ready, but the end-to-end hand-off must be verified with a Meta test user before it is switched on.</span></div>
+      <div class="policy-actions"><button id="open-account-linking" class="primary" type="button">Open uMshova sign in</button><button id="back-to-registration" type="button">Back</button></div>
+    </section>
+    <section class="panel" id="error-panel" hidden>
+      <p class="eyebrow">Connection interrupted</p>
+      <h1>We could not connect</h1>
+      <p id="error-message" role="alert">Check your connection and try again. Your account and game progress have not been changed.</p>
+      <button id="error-retry" class="primary" type="button">Try again</button>
+    </section>
+    <section class="panel" id="lobby-panel" hidden>
+      <p class="eyebrow">Free-play Facebook lobby</p>
+      <h1>Welcome, <span id="player-name"></span></h1>
+      <p id="tournament-status" class="lobby-status" role="status"></p>
+      <div id="tournament-list" class="tournament-list" aria-live="polite"></div>
+      <div id="tournament-actions" class="lobby-actions" hidden>
+        <button id="refresh-tournaments" type="button">Refresh tournaments</button>
+      </div>
+      <p id="crossplay-status">Shared public tournaments are waiting for final Meta cross-play approval.</p>
+      <div class="capability-card"><strong>Free play only</strong><span>No deposits, withdrawals, paid entry or cash prizes are available in Facebook Instant Games.</span></div>
+      <div class="policy-actions"><button type="button" data-policy-path="/data-deletion">Data deletion</button><button type="button" data-policy-path="/privacy-policy">Privacy</button></div>
+    </section>
+    <section class="panel game-panel" id="game-panel" hidden>
+      <div class="game-toolbar">
+        <button id="back-to-lobby" type="button">Tournament</button>
+        <button id="switch-game-view" type="button">Bracket mode</button>
+        <span id="game-status" role="status">Connecting to your match…</span>
+      </div>
+      <iframe id="game-frame" title="uMshova tournament match" allow="fullscreen" referrerpolicy="no-referrer"></iframe>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

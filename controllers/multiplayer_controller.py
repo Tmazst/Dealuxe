@@ -2,7 +2,7 @@
 Multiplayer Game Controller using Flask-SocketIO
 Handles real-time 2-player games, room management, and turn-based gameplay
 """
-from flask import session, request, url_for
+from flask import current_app, session, request, url_for
 from flask_socketio import emit, join_room, leave_room, rooms
 from security.session_security import authenticated_session_is_valid
 from datetime import datetime, timedelta
@@ -294,8 +294,24 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         return engine.get_state().get('game_over', False)
     
     @socketio.on('connect')
-    def handle_connect():
+    def handle_connect(auth=None):
         """Handle client connection - allow both authenticated and guest users"""
+        socket_ticket = auth.get('facebook_ticket') if isinstance(auth, dict) else None
+        if socket_ticket:
+            from services.facebook_instant_service import socket_ticket_identity
+            verified = socket_ticket_identity(socket_ticket)
+            if verified is None or not current_app.config.get('FACEBOOK_GAMEPLAY_ENABLED'):
+                return False
+            platform_user, room_code = verified
+            session['user_id'] = platform_user.id
+            session['username'] = platform_user.username
+            session['auth_platform'] = 'facebook'
+            session['platform_room_code'] = room_code
+        if (
+            session.get('auth_platform') == 'facebook'
+            and not current_app.config.get('FACEBOOK_GAMEPLAY_ENABLED')
+        ):
+            return False
         user_id = session.get('user_id')
         if user_id and not authenticated_session_is_valid(db.session.get(User, user_id)):
             session.clear()
@@ -661,6 +677,11 @@ def init_multiplayer_events(socketio, game_manager, app=None):
             return {'error': 'Invalid game action'}
         
         room_code = data.get('room_code')
+        if (
+            session.get('auth_platform') == 'facebook'
+            and session.get('platform_room_code') != room_code
+        ):
+            return {'error': 'This socket is not authorized for that game room'}
         action_type = data.get('action')
         action_data = data.get('data', {})
         
@@ -1044,6 +1065,12 @@ def init_multiplayer_events(socketio, game_manager, app=None):
         try:
             user_id = session.get('user_id')
             room_code = data.get('room_code')
+            if (
+                session.get('auth_platform') == 'facebook'
+                and session.get('platform_room_code') != room_code
+            ):
+                emit('error', {'message': 'This socket is not authorized for that game room'})
+                return
             
             print(f"[MULTIPLAYER] Reconnect attempt - User: {user_id}, Room: {room_code}")
             
@@ -1410,10 +1437,15 @@ def process_expired_room_turns(socketio, game_manager, grace_seconds=0):
         return
     now = datetime.utcnow()
     cutoff = now - timedelta(seconds=grace_seconds)
-    room_ids = db.session.query(GameRoom.id).filter(
-        GameRoom.status == 'in_progress',
-        db.or_(GameRoom.turn_deadline <= cutoff, GameRoom.claim_deadline <= cutoff),
-    ).all()
+    try:
+        room_ids = db.session.query(GameRoom.id).filter(
+            GameRoom.status == 'in_progress',
+            db.or_(GameRoom.turn_deadline <= cutoff, GameRoom.claim_deadline <= cutoff),
+        ).all()
+    finally:
+        # The scheduler has a long-lived app context. End the read transaction
+        # even when no rooms are due, so MySQL's next sweep sees fresh deadlines.
+        db.session.rollback()
 
     for (room_id,) in room_ids:
         try:

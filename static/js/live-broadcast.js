@@ -3,16 +3,63 @@
     const root = document.getElementById('live-broadcast');
     const transports = JSON.parse(root.dataset.transports || '["polling","websocket"]');
     const broadcastOnly = root.hasAttribute('data-broadcast-only');
+    const platformRoom = root.dataset.platformArenaRoom;
+    const platformOrigins = platformRoom ? [window.location.origin, ...JSON.parse(root.dataset.platformOrigins || '[]')] : [];
+    let platformTicket = platformRoom ? new URLSearchParams(location.hash.slice(1)).get('socket_ticket') : null;
+    if (platformRoom && platformTicket) history.replaceState(null, '', location.pathname + location.search);
     const arenaApiSuffix = root.dataset.tournamentId
         ? '?tournament_id=' + encodeURIComponent(root.dataset.tournamentId) : '';
     const state = {
         payload: null, playerSeat: null, selections: [[], []], tableKey: null, sceneAfter: 0,
     };
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const socket = window.io ? io({transports, reconnection:true, reconnectionAttempts:Infinity}) : null;
+    const socket = window.io ? io({transports, reconnection:true, reconnectionAttempts:Infinity,
+        ...(platformRoom ? {auth:{facebook_ticket:platformTicket}, autoConnect:!!platformTicket} : {})}) : null;
+    if (platformRoom) window.addEventListener('message', event => {
+        if (event.source !== window.parent || !platformOrigins.includes(event.origin) ||
+                event.data?.type !== 'umshova:match-ticket' || event.data.room_code !== platformRoom ||
+                typeof event.data.ticket !== 'string') return;
+        platformTicket = event.data.ticket;
+        if (socket) {
+            socket.auth = {facebook_ticket:platformTicket};
+            if (!socket.connected) socket.connect();
+        }
+        refresh();
+    });
     const $ = id => document.getElementById(id);
     const playerControls = window.createLiveArenaPlayer?.({root, socket, refresh, applySelections});
     const text = (id, value) => { const el=$(id); if(el) el.textContent=value == null ? '' : value; };
+    function setAssignmentPending(pending) {
+        ['assigned-start-arena', 'assigned-start-game'].forEach(id => {
+            const button = $(id);
+            if (button) button.disabled = pending;
+        });
+    }
+    async function startAssignedMatch(destination) {
+        const assignment = state.payload?.assignment;
+        if (!assignment?.tournament_id || !assignment?.match_id) return;
+        setAssignmentPending(true);
+        text('assigned-action-status', 'Starting your match…');
+        try {
+            const response = await fetch(`/api/tournaments/${encodeURIComponent(assignment.tournament_id)}/matches/${encodeURIComponent(assignment.match_id)}/start`, {
+                method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
+            });
+            const result = await response.json();
+            if (!response.ok || result.error || !result.room_code) {
+                throw new Error(result.error || 'Unable to start the match');
+            }
+            if (destination === 'game') {
+                window.location.href = `/game/${encodeURIComponent(result.room_code)}`;
+                return;
+            }
+            text('assigned-action-status', 'Match started. Opening your Live Arena table…');
+            await refresh();
+        } catch (error) {
+            text('assigned-action-status', error.message || 'Unable to start the match');
+        } finally {
+            setAssignmentPending(false);
+        }
+    }
     const initials = name => String(name || 'P').split(/\s+/).slice(0,2).map(p=>p[0]).join('').toUpperCase();
     function renderAvatar(slot, url, name) {
         text('avatar-fallback-' + slot, initials(name));
@@ -98,6 +145,18 @@
             hand.dataset.cards = key;
             hand.replaceChildren(...cards.map((card, index) => {
                 const el = cardElement(card);
+                if (platformRoom && mine) {
+                    el.setAttribute('role', 'button');
+                    el.setAttribute('aria-pressed', 'false');
+                    el.tabIndex = 0;
+                    el.addEventListener('click', () => playerControls.selectCard(index));
+                    el.addEventListener('keydown', event => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        playerControls.selectCard(index);
+                    });
+                }
                 const offset = index - (cards.length - 1) / 2;
                 el.style.setProperty('--hand-offset', offset * Math.min(13, 75 / cards.length) + '%');
                 el.style.setProperty('--card-rotation', offset * Math.min(5, 28 / cards.length) + 'deg');
@@ -116,6 +175,7 @@
         const focusedCard = mine ? playerControls.focusedCard : null;
         Array.from(handForSeat(seat).children).forEach((card, position) => {
             card.classList.toggle('selected', positions.includes(position));
+            if (platformRoom && mine) card.setAttribute('aria-pressed', String(positions.includes(position)));
             card.classList.toggle('live-cursor', position === focusedCard);
         });
     }
@@ -443,6 +503,10 @@
             window.PlayerCredit?.set($('player-credit-assigned'), payload.assignment.opponent_credit);
             $('assigned-bracket').href = payload.assignment.bracket_url;
         }
+        if (player && payload.room_code && !platformRoom) {
+            $('arena-standard-game-link').href = `/game/${encodeURIComponent(payload.room_code)}`;
+            $('arena-player-bracket-link').href = `/tournaments/${encodeURIComponent(payload.tournament_id)}/bracket`;
+        }
         const players=payload.players || [{name:'Challenger'},{name:'Challenger'}];
         text('live-tournament',payload.tournament_name || 'uMshova Dealuxe Live');
         text('live-round',payload.round_name ? `${payload.round_name} · MATCH ${payload.match_number} · LEVEL ${Number(payload.game_level) === 2 ? '2 ADVANCED' : '1 BASIC'}` : 'STANDBY');
@@ -513,12 +577,18 @@
         const privateRequest = playerEndpoint;
         try {
             const options = {cache:'no-store', credentials:'same-origin'};
-            let response = await fetch((privateRequest ? '/api/arena/player' : '/api/arena') + arenaApiSuffix, options);
+            if (platformRoom) options.headers = {'Authorization': 'Bearer ' + (platformTicket || '')};
+            let response = await fetch(platformRoom ? `/api/platform/facebook/arena/${encodeURIComponent(platformRoom)}/state`
+                : (privateRequest ? '/api/arena/player' : '/api/arena') + arenaApiSuffix, options);
             if (privateRequest && response.status === 401) {
                 if (!active || request < latestRendered) return;
                 latestRendered = request;
-                playerEndpoint = false;
                 hidePrivateHand();
+                if (platformRoom) {
+                    window.parent.postMessage({type:'umshova:request-ticket', room_code:platformRoom}, '*');
+                    return;
+                }
+                playerEndpoint = false;
                 response = await fetch('/api/arena' + arenaApiSuffix, options);
             }
             if (!response.ok) throw new Error('Live table unavailable');
@@ -541,8 +611,10 @@
     function hidePrivateHand() {
         if (!playerControls?.view) return;
         playerControls.sync(null);
-        state.payload.players.forEach((player, seat) => renderHand(seat, player, state.payload));
+        state.payload?.players?.forEach((player, seat) => renderHand(seat, player, state.payload));
     }
+    $('assigned-start-arena')?.addEventListener('click', () => startAssignedMatch('arena'));
+    $('assigned-start-game')?.addEventListener('click', () => startAssignedMatch('game'));
     if(socket){ socket.on('connect',()=>{ $('connection-state').textContent='LIVE LINK'; $('connection-state').classList.add('online'); socket.emit('watch_live'); refresh(); }); socket.on('disconnect',()=>{$('connection-state').textContent='RECONNECTING';$('connection-state').classList.remove('online')}); socket.on('live_refresh',()=>setTimeout(refresh,100)); socket.on('live_selection',data=>{
         if (data.room_code !== state.payload?.room_code || ![0, 1].includes(data.seat)) return;
         const positions = data.positions || [];

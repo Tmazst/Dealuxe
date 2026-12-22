@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    {% include '_security_head.html' %}
+    <title>{% block title %}Legal{% endblock %} · uMshova Dealuxe</title>
+    <link rel="stylesheet" href="{{ stylesheet_url('css/legal.css') }}">
+</head>
+<body>
+    <header class="legal-header">
+        <a class="legal-brand" href="/"><img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt=""><span>uMshova <b>Dealuxe</b></span></a>
+        <nav aria-label="Legal pages">
+            <a href="{{ url_for('legal.privacy_policy') }}">Privacy</a>
+            <a href="{{ url_for('legal.terms_of_service') }}">Terms</a>
+            <a href="{{ url_for('legal.data_deletion') }}">Data deletion</a>
+        </nav>
+    </header>
+    <main class="legal-page">
+        <p class="legal-kicker">Tech Xolutions · Policy version 1.0</p>
+        <h1>{% block heading %}{% endblock %}</h1>
+        <p class="legal-effective"><strong>Effective date:</strong> 17 December 2026</p>
+        {% block content %}{% endblock %}
+    </main>
+    {% include '_legal_footer.html' %}
+</body>
+</html>

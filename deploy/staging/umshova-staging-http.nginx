@@ -1,0 +1,15 @@
+# Temporary HTTP-only host used to issue the first TLS certificate.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name staging.umshova.games;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/umshova-staging/acme;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 503;
+    }
+}

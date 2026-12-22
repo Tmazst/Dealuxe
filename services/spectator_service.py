@@ -85,7 +85,7 @@ def masked_player_state(state, player_index=None):
     hands = state.get('hands', {})
     payload = {key: state.get(key) for key in (
         'phase', 'attacker', 'defender', 'attack_card', 'attack_card_value',
-        'game_over', 'winner', 'win_type', 'turn_actor', 'trail_value',
+        'game_over', 'winner', 'win_type', 'turn_actor', 'trail_value', 'trail_card',
         'game_level', 'starting_card_count', 'starting_selected',
         'claim_eligible', 'claim_kind', 'claim_submitted', 'official_event',
     )}

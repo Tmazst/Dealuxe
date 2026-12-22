@@ -28,6 +28,14 @@ class CashEligibilityIssue:
 
 def cash_eligibility_issue(user, *, today=None):
     """Check the saved profile. Identity-document verification is a separate step."""
+    # Passwordless accounts originate on an external platform. They remain
+    # free-play-only even if profile fields are later completed; enabling cash
+    # requires a separately reviewed account-upgrade flow.
+    if not getattr(user, 'password_hash', None):
+        return CashEligibilityIssue(
+            'external_platform_restricted',
+            'Real-money features are unavailable for this platform account.',
+        )
     today = local_date() if today is None else today
     born = user.date_of_birth
     if born and born <= today:

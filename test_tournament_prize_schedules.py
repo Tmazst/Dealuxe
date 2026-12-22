@@ -369,6 +369,48 @@ def test_festive_pass_funds_e2_after_campaign_close_and_refunds_root(paid_app):
     assert FestiveEntryPass.query.filter_by(user_id=2).one().status == 'available'
 
 
+def test_cash_and_sponsored_entries_can_rejoin_after_withdrawal(paid_app):
+    from database import Dispute, TX_SPONSORED_ENTRY_REFUND
+    from admin.service import resolve_dispute
+
+    client = paid_app.test_client()
+    tournament_id = create(client, 2).json['tournament']['id']
+    tournament = db.session.get(Tournament, tournament_id)
+    login(client, 2)
+    url = f'/api/tournaments/{tournament_id}/join'
+    assert client.post(url).status_code == 200
+    participant = TournamentParticipant.query.filter_by(tournament_id=tournament_id, user_id=2).one()
+    player = db.session.get(Player, 2)
+    assert player.real_balance == 48
+    assert controller._withdraw_participant(tournament, participant)[0]
+    db.session.commit()
+    assert client.post(url).status_code == 200
+    assert player.real_balance == 48
+    assert controller._withdraw_participant(tournament, participant)[0]
+    db.session.commit()
+    dispute = Dispute.query.filter_by(user_id=2, status='pending').one()
+    resolve_dispute(dispute.id, 1, 'resolved', 'Approved refund')
+    assert player.real_balance == 50
+
+    paid_app.config.update(
+        FESTIVE_E2_CAMPAIGN_ENABLED=True,
+        FESTIVE_E2_CAMPAIGN_START_AT=datetime.utcnow() - timedelta(days=1),
+        FESTIVE_E2_CAMPAIGN_END_AT=datetime.utcnow() + timedelta(days=1),
+        FESTIVE_E2_PASS_HOURS=24, FESTIVE_E2_PASS_AMOUNT=2.0, FESTIVE_E2_FUNDER_USERNAME='p1',
+    )
+    assert issue_signup_pass(2)
+    db.session.commit()
+    for _ in range(2):
+        response = client.post(url)
+        assert response.status_code == 200, response.json
+        assert participant.payment_method == PAYMENT_METHOD
+        assert player.real_balance == 50
+        assert controller._withdraw_participant(tournament, participant)[0]
+        db.session.commit()
+    assert Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_SPONSORED_ENTRY).count() == 2
+    assert Transaction.query.filter_by(tournament_id=tournament_id, transaction_type=TX_SPONSORED_ENTRY_REFUND).count() == 2
+
+
 @pytest.mark.parametrize('fee,places,first_round,paused', [
     (2, [5, 2], 'Final', True),
     (5, [10, 5.2, 1.2, 0.6], 'Final', False),

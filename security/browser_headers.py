@@ -162,10 +162,17 @@ def install_browser_security(app, config, extension):
 
     @app.after_request
     def apply_browser_security_headers(response):
+        facebook_shell = (
+            request.path == '/instant-games/facebook'
+            or request.path.startswith('/instant-games/facebook/')
+        )
         if config.browser_headers_mode != 'off':
             if config.browser_x_content_type_options_enabled:
                 response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-            if config.browser_x_frame_options_enabled:
+            if config.browser_x_frame_options_enabled and not (
+                facebook_shell and app.config.get('FACEBOOK_INSTANT_GAMES_ENABLED')
+                and app.config.get('FACEBOOK_FRAME_ANCESTORS')
+            ):
                 response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
             if config.browser_referrer_policy_enabled:
                 response.headers.setdefault(
@@ -194,7 +201,27 @@ def install_browser_security(app, config, extension):
                 if config.csp_security_mode == 'enforce'
                 else 'Content-Security-Policy-Report-Only'
             )
-            response.headers.setdefault(header_name, policy)
+            response_policy = policy
+            if facebook_shell and app.config.get('FACEBOOK_INSTANT_GAMES_ENABLED'):
+                frame_ancestors = app.config.get('FACEBOOK_FRAME_ANCESTORS') or ("'self'",)
+                if (app.config.get('APP_ENV') == 'staging'
+                        and app.config.get('FACEBOOK_STAGING_TEST_ENABLED')
+                        and "'self'" not in frame_ancestors):
+                    frame_ancestors = ("'self'", *frame_ancestors)
+                response_policy = response_policy.replace(
+                    "frame-ancestors 'self'",
+                    'frame-ancestors ' + ' '.join(frame_ancestors),
+                ).replace(
+                    "script-src 'self'",
+                    "script-src 'self' https://connect.facebook.net",
+                ).replace(
+                    "img-src 'self' data: blob:",
+                    "img-src 'self' data: blob: https://umshova.games",
+                ).replace(
+                    "connect-src 'self' ws: wss:",
+                    "connect-src 'self' https://umshova.games ws: wss:",
+                )
+            response.headers.setdefault(header_name, response_policy)
             if config.csp_reporting_enabled:
                 response.headers.setdefault(
                     'Reporting-Endpoints',

@@ -902,7 +902,10 @@ def approve_withdrawal_refund(participant, *, refund_reference=None):
             tournament_id=tournament_id,
             commit=False,
             status='completed',
-            external_ref_id=refund_reference or f'tournament-refund:{participant.id}',
+            external_ref_id=refund_reference or (
+                f'tournament-refund:{participant.id}:{participant.payment_completed_at:%Y%m%d%H%M%S%f}'
+                if participant.payment_completed_at else f'tournament-refund:{participant.id}'
+            ),
         )
 
     participant.payment_status = 'refunded'
@@ -1672,6 +1675,7 @@ def my_next_match():
                 'scheduled_for': match.scheduled_for.isoformat() if match.scheduled_for else None,
                 'tournament_url': f'/tournaments/{tournament.id}',
                 'bracket_url': f'/tournaments/{tournament.id}/bracket',
+                'arena_url': f'/arena?tournament_id={tournament.id}',
                 'game_url': f'/game/{room_code}' if room_code else None,
             },
         }), 200
@@ -1915,6 +1919,16 @@ def create_tournament():
     return jsonify({'tournament': _serialize_tournament(tournament), 'message': 'Tournament created'})
 
 
+def _participant_removed_by_host(tournament_id, user_id):
+    last_exit = AdminAuditLog.query.filter_by(
+        entity_type='tournament', entity_id=tournament_id,
+    ).filter(
+        AdminAuditLog.action.in_(['tournament.participant_left', 'tournament.participant_removed']),
+        AdminAuditLog.details.like(f'%participant_user_id={user_id};%'),
+    ).order_by(AdminAuditLog.id.desc()).first()
+    return last_exit is not None and last_exit.action == 'tournament.participant_removed'
+
+
 @tournament_bp.route('/<int:tournament_id>/join', methods=['POST'])
 def join_tournament(tournament_id):
     user_id = _get_current_user_id()
@@ -1931,17 +1945,36 @@ def join_tournament(tournament_id):
     if tournament.is_promotional and tournament.creator_id == user_id:
         return jsonify({'error': 'The promotional tournament host cannot join as a player'}), 403
 
-    already_registered = TournamentParticipant.query.filter_by(tournament_id=tournament.id, user_id=user_id).first()
+    # Lock pending refund requests before the participant, matching the admin
+    # refund approval lock order. A rejoin and a refund cannot both succeed.
+    pending_refunds = Dispute.query.filter_by(
+        tournament_id=tournament.id, user_id=user_id, category='tournament_refund',
+    ).filter(Dispute.status.in_(['pending', 'in_review'])).with_for_update().all()
+    already_registered = TournamentParticipant.query.filter_by(
+        tournament_id=tournament.id, user_id=user_id,
+    ).populate_existing().with_for_update().first()
+    reuse_entry = False
     if already_registered:
         if already_registered.payment_status == 'pending':
             return jsonify({'error': 'An earlier entry payment is still pending. Once it resolves, you can retry from your wallet.'}), 409
-        retryable = (
+        withdrawn = already_registered.status == 'withdrawn'
+        if withdrawn:
+            if _participant_removed_by_host(tournament.id, user_id):
+                return jsonify({'error': 'The tournament host removed your entry. Contact the host to rejoin.'}), 403
+        reuse_entry = withdrawn and (
+            (already_registered.payment_status == 'refund_pending' and len(pending_refunds) == 1
+             and already_registered.paid_amount == tournament.entry_fee)
+            or (already_registered.payment_status == 'completed' and tournament.entry_fee == 0
+                and not already_registered.paid_amount)
+        )
+        retryable = reuse_entry or (
             already_registered.status == 'pending' and already_registered.payment_status == 'failed'
         ) or (
-            already_registered.status == 'withdrawn' and already_registered.payment_method == 'mojapos'
-            and already_registered.payment_status in ('failed', 'refunded')
+            withdrawn and already_registered.payment_status in ('failed', 'refunded')
         )
         if not retryable:
+            if withdrawn:
+                return jsonify({'error': 'Your earlier tournament withdrawal needs review before you can rejoin.'}), 409
             return jsonify({'error': 'Already registered'}), 400
 
     if tournament.current_player_count >= tournament.max_players:
@@ -1957,22 +1990,44 @@ def join_tournament(tournament_id):
         tournament.id, user_id, payment_status='pending',
         payment_method='promotional_credit' if entry_balance_type == 'promotional' else 'wallet',
     )
-    paid, charge_result = _charge_tournament_entry(user_id, tournament, entry_balance_type)
+    if reuse_entry:
+        if (participant.paid_amount or 0) > 0 and entry_balance_type == 'real':
+            if participant.payment_method not in ('wallet', 'mojapos', FESTIVE_PASS_PAYMENT_METHOD):
+                return jsonify({'error': ENTRY_FUNDING_CONFLICT}), 409
+            if not current_app.config.get('REAL_MONEY_ENABLED') or _is_pilot_economy_enabled():
+                return jsonify({'error': 'Paid tournament entries are paused'}), 402
+            issue = cash_eligibility_issue(db.session.get(User, user_id))
+            if issue:
+                return jsonify({'error': issue.message, 'cash_issue': issue.as_dict()}), 402
+        elif (participant.paid_amount or 0) > 0 and (
+                entry_balance_type != 'promotional' or participant.payment_method != 'promotional_credit'):
+            return jsonify({'error': ENTRY_FUNDING_CONFLICT}), 409
+        paid, charge_result = True, {'payment_method': participant.payment_method}
+    else:
+        paid, charge_result = _charge_tournament_entry(user_id, tournament, entry_balance_type)
     if not paid:
         db.session.rollback()
         return jsonify(charge_result), 402
 
     try:
+        if reuse_entry and participant.payment_status == 'refund_pending':
+            dispute = pending_refunds[0]
+            dispute.status = 'rejected'
+            dispute.resolution = 'Refund cancelled because the player rejoined the tournament.'
+            dispute.resolved_at = datetime.utcnow()
         participant.payment_status = 'completed'
         participant.status = 'registered'
-        participant.payment_completed_at = datetime.utcnow()
+        if not reuse_entry:
+            participant.payment_completed_at = datetime.utcnow()
         participant.paid_amount = tournament.entry_fee
         participant.payment_method = charge_result['payment_method']
         if already_registered:
-            participant.transaction_id = None
-            participant.external_payment_id = None
+            if not reuse_entry:
+                participant.transaction_id = None
+                participant.external_payment_id = None
             participant.withdrew_at = None
-            participant.registered_at = participant.payment_completed_at
+            participant.registered_at = datetime.utcnow()
+            participant.lock_voted = False
         tournament.current_player_count += 1
         tournament.prize_pool_amount += tournament.entry_fee
         _ensure_prize_pool(tournament)

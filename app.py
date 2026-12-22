@@ -44,6 +44,8 @@ from controllers.auth_controller import auth_bp, admin_required
 from controllers.tournament_controller import tournament_bp, init_tournament_events
 from controllers.spectator_controller import spectator_bp, init_spectator_events
 from controllers.player_credit_controller import player_credit_bp
+from controllers.legal_controller import legal_bp
+from controllers.platform_integration_controller import platform_integration_bp
 from services.spectator_service import masked_player_state
 from services.festive_entry_pass_service import campaign_public_active
 from services.player_credit_rank_service import player_identities
@@ -64,6 +66,7 @@ from config import (
     build_hybrid_config,
     build_openwa_scaffold_config,
     build_pricing_config,
+    build_facebook_integration_config,
     build_runtime_security_config,
 )
 from security import (
@@ -83,9 +86,13 @@ app.config.update(build_pilot_economy_config())
 app.config.update(build_hybrid_config())
 app.config.update(build_openwa_scaffold_config())
 app.config.update(build_pricing_config())
+app.config.update(build_facebook_integration_config())
 app.config['ADVANCED_GAME_ENABLED'] = os.environ.get(
     'ADVANCED_GAME_ENABLED', 'true'
 ).lower() in {'1', 'true', 'yes'}
+app.config['BACKGROUND_SCHEDULER_ENABLED'] = os.environ.get(
+    'BACKGROUND_SCHEDULER_ENABLED', 'true'
+).lower() in {'1', 'true', 'yes', 'on'}
 
 # allow Flask to load spectator templates from the livescores_fixtures_updates folder
 app.jinja_loader = ChoiceLoader([
@@ -190,6 +197,8 @@ configure_match_chat_push(app)
 app.register_blueprint(pricing_bp)
 app.register_blueprint(spectator_bp)
 app.register_blueprint(player_credit_bp)
+app.register_blueprint(legal_bp)
+app.register_blueprint(platform_integration_bp)
 
 # Ensure the upload directory exists for user KYC / ID files
 try:
@@ -281,7 +290,8 @@ def start_background_scheduler(app, socketio):
 # requests or causing a web-worker restart/retry duplicate.
 if str(os.environ.get('DEALUXE_BROADCAST_WORKER', '')).lower() not in {'1', 'true', 'yes'}:
     start_openwa_session_on_boot(app)
-    start_background_scheduler(app, socketio)
+    if app.config.get('BACKGROUND_SCHEDULER_ENABLED'):
+        start_background_scheduler(app, socketio)
 
 #-------------------
 # Routes Methods
@@ -481,6 +491,17 @@ def multiplayer_game(room_code):
         tournament_room_code=room_code,
         matchup=matchup,
     )
+
+
+@app.route('/instant-games/facebook/play/<room_code>')
+def facebook_multiplayer_game(room_code):
+    """Render the existing game client inside Meta's framed game surface."""
+    if not (
+        app.config.get('FACEBOOK_INSTANT_GAMES_ENABLED')
+        and app.config.get('FACEBOOK_GAMEPLAY_ENABLED')
+    ):
+        abort(404)
+    return multiplayer_game(room_code)
 
 
 @app.get('/api/game/rooms/<room_code>/players/<int:user_id>/profile-image')

@@ -346,8 +346,11 @@ def _scheduled_assignment(user_id, tournament_id=None):
     opponent = player_identities((opponent_id,)).get(opponent_id, {})
     return {
         'name': tournament.tournament_name,
+        'tournament_id': tournament.id,
+        'match_id': match.id,
         'opponent': opponent.get('username', 'Opponent'),
         'opponent_credit': opponent.get('credit'),
+        'arena_url': f'/arena?tournament_id={tournament.id}',
         'bracket_url': f'/tournaments/{tournament.id}/bracket',
     }
 
@@ -365,7 +368,7 @@ def live_turn_token(room, state, seat):
     return sha256(json.dumps(revision).encode()).hexdigest()
 
 
-def get_live_payload(manager, *, player_id=None, tournament_id=None):
+def get_live_payload(manager, *, player_id=None, tournament_id=None, room_code=None):
     settings = get_live_settings()
     base = {
         'feature': 'uMshova Dealuxe Live',
@@ -373,7 +376,14 @@ def get_live_payload(manager, *, player_id=None, tournament_id=None):
         'settings': settings_dict(settings),
         'generated_at': datetime.utcnow().isoformat() + 'Z',
     }
-    personal_match = _select_player_match(player_id, include_result=True, tournament_id=tournament_id)
+    if room_code is not None:
+        scoped_room = GameRoom.query.filter_by(room_code=room_code, tournament_id=tournament_id).first()
+        personal_match = (TournamentMatch.query.filter_by(game_room_id=scoped_room.id).first()
+                          if scoped_room and scoped_room.is_player_in_room(player_id) else None)
+        if personal_match is None:
+            return base
+    else:
+        personal_match = _select_player_match(player_id, include_result=True, tournament_id=tournament_id)
     if personal_match is None and player_id is not None:
         assignment = _scheduled_assignment(player_id, tournament_id=tournament_id)
         if assignment:

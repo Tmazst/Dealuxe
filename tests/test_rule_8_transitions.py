@@ -129,5 +129,45 @@ class RuleEightTransitionTests(unittest.TestCase):
         self.assertEqual([item.value for item in attacker.hand], [2, 1, 1, 1])
 
 
+def test_trail_card_is_public_and_survives_pass_until_rule_8_ends():
+    engine = CardGameEngine([Player('attacker'), Player('defender')], cards_per_player=0)
+    engine.players[0].hand = [card(value, '♠') for value in (1, 2, 2, 3, 1)]
+    engine.players[1].hand = [card(value, '♥') for value in (2, 8)]
+    assert engine.reconcile_rule_8()
+
+    dropped = engine.rule_8_drop(0, 1)['dropped']
+    assert engine.get_state()['trail_card'] == dropped
+    assert engine.rule_8_crash(1, False)['crashed'] is False
+    assert engine.get_state()['trail_card'] == dropped
+
+    engine.rule_8_drop(0, 2)
+    assert engine.rule_8_crash(1, True)['crashed'] is True
+    assert engine.get_state()['trail_card'] is None
+
+
+def test_trail_card_survives_redis_round_trip_and_old_schema_reads():
+    import json
+    from game.state_codec import encode_session, decode_session
+
+    engine = CardGameEngine([Player('attacker'), Player('defender')], cards_per_player=0)
+    engine.state.starting_card_count = 6
+    for value in (1, 2, 3, 1):
+        selected = next(item for item in engine.deck.cards if item.value == value)
+        engine.deck.cards.remove(selected)
+        engine.players[0].hand.append(selected)
+    assert engine.reconcile_rule_8()
+    dropped = engine.rule_8_drop(0, 1)['dropped']
+    data = dict(engine=engine, mode='local', created_at=1, status='active',
+                players=engine.players, card_count=6)
+    payload = encode_session(data)
+    assert decode_session(payload)['engine'].get_state()['trail_card'] == dropped
+    legacy = json.loads(payload)
+    legacy['version'] = 2
+    legacy['session']['engine']['state'].pop('trail_card')
+    restored = decode_session(json.dumps(legacy))['engine']
+    assert restored.get_state()['trail_value'] == 1
+    assert restored.get_state()['trail_card'] is None
+
+
 if __name__ == '__main__':
     unittest.main()

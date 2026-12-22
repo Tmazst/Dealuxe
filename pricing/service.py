@@ -14,6 +14,7 @@ from database import (
     db,
 )
 from services.payment_service import payment_service
+from services.real_money_eligibility import cash_eligibility_issue
 
 
 PLAN_LEVELS = {'free': 0, 'hybrid': 1, 'hybrid_plus': 2, 'premium': 3}
@@ -158,6 +159,9 @@ def _activate_purchase(purchase, transaction, gateway_transaction_id):
 
 
 def initiate_plan_purchase(user, plan_code):
+    issue = cash_eligibility_issue(user)
+    if issue:
+        raise ValueError(issue.message)
     local_mock = (
         current_app.config.get('IS_LOCAL_ENVIRONMENT')
         and current_app.config.get('MOJAPOS_MOCK_MODE')

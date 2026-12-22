@@ -75,16 +75,19 @@ def debit_tournament_entry(player, amount, tournament_id):
     amount = round(float(amount), 2)
     reference = _entry_reference(player.id, tournament_id)
     existing = Transaction.query.filter_by(
-        external_ref_id=reference,
+        player_id=player.id, tournament_id=tournament_id,
         transaction_type=TX_PROMOTIONAL_ENTRY,
         status='completed',
-    ).first()
+    ).order_by(Transaction.id.desc()).first()
     if existing is not None:
-        return {
-            'debited': False,
-            'transaction': existing,
-            'balance': float(player.promotional_credit_balance or 0.0),
-        }
+        reversal = _entry_reversal(player, tournament_id, existing)
+        if reversal is None:
+            return {
+                'debited': False,
+                'transaction': existing,
+                'balance': float(player.promotional_credit_balance or 0.0),
+            }
+        reference = f'{reference}:{reversal.id}'
 
     if amount <= 0:
         raise ValueError('Pilot tournament entry cost must be greater than zero')
@@ -117,23 +120,27 @@ def debit_tournament_entry(player, amount, tournament_id):
     }
 
 
+def _entry_reversal(player, tournament_id, entry):
+    base = f'pilot-reversal:{tournament_id}:{player.id}'
+    reference = base if entry.external_ref_id == _entry_reference(player.id, tournament_id) else f'{base}:{entry.id}'
+    return Transaction.query.filter_by(external_ref_id=reference,
+                                       transaction_type=TX_PROMOTIONAL_ENTRY_REVERSAL,
+                                       status='completed').first()
+
+
 def reverse_tournament_entry(player, amount, tournament_id):
     """Reverse a promotional entry once, without changing its original expiry."""
     amount = round(float(amount), 2)
-    entry_reference = _entry_reference(player.id, tournament_id)
     reversal_reference = f'pilot-reversal:{tournament_id}:{player.id}'
     original = Transaction.query.filter_by(
-        external_ref_id=entry_reference,
+        player_id=player.id, tournament_id=tournament_id,
         transaction_type=TX_PROMOTIONAL_ENTRY,
         status='completed',
-    ).first()
-    existing = Transaction.query.filter_by(
-        external_ref_id=reversal_reference,
-        transaction_type=TX_PROMOTIONAL_ENTRY_REVERSAL,
-        status='completed',
-    ).first()
-    if original is None or existing is not None:
+    ).order_by(Transaction.id.desc()).first()
+    if original is None or _entry_reversal(player, tournament_id, original) is not None:
         return False
+    if original.external_ref_id != _entry_reference(player.id, tournament_id):
+        reversal_reference = f'{reversal_reference}:{original.id}'
 
     balance_before = round(float(player.promotional_credit_balance or 0.0), 2)
     player.promotional_credit_balance = round(balance_before + amount, 2)

@@ -1,0 +1,30 @@
+{% extends 'legal/base.html' %}
+{% block title %}User Data Deletion{% endblock %}
+{% block heading %}User Data Deletion{% endblock %}
+{% block content %}
+<p>Website, PWA and Facebook players—including players who linked more than one identity—can request deletion of their uMshova account and associated personal data.</p>
+<h2>How to request deletion</h2>
+<ol>
+    <li>Sign in to the uMshova account you want deleted. This verifies account ownership.</li>
+    <li>Submit the request below. Facebook can also send a signed deletion callback after a player removes the app.</li>
+    <li>Keep the confirmation code shown on the status page.</li>
+    <li>An administrator checks for unresolved balances, prizes, withdrawals, disputes and security obligations before completing the request.</li>
+</ol>
+{% if session.get('user_id') %}
+<form class="deletion-form" method="post" action="{{ url_for('legal.create_account_deletion_request') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="deletion-reason">Optional context for the reviewer</label>
+    <textarea id="deletion-reason" name="reason" maxlength="500" rows="4"></textarea>
+    <label class="deletion-confirm"><input type="checkbox" required> I understand that deletion deactivates my account and cannot restore game access.</label>
+    <button type="submit">Request account deletion</button>
+</form>
+{% else %}
+<p><a class="legal-button" href="{{ url_for('auth.login', next=url_for('legal.data_deletion')) }}">Sign in to request deletion</a></p>
+{% endif %}
+
+<h2>What happens</h2>
+<p>When approved, profile and contact information, password credentials, private identity uploads, push subscriptions and active external-platform links are removed or anonymised. Active sessions stop working because the account is deactivated. Historical tournament records use an anonymised player name.</p>
+<p>Transaction, prize, dispute, fraud-prevention, security and tournament-integrity records may be retained in minimised form where there is a legitimate legal, financial or audit need. An outstanding real-money balance, payout or dispute must be resolved first. We do not promise an automatic completion period.</p>
+<h2>Notifications and help</h2>
+<p>Pending PWA push subscriptions and direct WhatsApp notification deliveries are disabled on completion. Facebook identity links are revoked. For ownership-verification problems or status help, contact <a href="mailto:queries@umshova.eswtn.com">queries@umshova.eswtn.com</a>.</p>
+{% endblock %}

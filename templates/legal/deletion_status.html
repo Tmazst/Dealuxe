@@ -1,0 +1,13 @@
+{% extends 'legal/base.html' %}
+{% block title %}Deletion Request Status{% endblock %}
+{% block heading %}Deletion Request Status{% endblock %}
+{% block content %}
+<section class="status-card">
+    <p><strong>Confirmation code</strong><br><code>{{ deletion_request.confirmation_code }}</code></p>
+    <p><strong>Status</strong><br><span class="status-pill">{{ deletion_request.status|replace('_', ' ')|title }}</span></p>
+    <p><strong>Requested</strong><br>{{ deletion_request.requested_at.strftime('%d %B %Y %H:%M UTC') if deletion_request.requested_at else 'Not recorded' }}</p>
+    {% if deletion_request.completed_at %}<p><strong>Completed</strong><br>{{ deletion_request.completed_at.strftime('%d %B %Y %H:%M UTC') }}</p>{% endif %}
+    {% if deletion_request.retention_note %}<p><strong>Review note</strong><br>{{ deletion_request.retention_note }}</p>{% endif %}
+</section>
+<p>If you did not make this request, contact <a href="mailto:queries@umshova.eswtn.com">queries@umshova.eswtn.com</a> immediately.</p>
+{% endblock %}

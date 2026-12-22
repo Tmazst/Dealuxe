@@ -2275,7 +2275,7 @@ def resolve_dispute(dispute_id, admin_user_id, status='resolved', resolution=Non
             raise ValueError('No pending withdrawal refund was found')
         if status == 'resolved':
             from controllers.tournament_controller import approve_withdrawal_refund
-            approve_withdrawal_refund(participant)
+            approve_withdrawal_refund(participant, refund_reference=f'tournament-refund-dispute:{dispute.id}')
             tournament = db.session.get(Tournament, participant.tournament_id)
             amount = participant.paid_amount
             amount_label = (

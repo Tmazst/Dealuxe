@@ -79,6 +79,7 @@ class CardGameEngine:
             "defender": self.state.defender,
             "turn_actor": self.turn_actor,
             "trail_value": self.state.trail_value,
+            "trail_card": self.state.trail_card,
             "can_draw_to_attack": self.can_draw_to_attack,
             "attack_card": str(self.state.attack_card) if self.state.attack_card else None,
             "attack_card_value": self.state.attack_card.value if self.state.attack_card else None,
@@ -195,6 +196,7 @@ class CardGameEngine:
         self._clear_claim()
         self.state.attack_card = None
         self.state.trail_value = None
+        self.state.trail_card = None
         self.state.penalty_locked_cards = [[], []]
         self.state.attacker = 1 - player_id
         self.state.defender = player_id
@@ -221,6 +223,7 @@ class CardGameEngine:
         if (self.state.phase == 'RULE_8' and self.state.trail_value is None
                 and not is_low_only(self.players[player_id])):
             self.state.phase = 'ATTACK'
+            self.state.trail_card = None
         self._official('wrong_claim', player_id, 'That hand does not meet a winning condition.',
                        'One card added to your hand. The current turn continues.' if card
                        else 'The pile is empty. The current turn continues.')
@@ -280,6 +283,7 @@ class CardGameEngine:
         if not has_attack_card(attacker) and is_low_only(attacker) and len(attacker.hand) > 3:
             self.state.phase = "RULE_8"
             self.state.trail_value = None
+            self.state.trail_card = None
             safe_print("[ENGINE] Rule 8 triggered automatically")
             self._log("[ENGINE] Rule 8 trail begins")
             return True
@@ -315,6 +319,7 @@ class CardGameEngine:
                 self.state.attacker, self.state.defender = self.state.defender, self.state.attacker
             self.state.attack_card = None
             self.state.trail_value = None
+            self.state.trail_card = None
             self.state.defence_cards = None
             self.state.defender_drawn_card = None
             self.state.phase = 'ATTACK'
@@ -638,6 +643,7 @@ class CardGameEngine:
         self._log(f"[ENGINE] Rule 8 drop: value {dropped.value}")
 
         self.state.trail_value = value
+        self.state.trail_card = str(dropped)
 
         return {"dropped": str(dropped)}
 
@@ -658,6 +664,7 @@ class CardGameEngine:
 
         if crash:
             self._log("[ENGINE] Trail crashed")
+            self.state.trail_card = None
             attacker.draw_card(self.deck)
             self.state.attacker, self.state.defender = self.state.defender, self.state.attacker
             self.state.phase = "ATTACK"
@@ -692,6 +699,7 @@ class CardGameEngine:
             "defender": self.state.defender,
             "turn_actor": self.turn_actor,
             "trail_value": self.state.trail_value,
+            "trail_card": self.state.trail_card,
             "can_draw_to_attack": self.can_draw_to_attack,
             "game_over": self.state.game_over,
             "winner": self.state.winner,

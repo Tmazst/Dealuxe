@@ -82,6 +82,10 @@ class GameState:
         self.mode = "human_vs_ai"
         self.attack_card = None
         self.trail_value = None
+        # Exact public Trail card. ``trail_value`` controls whose turn it is;
+        # this label survives a pass so clients can keep the played card in
+        # the pile until another Trail card replaces it or Rule 8 ends.
+        self.trail_card = None
         self.game_over = False
         self.winner = None
         self.defence_cards=None

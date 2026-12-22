@@ -1,0 +1,33 @@
+[Unit]
+Description=uMshova Dealuxe isolated staging service
+After=network.target mysql.service dealuxe-staging-redis.service
+Requires=dealuxe-staging-redis.service
+
+[Service]
+Type=simple
+User=dealuxe-staging
+Group=dealuxe-staging
+WorkingDirectory=/srv/umshova-staging/current
+Environment="PATH=/srv/umshova-staging/venv/bin"
+EnvironmentFile=/srv/umshova-staging/current/.env
+LogsDirectory=umshova-staging
+LogsDirectoryMode=0750
+ExecStart=/srv/umshova-staging/venv/bin/gunicorn \
+  --worker-class geventwebsocket.gunicorn.workers.GeventWebSocketWorker \
+  --workers 1 \
+  --bind 127.0.0.1:8011 \
+  --no-control-socket \
+  --capture-output \
+  --access-logfile /var/log/umshova-staging/access.log \
+  --error-logfile /var/log/umshova-staging/error.log \
+  --log-level info \
+  app:app
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

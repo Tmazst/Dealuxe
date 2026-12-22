@@ -258,6 +258,48 @@ class TestPilotTournamentEconomy(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Transaction.query.filter_by(transaction_type=TX_PROMOTIONAL_ENTRY).count(), 1)
 
+    def test_player_can_rejoin_before_and_after_withdrawal_refund(self):
+        from app import socketio
+        tournament_id = self._create().get_json()['tournament']['id']
+        tournament = db.session.get(Tournament, tournament_id)
+        self._login(self.users[1])
+        self.assertEqual(self.client.post(f'/api/tournaments/{tournament_id}/join').status_code, 200)
+        participant = TournamentParticipant.query.filter_by(tournament_id=tournament_id, user_id=self.users[1].id).one()
+        player = Player.query.filter_by(user_id=self.users[1].id).one()
+        participant_id = participant.id
+        count = tournament.current_player_count
+        socket = socketio.test_client(app, flask_test_client=self.client)
+        try:
+            self.assertTrue(socket.emit('leave_tournament', {'tournament_code': tournament.tournament_code}, callback=True)['ok'])
+            pending = Dispute.query.filter_by(user_id=self.users[1].id, category='tournament_refund').one()
+            self.assertEqual(self.client.post(f'/api/tournaments/{tournament_id}/join').status_code, 200)
+            db.session.refresh(participant)
+            self.assertEqual(participant.id, participant_id)
+            self.assertEqual(participant.status, 'registered')
+            self.assertEqual(tournament.current_player_count, count)
+            self.assertEqual(player.promotional_credit_balance, 0)
+            self.assertEqual(pending.status, 'rejected')
+            with self.assertRaises(ValueError):
+                resolve_dispute(pending.id, self.users[0].id, 'resolved', 'Late approval')
+            db.session.rollback()
+
+            self.assertTrue(socket.emit('leave_tournament', {'tournament_code': tournament.tournament_code}, callback=True)['ok'])
+            pending = Dispute.query.filter_by(user_id=self.users[1].id, status='pending').one()
+            resolve_dispute(pending.id, self.users[0].id, 'resolved', 'Approved')
+            self.assertEqual(player.promotional_credit_balance, 10)
+            self.assertEqual(self.client.post(f'/api/tournaments/{tournament_id}/join').status_code, 200)
+            self.assertEqual(player.promotional_credit_balance, 0)
+            self.assertEqual(TournamentParticipant.query.filter_by(tournament_id=tournament_id, user_id=self.users[1].id).count(), 1)
+
+            self.assertTrue(socket.emit('leave_tournament', {'tournament_code': tournament.tournament_code}, callback=True)['ok'])
+            pending = Dispute.query.filter_by(user_id=self.users[1].id, status='pending').one()
+            resolve_dispute(pending.id, self.users[0].id, 'resolved', 'Approved second refund')
+            self.assertEqual(player.promotional_credit_balance, 10)
+            self.assertEqual(Transaction.query.filter_by(player_id=player.id, transaction_type=TX_PROMOTIONAL_ENTRY).count(), 2)
+            self.assertEqual(Transaction.query.filter_by(player_id=player.id, transaction_type=TX_PROMOTIONAL_ENTRY_REVERSAL).count(), 2)
+        finally:
+            socket.disconnect()
+
     def test_creation_failure_rolls_back_the_credit_debit(self):
         self._login(self.users[0])
         with patch(

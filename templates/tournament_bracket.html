@@ -474,11 +474,12 @@
         .next-match-actions button {
             white-space: nowrap;
         }
+        .next-match-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
         .match-live-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
         .match-live-actions .match-status { margin: 0; }
-        .match-live-actions .btn-bracket { width: auto; min-height: 44px; }
-        .btn-watch { border: 1px solid var(--gold); color: var(--gold); text-decoration: none; }
+        .match-live-actions .btn-bracket { flex: 1 1 130px; width: auto; min-width: 0; min-height: 44px; padding-inline: 12px; }
+        .btn-watch { border: 1px solid var(--gold); background: transparent; color: var(--gold); text-decoration: none; }
         .btn-bracket {
             padding: 12px 25px;
             border: none;
@@ -541,6 +542,10 @@
 
         /* Responsive */
         @media (max-width: 768px) {
+            .next-match-panel { align-items: flex-start; flex-wrap: wrap; }
+            .next-match-actions { width: 100%; justify-content: stretch; }
+            .next-match-actions .btn-bracket { flex: 1 1 180px; }
+
             .bracket-wrapper {
                 gap: 20px;
                 padding: 20px;
@@ -747,10 +752,7 @@
             console.log('🎮 Tournament match started:', data);
             loadBracketData();
             if (data.room_code) {
-                showNotification('Your match is starting! Redirecting...');
-                setTimeout(() => {
-                    window.location.href = `/game/${data.room_code}`;
-                }, 1000);
+                showNotification('Your match is live. Choose Standard game or Live Arena.');
             }
         });
 
@@ -776,22 +778,41 @@
             if (data.message) showNotification(data.message);
         });
 
-        function startMatch(matchId) {
+        const startingMatches = new Set();
+
+        function setMatchStartPending(matchId, pending) {
+            document.querySelectorAll(`[data-start-match="${Number(matchId)}"]`).forEach(button => {
+                button.disabled = pending;
+            });
+        }
+
+        function startMatch(matchId, destination) {
+            if (startingMatches.has(matchId)) return;
+            startingMatches.add(matchId);
+            setMatchStartPending(matchId, true);
             const tId = '{{ tournament_id }}';
             fetch(`/api/tournaments/${tId}/matches/${matchId}/start`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' }
             })
-            .then(res => res.json())
-            .then(data => {
+            .then(async res => ({ok: res.ok, data: await res.json()}))
+            .then(({ok, data}) => {
                 if (data.room_code) {
-                    window.location.href = `/game/${data.room_code}`;
+                    window.location.href = destination === 'arena'
+                        ? `/arena?tournament_id=${encodeURIComponent(tId)}`
+                        : `/game/${encodeURIComponent(data.room_code)}`;
                 } else if (data.error) {
                     showNotification(data.error);
+                } else if (!ok) {
+                    showNotification('Failed to start match');
                 }
             })
             .catch(err => {
                 showNotification('Failed to start match');
+            })
+            .finally(() => {
+                startingMatches.delete(matchId);
+                setMatchStartPending(matchId, false);
             });
         }
 
@@ -1056,13 +1077,16 @@
                         } else if (activeRoll) {
                             actionsHtml = `<div class="match-status status-rolling" data-roll-deadline="${escapeHtml(match.roll.deadline || '')}">🎲 Rolling... <span class="roll-countdown">10:00</span></div>`;
                         } else if (status === 'in_progress' && match.room_code) {
-                            // Direct link into the multiplayer game UI
                             actionsHtml = `<div class="match-live-actions">${isParticipant
-                                ? `<a class="btn-bracket btn-share" href="/game/${encodeURIComponent(match.room_code)}">▶ Join game</a>`
+                                ? `<a class="btn-bracket btn-share" href="/game/${encodeURIComponent(match.room_code)}">Standard game</a>
+                                   <a class="btn-bracket btn-watch" href="/arena?tournament_id={{ tournament_id }}">Live Arena</a>`
                                 : '<span class="match-status status-live">🔴 Live game</span>'}
                                 <a class="btn-bracket btn-watch" href="/watch/${encodeURIComponent(match.room_code)}">◉ Watch game</a></div>`;
                         } else if (canStart) {
-                            actionsHtml = `<button class="btn-bracket btn-share" onclick="startMatch(${Number(match.id)})">Start match</button>`;
+                            actionsHtml = `<div class="match-live-actions">
+                                <button class="btn-bracket btn-share" data-start-match="${Number(match.id)}" onclick="startMatch(${Number(match.id)}, 'game')">Standard game</button>
+                                <button class="btn-bracket btn-watch" data-start-match="${Number(match.id)}" onclick="startMatch(${Number(match.id)}, 'arena')">Live Arena</button>
+                            </div>`;
                         } else if (canRoll) {
                             actionsHtml = `<button class="btn-bracket btn-share" onclick="rollMatch(${Number(match.id)})">🎲 Roll game</button>`;
                         } else {
@@ -1115,11 +1139,13 @@
             if (myMatch.status === 'in_progress' && myMatch.room_code) {
                 panel.style.display = 'flex';
                 detail.textContent = `You vs ${opponentName || 'Opponent'} — LIVE now.`;
-                actions.innerHTML = `<a class="btn-bracket btn-share" href="/game/${encodeURIComponent(myMatch.room_code)}">▶ Join game</a>`;
+                actions.innerHTML = `<a class="btn-bracket btn-share" href="/game/${encodeURIComponent(myMatch.room_code)}">Standard game</a>
+                    <a class="btn-bracket btn-watch" href="/arena?tournament_id={{ tournament_id }}">Live Arena</a>`;
             } else if (myMatch.status === 'scheduled') {
                 panel.style.display = 'flex';
                 detail.textContent = `You vs ${opponentName || 'Opponent'} — ready to play.`;
-                actions.innerHTML = `<button class="btn-bracket btn-share" onclick="startMatch(${Number(myMatch.id)})">🎮 Start match</button>`;
+                actions.innerHTML = `<button class="btn-bracket btn-share" data-start-match="${Number(myMatch.id)}" onclick="startMatch(${Number(myMatch.id)}, 'game')">Standard game</button>
+                    <button class="btn-bracket btn-watch" data-start-match="${Number(myMatch.id)}" onclick="startMatch(${Number(myMatch.id)}, 'arena')">Live Arena</button>`;
             } else {
                 panel.style.display = 'none';
             }

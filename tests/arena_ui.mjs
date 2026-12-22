@@ -83,7 +83,7 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
         }
     }
     const window = {
-        io:true, AudioContext, addEventListener() {},
+        io:true, AudioContext, addEventListener() {}, location:{href:''},
         matchMedia: query => ({matches:query.includes('pointer')}),
     };
     const store = new Map();
@@ -109,7 +109,11 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     };
     let next = state;
     const context = vm.createContext({window, document, navigator:{}, localStorage:storage, io:() => socket,
-        fetch:async path => {paths.push(path); return {ok:true, json:async () => next};},
+        fetch:async (path, options = {}) => {
+            paths.push(path);
+            if (options.method === 'POST') return {ok:true, json:async () => ({room_code:'PLAY1'})};
+            return {ok:true, json:async () => next};
+        },
         setInterval:(fn, delay) => {intervals[delay] = fn;},
         setTimeout:(fn, delay) => {timeouts.set(++timeoutId, {fn, delay}); return timeoutId;},
         clearTimeout:id => timeouts.delete(id), clearInterval() {},
@@ -138,6 +142,8 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     assert.equal(node('hand-0').lastElementChild.attributes.get('aria-label'), 'Face-down card');
     assert.equal(node('hand-1').lastElementChild.attributes.get('aria-label'), 'Q♥');
     assert.equal(node('player-label-1').textContent, 'YOU');
+    assert.equal(node('arena-standard-game-link').href, '/game/ARENA1');
+    assert.equal(node('arena-player-bracket-link').href, '/tournaments/1/bracket');
     assert.ok(!node('hand-1').children.some(card => card.classList.contains('live-cursor')));
 
     const key = value => {
@@ -200,11 +206,17 @@ export async function run(playerSource, broadcastSource, oggSupported = true, to
     }
     assert.equal(node('draw-feedback').hidden, true);
     next = {settings:state.settings, scene:'assigned', assignment:{
-        name:'Evening tournament', opponent:'Lwazi', bracket_url:'/tournaments/2/bracket',
+        name:'Evening tournament', tournament_id:2, match_id:9, opponent:'Lwazi',
+        arena_url:'/arena?tournament_id=2', bracket_url:'/tournaments/2/bracket',
     }};
     await refresh();
     assert.ok(node('scene-assigned').classList.contains('active'));
     assert.equal(node('assigned-bracket').href, '/tournaments/2/bracket');
     assert.equal(node('live-player-controls').hidden, true);
+    next = {...state, tournament_id:2, room_code:'PLAY1'};
+    await node('assigned-start-arena').listeners.click();
+    assert.ok(paths.includes('/api/tournaments/2/matches/9/start'));
+    assert.equal(node('assigned-start-arena').disabled, false);
+    assert.ok(node('scene-gameplay').classList.contains('active'));
     return {passed:true};
 }

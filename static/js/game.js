@@ -689,11 +689,21 @@ function updateTrailControls(state) {
     const panel = document.getElementById('trail-controls');
     if (!panel) return;
     panel.hidden = state?.phase !== 'RULE_8';
-    if (panel.hidden) return;
+    if (panel.hidden) {
+        if (state?.trail_card && (state.phase === 'CLAIM' || state.phase === 'GAME_OVER')) {
+            renderTrailPileFromServer(state.trail_card, state.attacker === localPlayerIndex);
+            return;
+        }
+        const pile = document.getElementById('attack-pile');
+        pile?.querySelectorAll('.pile-trail').forEach(el => el.remove());
+        if (pile) delete pile.dataset.trailCard;
+        return;
+    }
 
     const isMyTurn = state.turn_actor === localPlayerIndex;
     const value = state.trail_value;
     const responding = value != null;
+    renderTrailPileFromServer(state.trail_card, state.attacker === localPlayerIndex);
     const rank = value === 1 ? 'A' : String(value);
     const hand = state.players?.[localPlayerIndex]?.hand ?? state.hands?.[localPlayerIndex] ?? [];
     const ranks = new Set(hand.map(card => card.slice(0, -1)));
@@ -1477,6 +1487,38 @@ function renderAttackerPileFromServer(value) {
     el.style.display = 'inline-block';
     el.style.margin = cardMargin + 'px';
     el.style.verticalAlign = 'top';
+    pile.appendChild(el);
+    requestAnimationFrame(() => el.classList.remove('entering'));
+}
+
+// The engine removes a Trail card from the hand before this update arrives.
+// Rebuild it from public server state so both players and reconnecting clients
+// see the exact card in the shared pile.
+function renderTrailPileFromServer(value, isLocalAttacker) {
+    const pile = document.getElementById('attack-pile');
+    if (!pile || !value) return;
+    if (pile.dataset.trailCard === value && pile.querySelector('.pile-trail')) return;
+    pile.querySelectorAll('.pile-attack, .pile-defense, .pile-trail').forEach(el => el.remove());
+
+    const pileRect = pile.getBoundingClientRect();
+    const card = parseCardString(value);
+    const cardMargin = 6;
+    const cardWidth = Math.max(40, Math.floor((pileRect.width - (cardMargin * 4)) / 3));
+    const cardHeight = Math.max(56, Math.floor(pileRect.height - 8));
+    const el = document.createElement('div');
+    let cls = `card pile-attack pile-trail ${isLocalAttacker ? 'player-card' : 'opponent-card'} entering`;
+    if (isLocalAttacker) {
+        const cardBg = playerCardBgClass(card.rank);
+        if (cardBg) cls += ' player-card-' + cardBg + '-bg';
+    }
+    el.className = cls + blackSuitClass(card.suit);
+    el.innerHTML = `<div class="rank">${card.rank}</div><div class="center">${card.suit}</div><div class="suit">${card.suit}</div>`;
+    el.style.width = cardWidth + 'px';
+    el.style.height = cardHeight + 'px';
+    el.style.display = 'inline-block';
+    el.style.margin = cardMargin + 'px';
+    el.style.verticalAlign = 'top';
+    pile.dataset.trailCard = value;
     pile.appendChild(el);
     requestAnimationFrame(() => el.classList.remove('entering'));
 }

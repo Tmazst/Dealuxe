@@ -33,7 +33,18 @@
 <a class="skip-link" href="#game-main">Skip to game</a>
 {% if tournament_room_code %}
 <script>window.tournamentRoomCode = {{ tournament_room_code|tojson }};
-window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};</script>
+window.socketTransports = {{ config.SOCKET_TRANSPORTS|tojson }};
+{% if request.path.startswith('/instant-games/facebook/play/') %}
+(function () {
+    var fragment = new URLSearchParams(window.location.hash.slice(1));
+    var ticket = fragment.get('socket_ticket');
+    window.platformSocketAuth = ticket ? {facebook_ticket: ticket} : {};
+    window.platformParentOrigins = [window.location.origin, ...{{ config.FACEBOOK_ALLOWED_ORIGINS|tojson }}];
+    if (ticket && window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+}());
+{% endif %}</script>
 {% endif %}
 <script>
 window.gameBalanceType = {{ matchup.bet_type|default('fake')|tojson }};

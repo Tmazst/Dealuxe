@@ -11,6 +11,7 @@
         const status = document.getElementById('live-player-status');
         const drawPileButton = document.getElementById('live-draw-tap');
         const touch = window.matchMedia('(pointer:coarse), (hover:none)');
+        const touchEnabled = () => !!root.dataset.platformArenaRoom || touch.matches;
         const buttons = Object.fromEntries(Array.from(panel.querySelectorAll('button'), button =>
             [button.dataset.liveInput, button]));
         let payload = null;
@@ -62,7 +63,7 @@
         }
 
         function updateDrawPile() {
-            drawPileButton.hidden = !touch.matches || !view?.can_draw;
+            drawPileButton.hidden = !touchEnabled() || !view?.can_draw;
             drawPileButton.disabled = drawPileButton.hidden || !canPlay();
         }
 
@@ -270,10 +271,10 @@
         });
         panel.addEventListener('click', event => {
             const button = event.target.closest('[data-live-input]');
-            if (touch.matches && button) input(button.dataset.liveInput);
+            if (touchEnabled() && button) input(button.dataset.liveInput);
         });
         drawPileButton.addEventListener('click', () => {
-            if (touch.matches && !drawPileButton.disabled) input('draw');
+            if (touchEnabled() && !drawPileButton.disabled) input('draw');
         });
         touch.addEventListener?.('change', updateDrawPile);
         socket?.on('disconnect', () => {
@@ -290,6 +291,12 @@
 
         return {
             sync,
+            selectCard(index) {
+                const choice = choices().findIndex(option => option.index === index);
+                if (choice < 0 || !canPlay()) return false;
+                cursor = choice;
+                return input('select');
+            },
             get view() { return view; },
             get selection() { return selected; },
             get focusedCard() { return cursorTimer === null ? null : choices()[cursor]?.index; },

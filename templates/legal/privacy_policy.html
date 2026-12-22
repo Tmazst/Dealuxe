@@ -1,0 +1,39 @@
+{% extends 'legal/base.html' %}
+{% block title %}Privacy Policy{% endblock %}
+{% block heading %}Privacy Policy{% endblock %}
+{% block content %}
+<p>This policy explains how Tech Xolutions operates uMshova Dealuxe, including the website, progressive web app (PWA), tournament and multiplayer services, uMshova Dealuxe Live, and supported external gaming platforms.</p>
+
+<h2>1. Information we currently collect</h2>
+<p>Website registration currently collects a gaming username, email address, telephone number, country and password credential. Depending on features a player chooses, the platform may also collect a full name, address, date of birth, identity number, mobile-money number, public profile image, private KYC or identity documents, notification preferences and referral information.</p>
+<p>We record gameplay and tournament activity, match results, rankings, public points and credit rank, game-room and anti-cheat events, disputes, wallet and transaction records, payment references, withdrawal requests, and administrative decisions. Real wallet balances and private identity details are not public. Public brackets, profiles, rankings and approved live broadcasts can show a gaming username, public avatar, match activity and public points.</p>
+
+<h2>2. Facebook and future platform identities</h2>
+<p><strong>Not yet enabled:</strong> Facebook Instant Games integration is disabled until technical testing and Meta configuration are complete. Once enabled, uMshova will receive signed, app-scoped player identity information needed to authenticate or link an account. Under Meta's Network Enabled Zero Permissions model, Meta-controlled overlays may display names or profile pictures without providing those values to uMshova. We do not require a Facebook player to provide an email address, telephone number or password unless the player separately chooses a feature that genuinely needs it.</p>
+<p>External platform identifiers are stored in privacy-minimised hashed form where the platform can operate without retaining the raw identifier. A link is never created merely because two accounts share a display name, image or email address.</p>
+
+<h2>3. Device, session and security information</h2>
+<p>We process IP address, browser and device signals, session cookies, request identifiers, security events, connection and reconnection activity, and limited diagnostic logs to authenticate players, prevent fraud, operate Socket.IO multiplayer sessions and protect game state. Cookies and local storage also support PWA installation, preferences, audio settings and reliable gameplay.</p>
+
+<h2>4. Payments, wallets and service providers</h2>
+<p>Where enabled and legally permitted, payment and mobile-money providers process deposits or payouts. uMshova retains transaction references, amounts, status and reconciliation records, but should not store a payment provider's secret credentials in the browser. Facebook Instant Games sessions are restricted to free play and cannot access deposits, withdrawals, paid entry or cash prizes during the initial integration.</p>
+
+<h2>5. Notifications and communications</h2>
+<p>Players may opt in to PWA/Web Push notifications. WhatsApp messages may be used for registration verification and opted-in operational notices through OpenWA. Facebook registration does not subscribe a player to WhatsApp; a telephone number and appropriate consent must be supplied separately. Meta application-to-user notifications remain separate from OpenWA.</p>
+
+<h2>6. Live gameplay and public competition</h2>
+<p>Eligible tournament fixtures may appear in brackets, spectator views and uMshova Dealuxe Live. The broadcast system uses the central game state and is designed to hide private hands unless a reviewed delayed-broadcast setting permits disclosure. Participation in a public competition may make a gaming username, public avatar, result and ranking visible.</p>
+
+<h2>7. How we use and share information</h2>
+<p>We use information to provide accounts, gameplay, tournaments, rankings, wallet functions, support, dispute handling, security, fraud prevention, regulatory or financial record keeping, and player-requested communications. We share only what is necessary with hosting, database, Redis, payment, notification, messaging, security and external-platform providers acting for these purposes, or when lawfully required. We do not transfer Facebook-derived personal information to WhatsApp merely because a player used Facebook.</p>
+
+<h2>8. Retention and security</h2>
+<p>Account and profile information is retained while an account is active and then deleted or anonymised when an approved deletion request is completed. Transaction, prize, dispute, security and tournament-integrity records may be retained in minimised form for legitimate legal, financial, anti-fraud and audit purposes. Controls include signed sessions, CSRF and request-origin checks, rate limits, restricted administrative access, server-authoritative game state and security audit logs. No internet service can promise absolute security.</p>
+
+<h2>9. International users, age and rights</h2>
+<p>uMshova may be accessed internationally, so information can be processed where Tech Xolutions and its service providers operate. Players may request access, correction, objection, withdrawal of optional consent, or deletion where applicable. Competitive gaming, payment and prize features can be restricted by location and age. Tech Xolutions must confirm the final minimum age and country-specific privacy notices before publication; children must not use age-restricted features.</p>
+
+<h2>10. Deletion, contact and updates</h2>
+<p>Use the <a href="{{ url_for('legal.data_deletion') }}">User Data Deletion page</a> to submit and track a verified request. For privacy assistance contact <a href="mailto:queries@umshova.eswtn.com">queries@umshova.eswtn.com</a>. Material policy changes will receive a new version and effective date.</p>
+<aside class="legal-review"><strong>Publication review required:</strong> Tech Xolutions must confirm its registered address, privacy contact role, applicable minimum age, primary processing locations, retention periods and governing privacy regimes.</aside>
+{% endblock %}

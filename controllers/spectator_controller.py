@@ -66,9 +66,13 @@ def _arena_tournament_id():
 
 @spectator_bp.get('/live')
 def legacy_live_broadcast():
+    target = {}
+    tournament_id = _arena_tournament_id()
+    if tournament_id is not None:
+        target['tournament_id'] = tournament_id
     if request.args.get('view') == 'broadcast':
-        return redirect(url_for('spectator.live_broadcast', view='broadcast'))
-    return redirect(url_for('spectator.live_broadcast'))
+        target['view'] = 'broadcast'
+    return redirect(url_for('spectator.live_broadcast', **target))
 
 
 @spectator_bp.get('/arena')

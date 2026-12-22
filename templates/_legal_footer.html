@@ -1,0 +1,12 @@
+<footer class="site-legal-footer">
+    <span>© Tech Xolutions · uMshova Dealuxe</span>
+    <nav aria-label="Legal and support">
+        <a href="{{ url_for('legal.privacy_policy') }}">Privacy Policy</a>
+        <a href="{{ url_for('legal.terms_of_service') }}">Terms of Service</a>
+        <a href="{{ url_for('legal.data_deletion') }}">User Data Deletion</a>
+        <a href="mailto:queries@umshova.eswtn.com">Support</a>
+    </nav>
+</footer>
+<style>
+.site-legal-footer{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:22px max(16px,5vw);border-top:1px solid rgba(255,255,255,.14);background:#090414;color:#c9c1d9;font:500 .85rem/1.5 system-ui,sans-serif}.site-legal-footer nav{display:flex;gap:8px 18px;flex-wrap:wrap}.site-legal-footer a{color:#fff;text-underline-offset:3px}@media(max-width:560px){.site-legal-footer{align-items:flex-start;flex-direction:column}.site-legal-footer nav{flex-direction:column}}
+</style>

@@ -7,6 +7,7 @@ from database import (
     FestiveEntryPass,
     Player,
     User,
+    Transaction,
     TX_SPONSORED_ENTRY,
     TX_SPONSORED_ENTRY_REFUND,
     log_transaction,
@@ -90,6 +91,9 @@ def redeem_signup_pass(user_id, tournament, now=None):
     entry_pass.status = 'redeemed'
     entry_pass.redeemed_at = now or datetime.utcnow()
     entry_pass.redeemed_tournament_id = tournament.id
+    reference = f'festive-entry-pass:{entry_pass.id}:{tournament.id}'
+    if Transaction.query.filter_by(external_ref_id=reference).first():
+        reference += f':{entry_pass.redeemed_at:%Y%m%d%H%M%S%f}'
     log_transaction(
         player_id=sponsor.id,
         transaction_type=TX_SPONSORED_ENTRY,
@@ -101,7 +105,7 @@ def redeem_signup_pass(user_id, tournament, now=None):
         tournament_id=tournament.id,
         commit=False,
         status='completed',
-        external_ref_id=f'festive-entry-pass:{entry_pass.id}:{tournament.id}',
+        external_ref_id=reference,
     )
     return {'payment_method': PAYMENT_METHOD, 'festive_entry_pass': True}
 
@@ -119,6 +123,9 @@ def refund_signup_pass(participant):
         raise ValueError('The festive entry fund wallet could not be found')
     amount = float(participant.paid_amount or entry_pass.amount)
     balance_before = float(sponsor.real_balance or 0)
+    reference = f'festive-entry-refund:{participant.id}'
+    if Transaction.query.filter_by(external_ref_id=reference).first():
+        reference += f':{entry_pass.redeemed_at:%Y%m%d%H%M%S%f}'
     sponsor.real_balance = round(balance_before + amount, 2)
     entry_pass.status = 'available' if entry_pass.expires_at > datetime.utcnow() else 'expired'
     entry_pass.redeemed_at = None
@@ -134,7 +141,7 @@ def refund_signup_pass(participant):
         tournament_id=participant.tournament_id,
         commit=False,
         status='completed',
-        external_ref_id=f'festive-entry-refund:{participant.id}',
+        external_ref_id=reference,
     )
 
 

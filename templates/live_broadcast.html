@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="{{ stylesheet_url('css/active-game-roll.css') }}">
 </head>
 <body>
-<main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}'{% if broadcast_only %} data-broadcast-only{% endif %}{% if arena_tournament_id %} data-tournament-id="{{ arena_tournament_id }}"{% endif %} aria-live="polite">
+<main id="live-broadcast" data-transports='{{ config.SOCKET_TRANSPORTS|tojson }}'{% if broadcast_only %} data-broadcast-only{% endif %}{% if arena_tournament_id %} data-tournament-id="{{ arena_tournament_id }}"{% endif %}{% if platform_arena_room %} data-platform-arena-room="{{ platform_arena_room }}" data-platform-origins='{{ config.FACEBOOK_ALLOWED_ORIGINS|tojson }}'{% endif %} aria-live="polite">
     <div class="broadcast-frame">
         <div class="arena-glow" aria-hidden="true"></div>
         <header class="broadcast-header">
@@ -74,6 +74,11 @@
         {% if signed_in %}
         <section class="live-player-controls" id="live-player-controls" aria-label="Live match controls" hidden>
             <p class="live-player-status" id="live-player-status" role="status"></p>
+            {% if not platform_arena_room %}<nav class="live-player-view-links" aria-label="Change match view">
+                <span>Live Arena view</span>
+                <a id="arena-standard-game-link" href="/tournaments">Standard game view</a>
+                <a id="arena-player-bracket-link" href="/tournaments">Bracket</a>
+            </nav>{% endif %}
             <div class="live-touch-controls">
                 <button type="button" data-live-input="left" aria-label="Previous choice">←</button>
                 <button type="button" data-live-input="select" aria-label="Select choice">✓</button>
@@ -104,7 +109,12 @@
             <p>Your match is scheduled</p>
             <h1 id="assigned-name"></h1>
             <span class="player-credit-identity"><span id="assigned-opponent"></span><span id="player-credit-assigned"></span></span>
-            <a id="assigned-bracket" class="assigned-bracket" href="/tournaments">Open bracket</a>
+            <div class="assigned-actions" aria-label="Choose where to play">
+                <button type="button" class="assigned-action assigned-action-primary" id="assigned-start-arena">Play in Live Arena</button>
+                <button type="button" class="assigned-action" id="assigned-start-game">Use standard game view</button>
+                <a id="assigned-bracket" class="assigned-bracket" href="/tournaments">Open bracket</a>
+            </div>
+            <p class="assigned-action-status" id="assigned-action-status" role="status" aria-live="polite"></p>
         </section>
         <section class="scene scene-intro" id="scene-intro">
             <p>MATCH UP</p><div class="versus"><span class="player-credit-identity"><strong id="intro-player-0">PLAYER A</strong><span id="player-credit-intro-0"></span></span><i>VS</i><span class="player-credit-identity"><strong id="intro-player-1">PLAYER B</strong><span id="player-credit-intro-1"></span></span></div><span id="intro-round">TOURNAMENT MATCH</span>

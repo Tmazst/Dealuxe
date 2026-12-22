@@ -211,6 +211,8 @@ def ensure_user_account_schema():
         for column_name, column_definition in user_columns:
             if not _table_has_column('users', column_name):
                 db.session.execute(text(f'ALTER TABLE users ADD COLUMN {column_name} {column_definition}'))
+        if not _table_has_column('external_identities', 'identity_hash_version'):
+            db.session.execute(text('ALTER TABLE external_identities ADD COLUMN identity_hash_version INTEGER NOT NULL DEFAULT 1'))
 
 
 def ensure_payment_schema():
@@ -458,12 +460,14 @@ class User(db.Model):
     
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False, index=True)
-    email = db.Column(db.String(120), unique=True, nullable=False, index=True)
+    # External-platform accounts may not expose email or password. Website
+    # registration still requires both through its forms and controllers.
+    email = db.Column(db.String(120), unique=True, nullable=True, index=True)
     phone = db.Column(db.String(20), unique=True, nullable=True)
     mobile_money_number = db.Column(db.String(20), nullable=True)
     match_chat_enabled = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     roll_notice_acknowledged_at = db.Column(PRECISE_DATETIME, nullable=True)
-    password_hash = db.Column(db.String(255), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=True)
     
     # Profile
     full_name = db.Column(db.String(100))
@@ -499,7 +503,7 @@ class User(db.Model):
     
     def check_password(self, password):
         """Verify password"""
-        return check_password_hash(self.password_hash, password)
+        return bool(self.password_hash and check_password_hash(self.password_hash, password))
     
     def update_last_login(self):
         """Update last login timestamp"""
@@ -508,6 +512,75 @@ class User(db.Model):
     
     def __repr__(self):
         return f'<User {self.username}>'
+
+
+class ExternalIdentity(db.Model):
+    """A privacy-minimised identity link to an external gaming platform."""
+    __tablename__ = 'external_identities'
+    __table_args__ = (
+        db.UniqueConstraint(
+            'provider', 'provider_app_id', 'provider_player_id_hash',
+            name='uq_external_identity_provider_player',
+        ),
+        db.Index('idx_external_identities_user_id', 'user_id'),
+        db.Index('idx_external_identities_provider_status', 'provider', 'status'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    provider = db.Column(db.String(40), nullable=False)
+    provider_app_id = db.Column(db.String(80), nullable=False)
+    # Provider player IDs are HMAC-hashed before storage; the raw ID is never
+    # required by the central game engine.
+    provider_player_id_hash = db.Column(db.String(64), nullable=False)
+    identity_hash_version = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+    status = db.Column(db.String(24), nullable=False, default='linked')
+    consent_version = db.Column(db.String(40), nullable=True)
+    consented_at = db.Column(PRECISE_DATETIME, nullable=True)
+    linked_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    last_authenticated_at = db.Column(PRECISE_DATETIME, nullable=True)
+    revoked_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    user = db.relationship('User', backref='external_identities')
+
+
+class ExternalPlatformSession(db.Model):
+    """Revocable, short-lived bearer session for an external game client."""
+    __tablename__ = 'external_platform_sessions'
+    __table_args__ = (
+        db.Index('idx_external_platform_sessions_user', 'user_id'),
+        db.Index('idx_external_platform_sessions_expiry', 'provider', 'expires_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    external_identity_id = db.Column(
+        db.Integer, db.ForeignKey('external_identities.id'), nullable=False,
+    )
+    provider = db.Column(db.String(40), nullable=False)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    scope = db.Column(db.String(120), nullable=False, default='free_play')
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    last_seen_at = db.Column(PRECISE_DATETIME, nullable=True)
+    expires_at = db.Column(PRECISE_DATETIME, nullable=False)
+    revoked_at = db.Column(PRECISE_DATETIME, nullable=True)
+
+
+class ExternalAuthChallenge(db.Model):
+    """One-time server record preventing external authentication replay."""
+    __tablename__ = 'external_auth_challenges'
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider = db.Column(db.String(40), nullable=False, index=True)
+    nonce_hash = db.Column(db.String(64), nullable=False, unique=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    expires_at = db.Column(PRECISE_DATETIME, nullable=False, index=True)
+    used_at = db.Column(PRECISE_DATETIME, nullable=True)
 
 
 class RegistrationVerification(db.Model):
@@ -1791,6 +1864,35 @@ class Dispute(db.Model):
 
     def __repr__(self):
         return f'<Dispute {self.id} - {self.status}>'
+
+
+class AccountDeletionRequest(db.Model):
+    """Audited account/data deletion request from any supported platform."""
+    __tablename__ = 'account_deletion_requests'
+    __table_args__ = (
+        db.Index('idx_account_deletion_status_created', 'status', 'created_at'),
+        db.Index('idx_account_deletion_user_id', 'user_id'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    confirmation_code = db.Column(db.String(48), nullable=False, unique=True)
+    source_platform = db.Column(db.String(40), nullable=False, default='web')
+    status = db.Column(db.String(24), nullable=False, default='pending')
+    reason = db.Column(db.String(500), nullable=True)
+    retention_note = db.Column(db.Text, nullable=True)
+    requested_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    ownership_verified_at = db.Column(PRECISE_DATETIME, nullable=True)
+    reviewed_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    reviewed_at = db.Column(PRECISE_DATETIME, nullable=True)
+    completed_at = db.Column(PRECISE_DATETIME, nullable=True)
+    created_at = db.Column(PRECISE_DATETIME, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        PRECISE_DATETIME, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    user = db.relationship('User', foreign_keys=[user_id])
 
 
 class WalletAdjustment(db.Model):

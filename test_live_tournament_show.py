@@ -78,6 +78,23 @@ class LiveTournamentShowTest(unittest.TestCase):
         self.assertIn(b'id="featured-arena-fallback"', response.data)
         self.assertNotIn(b'Create 16-player event', response.data)
 
+    def test_legacy_live_redirect_preserves_arena_context(self):
+        response = self.client.get('/live?tournament_id=12')
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith('/arena?tournament_id=12'))
+        broadcast = self.client.get('/live?tournament_id=12&view=broadcast')
+        self.assertEqual(broadcast.status_code, 302)
+        self.assertIn('tournament_id=12', broadcast.location)
+        self.assertIn('view=broadcast', broadcast.location)
+        self.assertEqual(self.client.get('/live?tournament_id=invalid').status_code, 400)
+
+    def test_arena_page_exposes_player_view_choices(self):
+        response = self.client.get('/arena?tournament_id=12')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'id="assigned-start-arena"', response.data)
+        self.assertIn(b'id="assigned-start-game"', response.data)
+        self.assertIn(b'id="arena-standard-game-link"', response.data)
+
     def test_host_starts_after_advertised_time_and_public_page_hides_admin_controls(self):
         tournament = self.create_event()
         self.fill_event(tournament)

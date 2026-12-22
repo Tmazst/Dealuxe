@@ -386,7 +386,7 @@
                     </div>
                     <div class="form-group">
                         <label class="form-label">Email</label>
-                        <input class="form-control" type="text" value="{{ user.email }}" readonly>
+                        <input class="form-control" type="text" value="{{ user.email or 'Not provided (platform account)' }}" readonly>
                     </div>
                     <div class="form-group">
                         <label class="form-label">{{ profile_form.full_name.label.text }}</label>
@@ -793,7 +793,7 @@
             </div>
             <div class="pricing-grid">
                 {% for plan in pricing_catalog.plans %}
-                    <article class="pricing-card pricing-card--{{ plan.code }}{% if pricing_entitlement.plan_code == plan.code %} is-current{% endif %}{% if plan.code != 'free' and not plan.purchasable %} is-unavailable{% endif %}">
+                    <article class="pricing-card pricing-card--{{ plan.code }}{% if pricing_entitlement.plan_code == plan.code %} is-current{% endif %}{% if plan.code != 'free' and (not plan.purchasable or (cash_issue and cash_issue.code == 'external_platform_restricted')) %} is-unavailable{% endif %}">
                         {% if pricing_entitlement.plan_code == plan.code %}
                             <span class="plan-ribbon">Current</span>
                         {% elif plan.code == 'hybrid_plus' %}
@@ -819,6 +819,8 @@
                         <div class="plan-action">
                             {% if plan.code == 'free' %}
                                 <span class="plan-state">✓ Always available</span>
+                            {% elif cash_issue and cash_issue.code == 'external_platform_restricted' %}
+                                <span class="plan-state">Free-play platform account</span>
                             {% elif plan.purchasable %}
                                 <button class="btn plan-cta plan-purchase" data-plan-code="{{ plan.code }}">Choose {{ plan.name }}</button>
                             {% elif plan.code == 'premium' %}
@@ -884,7 +886,15 @@
                 </table>
                 <div class="empty" id="walletTransactionsEmpty"{% if transactions %} hidden{% endif %}>No transactions yet.</div>
         </section>
+        <section class="card" id="privacy-controls">
+            <h2>Privacy and linked platforms</h2>
+            <p>Review how uMshova uses your information or submit a verified account-deletion request.</p>
+            <a class="btn block" href="{{ url_for('legal.data_deletion') }}">Request account deletion</a>
+            <p class="upload-file"><a href="{{ url_for('legal.privacy_policy') }}">Privacy Policy</a> · <a href="{{ url_for('legal.terms_of_service') }}">Terms of Service</a></p>
+        </section>
     </main>
+
+    {% include '_legal_footer.html' %}
 
 
     <script>

@@ -13,7 +13,7 @@ from game.starting_hand import RANKS, validate_starting_ranks
 
 
 SCHEMA_NAME = 'umshova.game-session'
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024
 
 _RANK_VALUES = {
@@ -108,6 +108,7 @@ def _state_to_data(state):
         'mode': state.mode,
         'attack_card': _card_to_data(state.attack_card) if state.attack_card else None,
         'trail_value': state.trail_value,
+        'trail_card': state.trail_card,
         'game_over': state.game_over,
         'winner': state.winner,
         'defence_cards': defence_cards,
@@ -130,16 +131,18 @@ def _validate_state(data, version=SCHEMA_VERSION):
         'phase', 'attacker', 'defender', 'mode', 'attack_card', 'trail_value',
         'game_over', 'winner', 'defence_cards', 'defender_drawn_card',
     }
-    if version == 2:
+    if version >= 2:
         fields |= {
             'game_level', 'starting_card_count', 'starting_drafts', 'starting_selected',
             'claim_eligible', 'claim_kind', 'claim_submitted', 'penalty_locked_cards',
             'official_sequence', 'official_event',
         }
+    if version >= 3:
+        fields.add('trail_card')
     _object(data, fields, 'invalid_state')
-    if data['phase'] not in (_PHASES if version == 2 else _PHASES - {'SETUP', 'CLAIM'}) or data['mode'] not in _MODES:
+    if data['phase'] not in (_PHASES if version >= 2 else _PHASES - {'SETUP', 'CLAIM'}) or data['mode'] not in _MODES:
         raise GameStateCodecError('invalid_state')
-    if version == 2:
+    if version >= 2:
         level = _integer(data['game_level'], 1, 2, 'invalid_state')
         count = _integer(data['starting_card_count'], 1, 10, 'invalid_state')
         if count not in (6, 7, 8, 10) or (level == 1 and data['phase'] in {'SETUP', 'CLAIM'}):
@@ -192,6 +195,13 @@ def _validate_state(data, version=SCHEMA_VERSION):
         _integer(data['winner'], 0, 1, 'invalid_state')
     if data['trail_value'] is not None:
         _integer(data['trail_value'], 1, 13, 'invalid_state')
+    if version >= 3:
+        trail_card = _optional_text(data['trail_card'], 3)
+        if trail_card is not None:
+            if trail_card[:-1] not in RANKS or trail_card[-1:] not in _SUITS:
+                raise GameStateCodecError('invalid_state')
+            if data['phase'] not in {'RULE_8', 'CLAIM', 'GAME_OVER'}:
+                raise GameStateCodecError('invalid_state')
     if data['attack_card'] is not None:
         _validate_card(data['attack_card'])
     defence_cards = data['defence_cards']
@@ -217,11 +227,12 @@ def _state_from_data(data, version=SCHEMA_VERSION):
     state.mode = data['mode']
     state.attack_card = _card_from_data(data['attack_card']) if data['attack_card'] else None
     state.trail_value = data['trail_value']
+    state.trail_card = data['trail_card'] if version >= 3 else None
     state.game_over = data['game_over']
     state.winner = data['winner']
     state.defence_cards = list(data['defence_cards']) if data['defence_cards'] is not None else None
     state.defender_drawn_card = data['defender_drawn_card']
-    if version == 2:
+    if version >= 2:
         for name in (
             'game_level', 'starting_card_count', 'starting_drafts', 'starting_selected',
             'claim_eligible', 'claim_kind', 'claim_submitted', 'penalty_locked_cards',
@@ -273,13 +284,16 @@ def _validate_engine(data, version=SCHEMA_VERSION):
         _validate_card(card)
         active_cards.append(card)
     _validate_state(data['state'], version)
-    if version == 2:
+    if version >= 2:
         for seat, locked in enumerate(data['state']['penalty_locked_cards']):
             hand_labels = [card['rank'] + card['suit'] for card in data['players'][seat]['hand']]
             if any(label not in hand_labels for label in locked):
                 raise GameStateCodecError('invalid_state')
     if data['state']['attack_card'] is not None:
         active_cards.append(data['state']['attack_card'])
+    if version >= 3 and data['state']['trail_card'] is not None:
+        label = data['state']['trail_card']
+        active_cards.append({'rank': label[:-1], 'suit': label[-1], 'value': _RANK_VALUES[label[:-1]]})
     identities = [(card['rank'], card['suit']) for card in active_cards]
     if len(identities) != len(set(identities)):
         raise GameStateCodecError('duplicate_active_card')
@@ -339,7 +353,7 @@ def _validate_document(document):
     _object(document, {'schema', 'version', 'session'})
     if document['schema'] != SCHEMA_NAME:
         raise GameStateCodecError('unknown_schema')
-    if document['version'] not in (1, SCHEMA_VERSION):
+    if document['version'] not in (1, 2, SCHEMA_VERSION):
         raise GameStateCodecError('unsupported_version')
     session = _object(document['session'], {'mode', 'created_at', 'status', 'card_count', 'engine'}, 'invalid_session')
     if session['mode'] not in _MODES or session['status'] not in _STATUSES:

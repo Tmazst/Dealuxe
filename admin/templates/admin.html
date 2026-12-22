@@ -692,6 +692,22 @@
         </p>
         <pre id="securityAuditViewer" style="max-height:420px;overflow:auto;background:#0b0f1a;color:#c9d4f0;padding:12px;border-radius:8px;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;">Loading...</pre>
     </div>
+
+    <div class="panel" id="facebookIntegrationPanel">
+        <div class="controls">
+            <h2 style="margin-right:auto;">Platform Integrations &rarr; Facebook</h2>
+            <button type="button" id="reloadFacebookIntegration">Reload</button>
+        </div>
+        <p class="status" id="facebookIntegrationStatus" role="status" aria-live="polite">Loading disabled-by-default integration status...</p>
+        <div class="summary-grid" id="facebookIntegrationSummary"></div>
+        <p class="status" id="facebookEmergencyDisable"></p>
+        <h3>Account deletion requests</h3>
+        <p class="status">Completion is blocked while money, withdrawals, or disputes are unresolved. Retained audit records are minimised.</p>
+        <table id="accountDeletionTable" aria-label="Account deletion requests">
+            <thead><tr><th>Requested</th><th>User</th><th>Source</th><th>Status</th><th>Reason</th><th>Action</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
     </main>
 
     <script>
@@ -1053,6 +1069,36 @@
             const node = document.createElement('span');
             node.textContent = value == null ? '' : String(value);
             return node.innerHTML;
+        }
+
+        async function fetchFacebookIntegration() {
+            const status = document.getElementById('facebookIntegrationStatus');
+            const summary = document.getElementById('facebookIntegrationSummary');
+            const rows = document.querySelector('#accountDeletionTable tbody');
+            try {
+                const [integrationResponse, deletionResponse] = await Promise.all([
+                    fetch('/api/admin/platform-integrations/facebook', {credentials: 'same-origin'}),
+                    fetch('/api/admin/account-deletion-requests', {credentials: 'same-origin'}),
+                ]);
+                if (!integrationResponse.ok || !deletionResponse.ok) throw new Error('Could not load platform integration status');
+                const integration = await integrationResponse.json();
+                const deletions = await deletionResponse.json();
+                status.textContent = `App ${integration.app_id} is ${integration.flags.integration ? 'enabled' : 'disabled'}. Configuration changes require a service restart.`;
+                summary.innerHTML = Object.entries(integration.flags).map(([name, enabled]) =>
+                    `<div class="summary-card"><span>${escapeHtml(name.replaceAll('_', ' '))}</span><strong>${enabled ? 'Enabled' : 'Disabled'}</strong></div>`
+                ).join('') +
+                    `<div class="summary-card"><span>Linked identities</span><strong>${integration.linked_identities}</strong></div>` +
+                    `<div class="summary-card"><span>Active sessions</span><strong>${integration.active_sessions}</strong></div>` +
+                    `<div class="summary-card"><span>Open deletion requests</span><strong>${integration.open_deletion_requests}</strong></div>`;
+                document.getElementById('facebookEmergencyDisable').textContent = `Emergency disable: ${integration.emergency_disable}`;
+                rows.innerHTML = (deletions.requests || []).map(item => `<tr>
+                    <td>${escapeHtml(item.requested_at || '')}</td><td>#${item.user_id} ${escapeHtml(item.username || '')}</td>
+                    <td>${escapeHtml(item.source_platform)}</td><td>${escapeHtml(item.status)}</td>
+                    <td>${escapeHtml(item.reason || '')}</td><td>${item.status === 'completed' ? 'Completed' : `<button type="button" data-action="completeAccountDeletion" data-id="${item.id}">Review and complete</button>`}</td>
+                </tr>`).join('') || '<tr><td colspan="6">No deletion requests.</td></tr>';
+            } catch (error) {
+                status.textContent = error.message;
+            }
         }
 
         async function sendJson(url, { method = 'POST', body } = {}) {
@@ -1892,6 +1938,15 @@
                         body: { status, resolution: resolution.trim() || undefined },
                     });
                 }
+                if (action === 'completeAccountDeletion') {
+                    if (!confirm('Complete this verified deletion request? Private profile data will be removed and the account disabled.')) return;
+                    const retentionNote = prompt('Optional retention note for the audit record:', 'Financial, tournament, security and dispute records retained only where legally required.');
+                    if (retentionNote === null) return;
+                    await sendJson(`/api/admin/account-deletion-requests/${button.dataset.id}/complete`, {
+                        body: {retention_note: retentionNote.trim()},
+                    });
+                    await fetchFacebookIntegration();
+                }
                 if (action === 'moderateHybridCaption') {
                     const decision = button.dataset.decision;
                     const note = prompt(
@@ -2163,6 +2218,7 @@
         document.getElementById('reloadLiveSettings').addEventListener('click', () => fetchLiveSettings().catch(error => {
             document.getElementById('liveSettingsStatus').textContent = error.message;
         }));
+        document.getElementById('reloadFacebookIntegration').addEventListener('click', fetchFacebookIntegration);
         document.getElementById('saveLiveSettings').addEventListener('click', () => saveLiveSettings().catch(error => {
             document.getElementById('liveSettingsStatus').textContent = 'Save failed: ' + error.message;
         }));
@@ -2235,6 +2291,7 @@
         fetchBackendLogs();
         bindSecurityAuditControls();
         fetchSecurityEvents();
+        fetchFacebookIntegration();
     </script>
 </body>
 </html>

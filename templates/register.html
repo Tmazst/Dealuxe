@@ -330,6 +330,10 @@
                 <i class="fa-solid fa-user-plus"></i>
                 Create Account
             </button>
+            <p style="margin-top:14px;color:rgba(255,255,255,.72);font-size:.82rem;line-height:1.5;">
+                By creating an account, you agree to the <a class="auth-link" href="{{ url_for('legal.terms_of_service') }}">Terms of Service</a>
+                and acknowledge the <a class="auth-link" href="{{ url_for('legal.privacy_policy') }}">Privacy Policy</a>.
+            </p>
         </form>
         {% endif %}
         
@@ -338,6 +342,8 @@
         </div>
     </div>
 </div>
+
+{% include '_legal_footer.html' %}
 
 <script src="{{ url_for('static', filename='js/password-requirements.js') }}"></script>
 </body>

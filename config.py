@@ -20,6 +20,65 @@ def _env_bool(environ, key, default=False):
     return str(raw_value).strip().lower() in TRUE_VALUES
 
 
+def build_facebook_integration_config(environ=None):
+    """Disabled-by-default Facebook Instant Games integration settings."""
+    environ = os.environ if environ is None else environ
+    allowed_origins = tuple(
+        value.strip().rstrip('/')
+        for value in str(environ.get('FACEBOOK_ALLOWED_ORIGINS') or '').split(',')
+        if value.strip()
+    )
+    if any(value == '*' or not value.startswith('https://') for value in allowed_origins):
+        raise RuntimeError('FACEBOOK_ALLOWED_ORIGINS must contain exact HTTPS origins')
+    frame_ancestors = tuple(
+        value.strip().rstrip('/')
+        for value in str(environ.get('FACEBOOK_FRAME_ANCESTORS') or '').split(',')
+        if value.strip()
+    )
+    if any(value == '*' or not value.startswith('https://') for value in frame_ancestors):
+        raise RuntimeError('FACEBOOK_FRAME_ANCESTORS must contain exact HTTPS origins')
+    return {
+        'FACEBOOK_INSTANT_GAMES_ENABLED': _env_bool(
+            environ, 'FACEBOOK_INSTANT_GAMES_ENABLED', default=False,
+        ),
+        'FACEBOOK_REGISTRATION_ENABLED': _env_bool(
+            environ, 'FACEBOOK_REGISTRATION_ENABLED', default=False,
+        ),
+        'FACEBOOK_CROSSPLAY_ENABLED': _env_bool(
+            environ, 'FACEBOOK_CROSSPLAY_ENABLED', default=False,
+        ),
+        'FACEBOOK_TOURNAMENT_CREATION_ENABLED': _env_bool(
+            environ, 'FACEBOOK_TOURNAMENT_CREATION_ENABLED', default=False,
+        ),
+        # Phase 3 gate. Authentication can be validated while gameplay and
+        # Socket.IO access remain disabled at the server boundary.
+        'FACEBOOK_GAMEPLAY_ENABLED': _env_bool(
+            environ, 'FACEBOOK_GAMEPLAY_ENABLED', default=False,
+        ),
+        'FACEBOOK_STAGING_TEST_ENABLED': _env_bool(
+            environ, 'FACEBOOK_STAGING_TEST_ENABLED', default=False,
+        ),
+        'FACEBOOK_OPENWA_ANNOUNCEMENTS_ENABLED': _env_bool(
+            environ, 'FACEBOOK_OPENWA_ANNOUNCEMENTS_ENABLED', default=False,
+        ),
+        'FACEBOOK_APP_ID': str(environ.get('FACEBOOK_APP_ID') or '1761906885717197').strip(),
+        'FACEBOOK_APP_SECRET': str(environ.get('FACEBOOK_APP_SECRET') or '').strip(),
+        'FACEBOOK_IDENTITY_HASH_KEY': str(environ.get('FACEBOOK_IDENTITY_HASH_KEY') or '').strip(),
+        'FACEBOOK_LEGACY_IDENTITY_HASH_KEY': str(environ.get('FACEBOOK_LEGACY_IDENTITY_HASH_KEY') or '').strip(),
+        'FACEBOOK_ALLOWED_ORIGINS': allowed_origins,
+        'FACEBOOK_FRAME_ANCESTORS': frame_ancestors,
+        'FACEBOOK_AUTH_MAX_AGE_SECONDS': int(
+            environ.get('FACEBOOK_AUTH_MAX_AGE_SECONDS') or 300
+        ),
+        'FACEBOOK_SESSION_LIFETIME_MINUTES': int(
+            environ.get('FACEBOOK_SESSION_LIFETIME_MINUTES') or 60
+        ),
+        'FACEBOOK_SOCKET_TICKET_MAX_AGE_SECONDS': int(
+            environ.get('FACEBOOK_SOCKET_TICKET_MAX_AGE_SECONDS') or 120
+        ),
+    }
+
+
 def build_pilot_economy_config(environ=None):
     """Build the Version 3 pilot flags and reject unsafe combinations."""
     environ = os.environ if environ is None else environ

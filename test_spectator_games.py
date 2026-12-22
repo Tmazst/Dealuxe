@@ -522,6 +522,12 @@ class SpectatorGamesTest(unittest.TestCase):
         db.session.refresh(self.room)
         self.assertEqual(self.room.status, 'in_progress')
 
+    def test_empty_turn_sweep_releases_read_transaction(self):
+        self.room.turn_deadline = datetime.utcnow() + timedelta(minutes=5)
+        db.session.commit()
+        process_expired_room_turns(socketio, manager)
+        self.assertFalse(db.session().in_transaction())
+
     def test_incident_recovery_pauses_then_resumes_same_cards_with_fresh_turn(self):
         import tools.pause_stalled_room_782 as recovery
 

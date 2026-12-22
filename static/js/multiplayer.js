@@ -7,6 +7,7 @@ let socket = null;
 if (typeof io === 'function') {
     socket = io({
         transports: window.socketTransports || ['polling', 'websocket'],
+        auth: window.platformSocketAuth || {},
         reconnection: true,
         reconnectionDelay: 1000,
         reconnectionAttempts: 5
@@ -20,6 +21,17 @@ if (typeof io === 'function') {
 
 // expose socket to page-level scripts so multiplayer-client.js can reuse it
 window.socket = socket;
+if (window.platformSocketAuth?.facebook_ticket) {
+    window.addEventListener('message', event => {
+        if (event.source !== window.parent || !window.platformParentOrigins?.includes(event.origin) ||
+            event.data?.type !== 'umshova:match-ticket' || event.data.room_code !== window.tournamentRoomCode ||
+            typeof event.data.ticket !== 'string') return;
+        socket.auth = {facebook_ticket:event.data.ticket};
+        if (!socket.connected) socket.connect();
+    });
+    socket.on('connect_error', () => window.parent.postMessage({type:'umshova:request-ticket',
+        room_code:window.tournamentRoomCode}, '*'));
+}
 
 // Debounce frequent lobby requests so we don't spam the server
 let __lastGetLobbyAt = 0;
