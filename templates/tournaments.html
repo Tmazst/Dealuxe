@@ -267,6 +267,8 @@
             </span>
         </div>
 
+        {% if community is defined %}{% include '_community_leaders.html' %}{% endif %}
+
         <section class="hero" aria-labelledby="hero-title">
             <div>
                 <div class="eyebrow"><i class="fa-solid fa-circle"></i> Build for Marketing + Entertainment</div>
@@ -332,11 +334,11 @@
 
         <section class="section cups-section" id="cups" aria-labelledby="cups-title">
             <div class="section-head">
-                <div><div class="eyebrow cups-kicker"><i class="fa-solid fa-crown"></i> Qualified-player events</div><h2 id="cups-title">Tournament Cups</h2><p>Official Cup events with their public date, time, physical location, player roster and live bracket.</p></div>
+                <div><div class="eyebrow cups-kicker"><i class="fa-solid fa-crown"></i> Qualified-player events</div><h2 id="cups-title">Live Tournaments</h2><p>Official Cup events with their public date, time, physical location, player roster and live bracket.</p></div>
                 {% if is_admin %}<a href="/admin"><i class="fa-solid fa-shield-halved"></i> Manage Cup events</a>{% endif %}
             </div>
             <div class="cups-grid" id="cups-grid" aria-live="polite">
-                <div class="empty-state"><i class="fa-solid fa-spinner fa-spin"></i><h3>Loading Tournament Cups</h3><p>Checking for the latest qualified-player events.</p></div>
+                <div class="empty-state"><i class="fa-solid fa-spinner fa-spin"></i><h3>Loading Live Tournaments</h3><p>Checking for the latest qualified-player events.</p></div>
             </div>
         </section>
 
@@ -355,7 +357,6 @@
             </div>
         </section>
 
-        {% if community is defined %}{% include '_community_leaders.html' %}{% endif %}
 
         <section class="how-to-play" id="how-to-play" aria-labelledby="how-title">
             <div class="how-grid">
@@ -664,7 +665,7 @@
             } catch (error) {
                 console.error('Unable to load tournament board:', error);
                 document.getElementById('watchLiveTournamentBtn').hidden = true;
-                cupsGrid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i><h3>Tournament Cups unavailable</h3><p>Please refresh the page or try again shortly.</p></div>';
+                cupsGrid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i><h3>Live Tournaments unavailable</h3><p>Please refresh the page or try again shortly.</p></div>';
                 grid.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i><h3>Tournament board unavailable</h3><p>Please refresh the page or try again shortly.</p></div>';
             }
         }

@@ -134,7 +134,7 @@
 <body>
     <main class="cup-shell">
         <nav class="cup-nav" aria-label="Cup navigation">
-            <a class="back-link" href="/tournaments#cups"><i class="fa-solid fa-arrow-left"></i> Tournament Cups</a>
+            <a class="back-link" href="/tournaments#cups"><i class="fa-solid fa-arrow-left"></i> Live Tournaments</a>
             <div>
                 {% if is_admin %}<a class="admin-link" href="/admin"><i class="fa-solid fa-shield-halved"></i> Cup administration</a>{% else %}{% include '_account_widget.html' %}{% endif %}
             </div>
@@ -150,7 +150,7 @@
             <p class="hero-copy">A qualified-player Cup event. View the schedule, venue, roster and live bracket progress here.</p>
             <div class="hero-actions">
                 <a class="cup-button primary" href="/tournaments/{{ tournament.id }}/bracket"><i class="fa-solid fa-diagram-project"></i> View Cup bracket</a>
-                <a class="cup-button secondary" href="/tournaments#cups"><i class="fa-solid fa-trophy"></i> All Tournament Cups</a>
+                <a class="cup-button secondary" href="/tournaments#cups"><i class="fa-solid fa-trophy"></i> All Live Tournaments</a>
             </div>
         </header>
 

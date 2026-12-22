@@ -14,7 +14,7 @@
         <div class="leader-viewport" data-leader-viewport tabindex="0" aria-label="Top players, scroll sideways">
             <div class="leader-track" data-leader-track role="list">
                 {% for player in community.leaders %}
-                <article class="leader-card" role="listitem" data-leader-card>
+                <article class="leader-card leader-card--{{ player.credit_rank.slug }}" role="listitem" data-leader-card>
                     <span class="leader-position">#{{ player.position }}</span>
                     <div class="leader-avatar"><span aria-hidden="true">{{ player.username[0]|upper }}</span>{% if player.avatar_url %}<img src="{{ player.avatar_url }}" alt="" loading="lazy" width="64" height="64" data-leader-avatar>{% endif %}</div>
                     <h3 title="{{ player.username }}">{{ player.username }}</h3>
