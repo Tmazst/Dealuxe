@@ -150,7 +150,27 @@ class LeagueRankingTests(unittest.TestCase):
         db.session.commit()
 
         row = ranked_players()[0]
-        self.assertEqual(row['points_overall'], Decimal('25.1'))
+        self.assertEqual(row['points_overall'], Decimal('146.1'))
+
+    def test_verified_referrals_contribute_privately_through_scaled_credits(self):
+        user, player = self._player('ReferralLeader', credits=50)
+        user.verified_referral_count = 3
+        db.session.add(LeaguePlayerStats(
+            player_id=player.id, games_played=10, games_won=6, games_lost=4,
+            game_points=Decimal('2.0000'), credit_points=Decimal('0.00'),
+            updated_at=datetime.utcnow(),
+        ))
+        db.session.commit()
+
+        row = ranked_players()[0]
+        self.assertEqual(row['credit_points'], Decimal('50.00'))
+        self.assertEqual(row['points_overall'], Decimal('19.00'))
+        self.assertNotIn('verified_referral_count', row)
+        self.assertNotIn('referral_points', row)
+
+        payload = self.client.get('/api/leaderboard').get_json()
+        self.assertEqual(payload['players'][0]['credit_points'], '50.00')
+        self.assertFalse(any('referral' in key for key in payload['players'][0]))
 
     def test_projection_can_be_rebuilt_from_authoritative_ledgers(self):
         first, first_player = self._player('RebuildWinner')

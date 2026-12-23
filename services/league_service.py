@@ -350,7 +350,7 @@ def reverse_credit_award(original_event_key, reversal_event_key, *, reason=None,
 
 
 def ranked_players(*, limit=None, include_unranked=True):
-    """Return ranked players using their current promotional-credit balance."""
+    """Return players ranked by game results, credits and verified referrals."""
     rows = db.session.query(User, Player, LeaguePlayerStats).join(
         Player, Player.user_id == User.id,
     ).outerjoin(
@@ -363,13 +363,21 @@ def ranked_players(*, limit=None, include_unranked=True):
         wins = int(stats.games_won or 0) if stats else 0
         losses = int(stats.games_lost or 0) if stats else 0
         gp = _decimal(stats.game_points if stats else 0)
-        # Cp is the player's current spendable promotional-credit balance. The
-        # credit event ledger remains an audit trail; lifetime awards must not
-        # inflate the live competitive position after credits have been spent.
+        # Displayed Cp remains the current spendable promotional-credit balance.
+        # Verified referral points contribute privately to Po and are never
+        # returned as a leaderboard field.
         cp = max(ZERO, _decimal(player.promotional_credit_balance)).quantize(
             CP_QUANTUM, rounding=ROUND_HALF_UP,
         )
-        overall = (Decimal(games) / Decimal('10')) + Decimal(wins - losses) + gp + cp
+        referral_points = Decimal(max(0, int(user.verified_referral_count or 0))) * Decimal('10')
+        credit_contribution = (cp + referral_points) / Decimal('10')
+        overall = (
+            Decimal(wins)
+            + (Decimal(games) / Decimal('10'))
+            + Decimal(wins - losses)
+            + credit_contribution
+            + gp
+        )
         output.append({
             'user_id': user.id,
             'player_id': player.id,

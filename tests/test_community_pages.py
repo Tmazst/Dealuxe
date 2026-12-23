@@ -68,7 +68,7 @@ def test_community_pages_use_real_public_records(tmp_path):
                 community = homepage_community()
                 assert [stat['value'] for stat in community['stats'][:3]] == ['9', '1', '150']
                 assert [row['username'] for row in community['leaders']] == [f'Player{i}' for i in range(8, 0, -1)]
-                assert float(community['leaders'][0]['points_overall']) == 249.9
+                assert float(community['leaders'][0]['points_overall']) == 42.9
                 assert community['leaders'][0]['credit_rank']['name'] == 'Gold'
                 assert [row['name'] for row in recent_champions()] == ['Verified Final']
             client = app.test_client()

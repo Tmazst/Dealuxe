@@ -89,7 +89,7 @@ def competitive_leaderboard_api():
             'is_current_user': row['user_id'] == current_user_id,
         })
     response = jsonify({
-        'formula': 'Po = (G / 10) + (W - Lg) + Gp + Cp',
+        'formula': 'Po = W + (G / 10) + (W - Lg) + ((Cp + verified referral points) / 10) + Gp',
         'players': players,
     })
     response.headers['Cache-Control'] = 'no-store'
