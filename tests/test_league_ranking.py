@@ -108,7 +108,7 @@ class LeagueRankingTests(unittest.TestCase):
         db.session.commit()
         self.assertEqual(result.winner_game_points, Decimal('-10.0000'))
 
-    def test_welcome_wallet_does_not_rank_player_but_eligible_credit_is_lifetime(self):
+    def test_current_wallet_balance_is_used_for_credit_points(self):
         user, player = self._player('NewPlayer', credits=50)
         record_credit_award('manual:1', player.id, Decimal('12.50'), 'manual_award')
         db.session.commit()
@@ -116,7 +116,7 @@ class LeagueRankingTests(unittest.TestCase):
         row = ranked_players()[0]
         self.assertFalse(row['ranked'])
         self.assertIsNone(row['position'])
-        self.assertEqual(row['credit_points'], Decimal('12.50'))
+        self.assertEqual(row['credit_points'], Decimal('50.00'))
         self.assertEqual(LeagueCreditEvent.query.count(), 1)
         self.assertEqual(player.promotional_credit_balance, 50)
 
@@ -124,6 +124,7 @@ class LeagueRankingTests(unittest.TestCase):
         db.session.commit()
         self.assertEqual(db.session.get(LeaguePlayerStats, player.id).credit_points, Decimal('0.00'))
         self.assertEqual(player.promotional_credit_balance, 50)
+        self.assertEqual(ranked_players()[0]['credit_points'], Decimal('50.00'))
 
     def test_rank_order_uses_po_gp_wins_percentage_then_player_id(self):
         users_players = [self._player(name, credits=0) for name in ('Alpha', 'Bravo', 'Charlie')]
@@ -183,13 +184,32 @@ class LeagueRankingTests(unittest.TestCase):
         self.assertIn(b'Points leaderboard', self.client.get('/credits').data)
 
         app.config['COMPETITIVE_LEADERBOARD_ENABLED'] = True
-        self._player('VisiblePlayer')
+        first, _first_player = self._player('VisiblePlayer')
+        second, _second_player = self._player('Opponent')
+        room = self._completed_room(first, second, first)
+        record_completed_game(room, {'hands': {0: [], 1: ['4H']}})
         db.session.commit()
         response = self.client.get('/api/leaderboard')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()['players'][0]['position'], None)
+        self.assertEqual(response.get_json()['players'][0]['position'], 1)
         self.assertIn(b'Competitive Leaderboard', self.client.get('/credits').data)
         self.assertEqual(self.client.get('/api/league').status_code, 200)
+
+    def test_competitive_api_returns_only_top_thirty_ranked_players(self):
+        for index in range(35):
+            _user, player = self._player(f'Player{index:02d}', credits=index)
+            db.session.add(LeaguePlayerStats(
+                player_id=player.id, games_played=1, games_won=1, games_lost=0,
+                game_points=Decimal('0.0000'), credit_points=Decimal('999.00'),
+                updated_at=datetime.utcnow(),
+            ))
+        db.session.commit()
+
+        players = self.client.get('/api/leaderboard').get_json()['players']
+        self.assertEqual(len(players), 30)
+        self.assertTrue(all(player['ranked'] for player in players))
+        self.assertEqual(players[0]['username'], 'Player34')
+        self.assertEqual(players[-1]['position'], 30)
 
 
 if __name__ == '__main__':

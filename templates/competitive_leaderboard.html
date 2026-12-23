@@ -34,7 +34,7 @@
     <header class="league-hero">
         <p class="eyebrow">All-time competitive leaderboard</p>
         <h1>Play the game.<br><span>Earn your place.</span></h1>
-        <p class="hero-copy">Leaderboard position rewards completed games, wins, score margins and eligible promotional achievements. Wallet spending never reduces your competitive record.</p>
+        <p class="hero-copy">Leaderboard position rewards completed games, wins, score margins and your current promotional-credit balance. Spending credits can change your position.</p>
         <div class="formula">Po = G + (W − Lg) + Gp + Cp</div>
     </header>
     <div class="league-tools">
@@ -42,7 +42,7 @@
             <summary>What do the leaderboard abbreviations mean?</summary>
             <div class="guide-grid">
                 <div><strong>G</strong>Valid games played</div><div><strong>W / Lg</strong>Games won / lost</div>
-                <div><strong>Gp</strong>Winner's score-margin points</div><div><strong>Cp / Po</strong>Eligible credits / overall points</div>
+                <div><strong>Gp</strong>Winner's score-margin points</div><div><strong>Cp / Po</strong>Current credits / overall points</div>
             </div>
         </details>
         <input class="league-search" id="league-search" type="search" placeholder="Find a player…" aria-label="Find a player">
@@ -57,7 +57,7 @@
         </div>
         <div class="mobile-list" id="mobile-list" aria-live="polite"></div>
     </section>
-    <p class="league-note">Players without a completed valid game remain unranked. Existing Bronze, Silver and Gold badges are shown for continuity while competitive ranking thresholds are being evaluated.</p>
+    <p class="league-note">Only the top 30 players with a completed valid game are shown. Existing Bronze, Silver and Gold badges are shown for continuity while competitive ranking thresholds are being evaluated.</p>
 </main>
 <script>
 (() => {
@@ -78,7 +78,7 @@
     function stat(label,value,overall=false){const box=make('span',`card-stat${overall?' overall':''}`);box.append(make('small','',label),make('strong','',value));return box}
     function render(query='') {
         const term=query.trim().toLocaleLowerCase();const visible=players.filter(p=>p.username.toLocaleLowerCase().includes(term));
-        count.textContent=`${visible.filter(p=>p.ranked).length} ranked · ${visible.filter(p=>!p.ranked).length} unranked`;
+        count.textContent=`${visible.length} of the top 30 players`;
         if(!visible.length){body.replaceChildren(Object.assign(make('tr'),{innerHTML:'<td colspan="8" class="empty">No player matches that search.</td>'}));mobile.replaceChildren(make('div','empty','No player matches that search.'));return}
         body.replaceChildren(...visible.map(player=>{const row=make('tr',player.is_current_user?'is-me':'');const place=make('td','position');place.append(player.ranked?document.createTextNode(`#${player.position}`):make('span','unranked-label','Unranked'));const name=make('td');name.append(identity(player));row.append(place,name);['games_played','games_won','games_lost'].forEach(key=>row.append(make('td','',player[key])));row.append(make('td','gp',number(player.game_points,4)),make('td','',number(player.credit_points)),make('td','',number(player.points_overall,4)));return row}));
         mobile.replaceChildren(...visible.map(player=>{const card=make('article',`league-card${player.is_current_user?' is-me':''}`);card.append(identity(player),make('span','card-position',player.ranked?`#${player.position}`:'Unranked'));const stats=make('div','card-stats');stats.append(stat('G',player.games_played),stat('W / Lg',`${player.games_won} / ${player.games_lost}`),stat('Gp',number(player.game_points,4)),stat('Po',number(player.points_overall,4),true));card.append(stats);return card}));

@@ -349,8 +349,8 @@ def reverse_credit_award(original_event_key, reversal_event_key, *, reason=None,
     return reversal
 
 
-def ranked_players():
-    """Return active ranked players followed by deterministic unranked players."""
+def ranked_players(*, limit=None, include_unranked=True):
+    """Return ranked players using their current promotional-credit balance."""
     rows = db.session.query(User, Player, LeaguePlayerStats).join(
         Player, Player.user_id == User.id,
     ).outerjoin(
@@ -363,7 +363,12 @@ def ranked_players():
         wins = int(stats.games_won or 0) if stats else 0
         losses = int(stats.games_lost or 0) if stats else 0
         gp = _decimal(stats.game_points if stats else 0)
-        cp = _decimal(stats.credit_points if stats else 0)
+        # Cp is the player's current spendable promotional-credit balance. The
+        # credit event ledger remains an audit trail; lifetime awards must not
+        # inflate the live competitive position after credits have been spent.
+        cp = max(ZERO, _decimal(player.promotional_credit_balance)).quantize(
+            CP_QUANTUM, rounding=ROUND_HALF_UP,
+        )
         overall = Decimal(games + wins - losses) + gp + cp
         output.append({
             'user_id': user.id,
@@ -391,6 +396,10 @@ def ranked_players():
     ))
     for position, row in enumerate(ranked, 1):
         row['position'] = position
+    if limit is not None:
+        ranked = ranked[:max(0, int(limit))]
+    if not include_unranked:
+        return ranked
     unranked = [row for row in output if not row['ranked']]
     unranked.sort(key=lambda row: (row['username'].casefold(), row['player_id']))
     for row in unranked:

@@ -69,7 +69,7 @@ def competitive_leaderboard_api():
 
     current_user_id = session.get('user_id')
     players = []
-    for row in ranked_players():
+    for row in ranked_players(limit=30, include_unranked=False):
         players.append({
             'position': row['position'],
             'username': row['username'],
