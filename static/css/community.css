@@ -34,8 +34,7 @@
 .leader-card--gold { --tier: #f5c542; }
 .leader-card--silver { --tier: #c0c7d1; }
 .leader-card--bronze { --tier: #cd7f32; }
-.leader-card::after { position: absolute; width: 90px; height: 180%; top: -40%; left: -130px; transform: rotate(20deg); background: linear-gradient(90deg, transparent, #ffffff2b, transparent); content: ""; pointer-events: none; animation: leader-shine 6s ease-in-out infinite; }
-@keyframes leader-shine { 0%, 55% { left: -130px; } 75%, 100% { left: calc(100% + 80px); } }
+.leader-card--contender { --tier: #8d72bd; }
 .leader-position { position: absolute; top: 10px; left: 10px; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--tier) 60%, transparent); border-radius: 7px; color: var(--tier); background: #1a1233aa; font-size: .73rem; font-weight: 900; }
 .leader-avatar { position: relative; display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; overflow: hidden; border: 2px solid var(--tier); color: var(--tier); background: #271744; font-size: 2rem; font-weight: 900; }
 .leader-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #271744; }
@@ -81,4 +80,5 @@
 .about-contact { overflow-wrap: anywhere; }
 @media (max-width: 900px) { .community-stats { grid-template-columns: repeat(3,minmax(0,1fr)); } .campaign-value { padding: 12px; gap: 9px; } .campaign-value i { width: 35px; height: 35px; flex-basis: 35px; } }
 @media (max-width: 620px) { .community-heading { align-items: flex-start; flex-direction: column; gap: 6px; } .community-stats { grid-template-columns: repeat(2,minmax(0,1fr)); } .community-stat:last-child { grid-column: 1 / -1; min-height: auto; } .community-stat { min-height: 112px; } .campaign-values, .journey-feature, .trust-grid { grid-template-columns: minmax(0,1fr); } .campaign-value { min-height: 74px; } .campaign-value + .campaign-value { border-inline-start: 0; border-top: 1px solid #ffffff30; } .journey-feature figure { width: min(100%, 240px); margin-inline: auto; } .journey-feature dl { grid-template-columns: minmax(0,1fr); } .about-page { padding-top: 24px; } .about-section, .about-section h2 { scroll-margin-top: 128px; } }
-@media (prefers-reduced-motion: reduce) { .leader-viewport { scroll-behavior: auto; } .leader-card::after { animation: none; } }
+@media (max-width: 620px) { .leader-track { gap: 8px; } .leader-card { width: 148px; gap: 5px; padding: 16px 8px 12px; border-radius: 13px; } .leader-position { top: 7px; left: 7px; padding: 2px 6px; font-size: .66rem; } .leader-avatar { width: 52px; height: 52px; font-size: 1.45rem; } .leader-card h3 { margin-top: 1px; font-size: .88rem; } .leader-points { gap: 4px; } .leader-points strong { font-size: .92rem; } .leader-points > span:last-child { font-size: .68rem; } }
+@media (prefers-reduced-motion: reduce) { .leader-viewport { scroll-behavior: auto; } }

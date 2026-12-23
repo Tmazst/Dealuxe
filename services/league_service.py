@@ -369,7 +369,7 @@ def ranked_players(*, limit=None, include_unranked=True):
         cp = max(ZERO, _decimal(player.promotional_credit_balance)).quantize(
             CP_QUANTUM, rounding=ROUND_HALF_UP,
         )
-        overall = Decimal(games + wins - losses) + gp + cp
+        overall = (Decimal(games) / Decimal('10')) + Decimal(wins - losses) + gp + cp
         output.append({
             'user_id': user.id,
             'player_id': player.id,

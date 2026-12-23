@@ -7,7 +7,7 @@ from database import (
     Player, Tournament, TournamentParticipant, TournamentBracket, Transaction,
     User, WalletAdjustment, TX_PROMOTIONAL_CREDIT, TX_REFERRAL_REWARD, db,
 )
-from services.player_credit_rank_service import public_ranked_players
+from services.league_service import ranked_players
 
 
 def _public_tournaments():
@@ -50,13 +50,13 @@ def community_stats(player_count=None):
 
 
 def homepage_community():
-    ranked = public_ranked_players()
+    ranked = ranked_players(limit=8, include_unranked=False)
     leaders = []
-    for row in ranked[:8]:
-        leader = {key: row[key] for key in ('username', 'credit_points', 'credit_rank', 'position')}
+    for row in ranked:
+        leader = {key: row[key] for key in ('username', 'points_overall', 'position')}
         leader['avatar_url'] = url_for('player_credit.credit_profile_image', user_id=row['user_id']) if row['profile_image_path'] else None
         leaders.append(leader)
-    return {'stats': community_stats(len(ranked)), 'leaders': leaders}
+    return {'stats': community_stats(), 'leaders': leaders}
 
 
 def recent_champions(limit=8):

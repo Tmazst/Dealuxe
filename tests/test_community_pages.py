@@ -4,7 +4,7 @@ from datetime import datetime
 
 from app import app
 from database import (
-    db, Player, User, Tournament, TournamentParticipant, TournamentBracket,
+    db, LeaguePlayerStats, Player, User, Tournament, TournamentParticipant, TournamentBracket,
     Transaction, WalletAdjustment, TX_PROMOTIONAL_CREDIT, TX_PROMOTIONAL_ENTRY_REVERSAL,
 )
 from services.community_service import homepage_community, recent_champions
@@ -25,6 +25,13 @@ def test_community_pages_use_real_public_records(tmp_path):
                 db.session.flush()
                 db.session.add(Player(user_id=user.id, promotional_credit_balance=index * 30,
                                       real_balance=987654.32))
+                db.session.flush()
+                if user.is_active:
+                    db.session.add(LeaguePlayerStats(
+                        player_id=user.player.id, games_played=index + 1,
+                        games_won=index + 1, games_lost=0, game_points=0,
+                        credit_points=999, updated_at=datetime.utcnow(),
+                    ))
                 users.append(user)
             leader = users[8]
             avatar = 'profile_123456abcdef.png'
@@ -61,7 +68,7 @@ def test_community_pages_use_real_public_records(tmp_path):
                 community = homepage_community()
                 assert [stat['value'] for stat in community['stats'][:3]] == ['9', '1', '150']
                 assert [row['username'] for row in community['leaders']] == [f'Player{i}' for i in range(8, 0, -1)]
-                assert community['leaders'][0]['credit_points'] == 240
+                assert float(community['leaders'][0]['points_overall']) == 249.9
                 assert [row['name'] for row in recent_champions()] == ['Verified Final']
             client = app.test_client()
             page = client.get('/')

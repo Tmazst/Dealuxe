@@ -140,6 +140,18 @@ class LeagueRankingTests(unittest.TestCase):
         self.assertEqual([row['username'] for row in rows], ['Alpha', 'Bravo', 'Charlie'])
         self.assertEqual([row['position'] for row in rows], [1, 2, 3])
 
+    def test_games_contribute_one_tenth_to_overall_points(self):
+        _user, player = self._player('FrequentPlayer', credits=0)
+        db.session.add(LeaguePlayerStats(
+            player_id=player.id, games_played=241, games_won=121, games_lost=120,
+            game_points=Decimal('0.0000'), credit_points=Decimal('0.00'),
+            updated_at=datetime.utcnow(),
+        ))
+        db.session.commit()
+
+        row = ranked_players()[0]
+        self.assertEqual(row['points_overall'], Decimal('25.1'))
+
     def test_projection_can_be_rebuilt_from_authoritative_ledgers(self):
         first, first_player = self._player('RebuildWinner')
         second, _second_player = self._player('RebuildLoser')

@@ -1,7 +1,6 @@
-{% from '_player_credit.html' import medal %}
 <section class="community-section leading-players" id="leading-players" aria-labelledby="leading-players-title">
     <div class="community-heading">
-        <div><p class="community-kicker">Points leaderboard</p><h2 id="leading-players-title">Top 8 leading players</h2><p>Meet the players setting the pace today.</p></div>
+        <div><p class="community-kicker">Competitive leaderboard</p><h2 id="leading-players-title">Top 8 leading players</h2><p>Meet the players with the highest overall points.</p></div>
         <a class="community-link" href="{{ url_for('player_credit.credit_rankings_page') }}">View full leaderboard <span aria-hidden="true">&rarr;</span></a>
     </div>
     {% if community.leaders %}
@@ -14,12 +13,12 @@
         <div class="leader-viewport" data-leader-viewport tabindex="0" aria-label="Top players, scroll sideways">
             <div class="leader-track" data-leader-track role="list">
                 {% for player in community.leaders %}
-                <article class="leader-card leader-card--{{ player.credit_rank.slug }}" role="listitem" data-leader-card>
+                {% set placement_tier = 'gold' if player.position == 1 else 'silver' if player.position == 2 else 'bronze' if player.position == 3 else 'contender' %}
+                <article class="leader-card leader-card--{{ placement_tier }}" role="listitem" data-leader-card>
                     <span class="leader-position">#{{ player.position }}</span>
                     <div class="leader-avatar"><span aria-hidden="true">{{ player.username[0]|upper }}</span>{% if player.avatar_url %}<img src="{{ player.avatar_url }}" alt="" loading="lazy" width="64" height="64" data-leader-avatar>{% endif %}</div>
                     <h3 title="{{ player.username }}">{{ player.username }}</h3>
-                    <div class="leader-points">{{ medal(player) }} <strong>{{ '{:,.2f}'.format(player.credit_points).rstrip('0').rstrip('.') }}</strong> <span>points</span></div>
-                    <span class="leader-rank">{{ player.credit_rank.name }} rank</span>
+                    <div class="leader-points"><strong>{{ '{:,.2f}'.format(player.points_overall).rstrip('0').rstrip('.') }}</strong> <span>Po</span></div>
                 </article>
                 {% endfor %}
             </div>
