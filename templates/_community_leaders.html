@@ -1,3 +1,4 @@
+{% from '_player_credit.html' import medal %}
 <section class="community-section leading-players" id="leading-players" aria-labelledby="leading-players-title">
     <div class="community-heading">
         <div><p class="community-kicker">Competitive leaderboard</p><h2 id="leading-players-title">Top 8 leading players</h2><p>Meet the players with the highest overall points.</p></div>
@@ -18,7 +19,7 @@
                     <span class="leader-position">#{{ player.position }}</span>
                     <div class="leader-avatar"><span aria-hidden="true">{{ player.username[0]|upper }}</span>{% if player.avatar_url %}<img src="{{ player.avatar_url }}" alt="" loading="lazy" width="64" height="64" data-leader-avatar>{% endif %}</div>
                     <h3 title="{{ player.username }}">{{ player.username }}</h3>
-                    <div class="leader-points"><strong>{{ '{:,.2f}'.format(player.points_overall).rstrip('0').rstrip('.') }}</strong> <span>Po</span></div>
+                    <div class="leader-points">{{ medal(player) }} <strong>{{ '{:,.2f}'.format(player.points_overall).rstrip('0').rstrip('.') }}</strong> <span>Po</span></div>
                 </article>
                 {% endfor %}
             </div>

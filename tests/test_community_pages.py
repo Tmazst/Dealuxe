@@ -69,12 +69,14 @@ def test_community_pages_use_real_public_records(tmp_path):
                 assert [stat['value'] for stat in community['stats'][:3]] == ['9', '1', '150']
                 assert [row['username'] for row in community['leaders']] == [f'Player{i}' for i in range(8, 0, -1)]
                 assert float(community['leaders'][0]['points_overall']) == 249.9
+                assert community['leaders'][0]['credit_rank']['name'] == 'Gold'
                 assert [row['name'] for row in recent_champions()] == ['Verified Final']
             client = app.test_client()
             page = client.get('/')
             assert page.status_code == 200
             for text in (b'Switch your mind', b'Refresh', b'Compete', b'Points awarded', b'About &amp; Trust', b'Player8'):
                 assert text in page.data
+            assert b'player-credit-medal--gold' in page.data
             assert b'987654.32' not in page.data
             assert b'player8@example.test' not in page.data
             about = client.get('/about')

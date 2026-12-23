@@ -54,6 +54,8 @@ def homepage_community():
     leaders = []
     for row in ranked:
         leader = {key: row[key] for key in ('username', 'points_overall', 'position')}
+        leader['credit_points'] = row['credit_points']
+        leader['credit_rank'] = row['legacy_rank']
         leader['avatar_url'] = url_for('player_credit.credit_profile_image', user_id=row['user_id']) if row['profile_image_path'] else None
         leaders.append(leader)
     return {'stats': community_stats(), 'leaders': leaders}
