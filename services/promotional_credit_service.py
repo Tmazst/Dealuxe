@@ -168,11 +168,17 @@ def award_tournament_prize(player, amount, tournament_id, placement):
         return False
     balance_before = float(player.promotional_credit_balance or 0.0)
     player.grant_promotional_credits(amount, commit=False)
-    db.session.add(Transaction(
+    transaction = Transaction(
         player_id=player.id, external_ref_id=reference, status='completed',
         transaction_type=TX_PROMOTIONAL_CREDIT, amount=amount,
         balance_type='promotional', balance_before=balance_before,
         balance_after=player.promotional_credit_balance, tournament_id=tournament_id,
         description=f'Pilot tournament #{tournament_id} prize (placement {placement})',
-    ))
+    )
+    db.session.add(transaction)
+    from services.league_service import record_credit_award
+    record_credit_award(
+        f'transaction:{reference}', player.id, amount, 'tournament_promotional_prize',
+        source_id=reference, reason=transaction.description,
+    )
     return True

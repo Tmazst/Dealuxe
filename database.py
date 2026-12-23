@@ -2233,6 +2233,79 @@ class GameRoom(db.Model):
 
 
 # ========================================
+# ALL-TIME COMPETITIVE LEADERBOARD (additive, rebuildable)
+# ========================================
+
+class LeaguePlayerStats(db.Model):
+    """Transactional projection of the auditable leaderboard event tables."""
+    __tablename__ = 'league_player_stats'
+
+    player_id = db.Column(db.Integer, db.ForeignKey('players.id'), primary_key=True)
+    games_played = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    games_won = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    games_lost = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    game_points = db.Column(db.Numeric(14, 4), nullable=False, default=0, server_default='0')
+    credit_points = db.Column(db.Numeric(14, 2), nullable=False, default=0, server_default='0')
+    rules_version = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+    updated_at = db.Column(
+        PRECISE_DATETIME, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow,
+    )
+
+
+class LeagueGameResult(db.Model):
+    """One server-authoritative, idempotent result for a played game room."""
+    __tablename__ = 'league_game_results'
+    __table_args__ = (
+        db.UniqueConstraint('game_room_id', name='uq_league_game_results_room'),
+        db.Index('idx_league_game_results_completed', 'completed_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    game_room_id = db.Column(db.Integer, db.ForeignKey('game_rooms.id'), nullable=False)
+    tournament_match_id = db.Column(
+        db.Integer, db.ForeignKey('tournament_matches.id'), nullable=True,
+    )
+    game_type = db.Column(db.String(20), nullable=False)
+    player1_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=False)
+    player2_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=False)
+    winner_player_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=False)
+    loser_player_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=False)
+    winner_final_score = db.Column(db.Numeric(7, 2), nullable=False)
+    loser_final_score = db.Column(db.Numeric(7, 2), nullable=False)
+    winner_game_points = db.Column(db.Numeric(14, 4), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='valid', server_default='valid')
+    exclusion_reason = db.Column(db.String(120), nullable=True)
+    rules_version = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+    source_hash = db.Column(db.String(64), nullable=False)
+    completed_at = db.Column(PRECISE_DATETIME, nullable=False)
+    created_at = db.Column(PRECISE_DATETIME, nullable=False, default=datetime.utcnow)
+
+
+class LeagueCreditEvent(db.Model):
+    """Lifetime eligible promotional award, independent of wallet balance."""
+    __tablename__ = 'league_credit_events'
+    __table_args__ = (
+        db.UniqueConstraint('event_key', name='uq_league_credit_events_key'),
+        db.Index('idx_league_credit_events_player', 'player_id', 'status'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_key = db.Column(db.String(160), nullable=False)
+    player_id = db.Column(db.Integer, db.ForeignKey('players.id'), nullable=False)
+    source_type = db.Column(db.String(40), nullable=False)
+    source_id = db.Column(db.String(80), nullable=True)
+    amount = db.Column(db.Numeric(14, 2), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='eligible', server_default='eligible')
+    reversed_event_id = db.Column(
+        db.Integer, db.ForeignKey('league_credit_events.id'), nullable=True,
+    )
+    admin_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    reason = db.Column(db.String(255), nullable=True)
+    occurred_at = db.Column(PRECISE_DATETIME, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(PRECISE_DATETIME, nullable=False, default=datetime.utcnow)
+
+
+# ========================================
 # GAME SESSION, MOVES, SNAPSHOTS (Migration additions)
 # ========================================
 

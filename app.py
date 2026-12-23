@@ -94,6 +94,12 @@ app.config['ADVANCED_GAME_ENABLED'] = os.environ.get(
 app.config['BACKGROUND_SCHEDULER_ENABLED'] = os.environ.get(
     'BACKGROUND_SCHEDULER_ENABLED', 'true'
 ).lower() in {'1', 'true', 'yes', 'on'}
+app.config['COMPETITIVE_LEADERBOARD_ENABLED'] = os.environ.get(
+    'COMPETITIVE_LEADERBOARD_ENABLED',
+    os.environ.get('LEAGUE_RANKING_ENABLED', 'false'),
+).lower() in {'1', 'true', 'yes', 'on'}
+# Temporary compatibility alias for environments prepared during development.
+app.config['LEAGUE_RANKING_ENABLED'] = app.config['COMPETITIVE_LEADERBOARD_ENABLED']
 app.config['COMMUNITY_PHYSICAL_TOURNAMENTS'] = max(0, int(os.environ.get('COMMUNITY_PHYSICAL_TOURNAMENTS', '2')))
 app.config['COMMUNITY_ONLINE_LIVE_TOURNAMENTS'] = max(0, int(os.environ.get('COMMUNITY_ONLINE_LIVE_TOURNAMENTS', '1')))
 

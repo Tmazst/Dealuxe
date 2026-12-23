@@ -108,6 +108,19 @@ def handle_game_over(room, state, socketio):
     room.winner_id = winner_id
     room.completed_at = datetime.utcnow()
 
+    # The competitive leaderboard ledger is isolated behind its feature flag and
+    # shares the room-completion transaction. A savepoint keeps a ranking issue
+    # from interfering with gameplay, tournament progression or wallets.
+    if current_app.config.get('COMPETITIVE_LEADERBOARD_ENABLED', False):
+        try:
+            from services.league_service import record_completed_game
+            with db.session.begin_nested():
+                record_completed_game(room, state)
+        except Exception as exc:
+            current_app.logger.exception(
+                'Leaderboard result skipped for room %s: %s', room.id, type(exc).__name__,
+            )
+
     winnings_awarded = 0.0
     new_balances = {}
 

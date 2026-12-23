@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include '_pwa_head.html' %}
+    {% include '_security_head.html' %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="uMshova Dealuxe all-time competitive leaderboard.">
+    <title>Competitive Leaderboard | uMshova Dealuxe</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root{color-scheme:dark;--bg:#090615;--panel:#17112e;--panel2:#100b21;--line:#584575;--text:#faf8ff;--muted:#b9adc9;--purple:#9b70ff;--mint:#55dfd2;--gold:#f5c542}
+        *{box-sizing:border-box}html,body{margin:0;min-height:100%;overflow-x:hidden}body{color:var(--text);background:radial-gradient(circle at 50% -10%,#512b73 0,#17102e 36%,var(--bg) 75%);font-family:Montserrat,Arial,sans-serif}
+        body::before{position:fixed;inset:0;z-index:-1;opacity:.2;pointer-events:none;content:"";background-image:radial-gradient(#fff 1px,transparent 1px);background-size:28px 28px;mask-image:linear-gradient(to bottom,#000,transparent 78%)}
+        a{color:inherit}.league-page{width:min(1280px,calc(100% - 30px));margin:auto;padding:22px 0 70px}.league-nav{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:56px}.league-brand{color:#fff;text-decoration:none;font-weight:900;letter-spacing:.08em}.nav-actions{display:flex;align-items:center;gap:12px}.nav-link{padding:9px 13px;border:1px solid var(--line);border-radius:10px;color:#e6ddf0;text-decoration:none;font-size:.78rem;font-weight:800}
+        .league-hero{padding:clamp(48px,8vw,88px) 0 30px;text-align:center}.eyebrow{margin:0;color:var(--mint);font-size:.72rem;font-weight:900;letter-spacing:.18em;text-transform:uppercase}.league-hero h1{max-width:980px;margin:14px auto;font-size:clamp(2.35rem,7vw,5.8rem);line-height:.92;letter-spacing:-.055em;text-transform:uppercase}.league-hero h1 span{color:var(--gold);text-shadow:0 0 35px rgba(245,197,66,.24)}.hero-copy{max-width:760px;margin:auto;color:var(--muted);line-height:1.65}.formula{display:inline-flex;margin-top:18px;padding:9px 14px;border:1px solid rgba(85,223,210,.35);border-radius:999px;color:#dffefa;background:rgba(85,223,210,.08);font-weight:800;font-size:.8rem}
+        .league-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,330px);gap:14px;align-items:start;margin:20px 0}.guide{border:1px solid var(--line);border-radius:15px;background:rgba(16,11,33,.85)}.guide summary{cursor:pointer;padding:14px 16px;color:#eee6fa;font-size:.82rem;font-weight:800}.guide-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:0 16px 16px}.guide-grid div{padding:10px;border-radius:10px;background:rgba(255,255,255,.04);font-size:.72rem;line-height:1.45}.guide-grid strong{display:block;color:var(--mint);font-size:.84rem}.league-search{width:100%;padding:14px;border:1px solid #725990;border-radius:12px;outline:none;color:#fff;background:#0f0b20;font:inherit}.league-search:focus{border-color:var(--mint);box-shadow:0 0 0 3px rgba(85,223,210,.13)}
+        .league-panel{overflow:hidden;border:1px solid var(--line);border-radius:22px;background:rgba(20,14,40,.94);box-shadow:0 25px 65px rgba(0,0,0,.35)}.panel-head{display:flex;align-items:end;justify-content:space-between;gap:18px;padding:22px 24px;border-bottom:1px solid var(--line)}.panel-head small{color:var(--mint);font-weight:900;letter-spacing:.13em;text-transform:uppercase}.panel-head h2{margin:5px 0 0;font-size:clamp(1.35rem,4vw,2.2rem)}.result-count{color:var(--muted);font-size:.76rem;font-weight:700}
+        .table-scroll{max-width:100%;overflow:auto;overscroll-behavior-inline:contain}.league-table{width:100%;min-width:920px;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}.league-table th,.league-table td{padding:14px 12px;border-bottom:1px solid rgba(255,255,255,.07);text-align:right;white-space:nowrap}.league-table th{position:sticky;top:0;z-index:3;color:#aa9dbd;background:#120c25;font-size:.68rem;letter-spacing:.08em;text-transform:uppercase}.league-table th:first-child,.league-table td:first-child{width:65px;text-align:center}.league-table th:nth-child(2),.league-table td:nth-child(2){text-align:left}.league-table th:last-child,.league-table td:last-child{position:sticky;right:0;z-index:2;color:var(--gold);background:#17112e;font-weight:900}.league-table th:last-child{z-index:4;background:#120c25}.league-table tbody tr:hover td{background-color:rgba(139,92,246,.08)}.league-table tbody tr.is-me td{background-color:rgba(85,223,210,.09);box-shadow:inset 0 1px rgba(85,223,210,.2),inset 0 -1px rgba(85,223,210,.2)}.league-table tbody tr.is-me td:last-child{background:#17302f}.player-cell{display:flex;align-items:center;gap:10px;min-width:220px}.avatar{display:grid;flex:0 0 38px;width:38px;height:38px;place-items:center;overflow:hidden;border:1px solid #73579d;border-radius:50%;color:#fff;background:linear-gradient(145deg,#8b5cf6,#33205c);font-weight:900}.avatar img{width:100%;height:100%;object-fit:cover}.player-copy{min-width:0}.player-copy strong{display:block;max-width:180px;overflow:hidden;text-overflow:ellipsis}.badge{display:inline-flex;margin-top:4px;padding:3px 7px;border:1px solid currentColor;border-radius:999px;color:var(--rank-color,#cd7f32);font-size:.58rem;font-weight:900;letter-spacing:.07em;text-transform:uppercase}.position{color:#d7cbe8;font-weight:900}.gp{color:var(--mint)}.unranked-label{color:#a99dbb;font-size:.72rem;font-weight:800;text-transform:uppercase}.empty{padding:48px 20px;color:var(--muted);text-align:center}.mobile-list{display:none}.league-note{margin:17px 4px 0;color:#978ba8;font-size:.74rem;line-height:1.55;text-align:center}
+        @media(max-width:760px){.league-page{width:min(100% - 20px,1280px);padding-top:12px}.nav-link{display:none}.league-tools{grid-template-columns:1fr}.guide-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.panel-head{align-items:flex-start;flex-direction:column}.league-hero h1{font-size:clamp(2.25rem,13vw,4rem)}}
+        @media(max-width:640px){.table-scroll{display:none}.mobile-list{display:grid;gap:10px;padding:12px}.league-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;padding:15px;border:1px solid rgba(255,255,255,.09);border-radius:15px;background:rgba(255,255,255,.035)}.league-card.is-me{border-color:rgba(85,223,210,.55);background:rgba(85,223,210,.08)}.card-position{color:var(--gold);font-size:1.1rem;font-weight:900}.card-stats{grid-column:1/3;display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.card-stat{padding:8px 5px;border-radius:9px;background:rgba(0,0,0,.18);text-align:center}.card-stat small{display:block;color:#a99dbb;font-size:.58rem;font-weight:800;text-transform:uppercase}.card-stat strong{display:block;margin-top:3px;font-size:.78rem}.card-stat.overall{color:var(--gold);background:rgba(245,197,66,.09)}.player-cell{min-width:0}.player-copy strong{max-width:50vw}}
+        @media(max-width:360px){.league-page{width:calc(100% - 14px)}.league-brand{font-size:.82rem}.guide-grid{grid-template-columns:1fr}.card-stats{grid-template-columns:repeat(2,1fr)}.league-card{gap:10px;padding:12px}}
+        @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+    </style>
+</head>
+<body>
+<main class="league-page">
+    <nav class="league-nav" aria-label="Main navigation">
+        <a class="league-brand" href="/">♠ uMSHOVA DEALUXE</a>
+        <div class="nav-actions"><a class="nav-link" href="/">Tournaments</a>{% include '_account_widget.html' %}</div>
+    </nav>
+    <header class="league-hero">
+        <p class="eyebrow">All-time competitive leaderboard</p>
+        <h1>Play the game.<br><span>Earn your place.</span></h1>
+        <p class="hero-copy">Leaderboard position rewards completed games, wins, score margins and eligible promotional achievements. Wallet spending never reduces your competitive record.</p>
+        <div class="formula">Po = G + (W − Lg) + Gp + Cp</div>
+    </header>
+    <div class="league-tools">
+        <details class="guide">
+            <summary>What do the leaderboard abbreviations mean?</summary>
+            <div class="guide-grid">
+                <div><strong>G</strong>Valid games played</div><div><strong>W / Lg</strong>Games won / lost</div>
+                <div><strong>Gp</strong>Winner's score-margin points</div><div><strong>Cp / Po</strong>Eligible credits / overall points</div>
+            </div>
+        </details>
+        <input class="league-search" id="league-search" type="search" placeholder="Find a player…" aria-label="Find a player">
+    </div>
+    <section class="league-panel" aria-labelledby="league-title">
+        <div class="panel-head"><div><small>All-time standings</small><h2 id="league-title">Competitive Leaderboard</h2></div><span class="result-count" id="result-count" aria-live="polite"></span></div>
+        <div class="table-scroll" tabindex="0" aria-label="Competitive leaderboard, scroll horizontally if needed">
+            <table class="league-table">
+                <thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col" title="Games Played">G</th><th scope="col" title="Games Won">W</th><th scope="col" title="Games Lost">Lg</th><th scope="col" title="Game Points">Gp</th><th scope="col" title="Credits Points">Cp</th><th scope="col" title="Points Overall">Po</th></tr></thead>
+                <tbody id="league-body"><tr><td colspan="8" class="empty">Loading leaderboard…</td></tr></tbody>
+            </table>
+        </div>
+        <div class="mobile-list" id="mobile-list" aria-live="polite"></div>
+    </section>
+    <p class="league-note">Players without a completed valid game remain unranked. Existing Bronze, Silver and Gold badges are shown for continuity while competitive ranking thresholds are being evaluated.</p>
+</main>
+<script>
+(() => {
+    'use strict';
+    const body = document.getElementById('league-body');
+    const mobile = document.getElementById('mobile-list');
+    const search = document.getElementById('league-search');
+    const count = document.getElementById('result-count');
+    let players = [];
+    const make = (tag, className, text) => { const el=document.createElement(tag); if(className)el.className=className;if(text!=null)el.textContent=text;return el; };
+    const number = (value, digits=2) => Number(value||0).toLocaleString(undefined,{maximumFractionDigits:digits});
+    function identity(player) {
+        const cell=make('div','player-cell'); const avatar=make('span','avatar',player.username.slice(0,1).toUpperCase());
+        if(player.avatar_url){const image=new Image();image.src=player.avatar_url;image.alt='';image.loading='lazy';avatar.replaceChildren(image)}
+        const copy=make('span','player-copy');copy.append(make('strong','',player.username));
+        const badge=make('span','badge',`${player.rank_badge.name} legacy badge`);badge.style.setProperty('--rank-color',player.rank_badge.color);copy.append(badge);cell.append(avatar,copy);return cell;
+    }
+    function stat(label,value,overall=false){const box=make('span',`card-stat${overall?' overall':''}`);box.append(make('small','',label),make('strong','',value));return box}
+    function render(query='') {
+        const term=query.trim().toLocaleLowerCase();const visible=players.filter(p=>p.username.toLocaleLowerCase().includes(term));
+        count.textContent=`${visible.filter(p=>p.ranked).length} ranked · ${visible.filter(p=>!p.ranked).length} unranked`;
+        if(!visible.length){body.replaceChildren(Object.assign(make('tr'),{innerHTML:'<td colspan="8" class="empty">No player matches that search.</td>'}));mobile.replaceChildren(make('div','empty','No player matches that search.'));return}
+        body.replaceChildren(...visible.map(player=>{const row=make('tr',player.is_current_user?'is-me':'');const place=make('td','position');place.append(player.ranked?document.createTextNode(`#${player.position}`):make('span','unranked-label','Unranked'));const name=make('td');name.append(identity(player));row.append(place,name);['games_played','games_won','games_lost'].forEach(key=>row.append(make('td','',player[key])));row.append(make('td','gp',number(player.game_points,4)),make('td','',number(player.credit_points)),make('td','',number(player.points_overall,4)));return row}));
+        mobile.replaceChildren(...visible.map(player=>{const card=make('article',`league-card${player.is_current_user?' is-me':''}`);card.append(identity(player),make('span','card-position',player.ranked?`#${player.position}`:'Unranked'));const stats=make('div','card-stats');stats.append(stat('G',player.games_played),stat('W / Lg',`${player.games_won} / ${player.games_lost}`),stat('Gp',number(player.game_points,4)),stat('Po',number(player.points_overall,4),true));card.append(stats);return card}));
+    }
+    fetch('/api/leaderboard',{headers:{Accept:'application/json'},cache:'no-store'}).then(response=>{if(!response.ok)throw new Error();return response.json()}).then(data=>{players=Array.isArray(data.players)?data.players:[];render()}).catch(()=>{body.replaceChildren(Object.assign(make('tr'),{innerHTML:'<td colspan="8" class="empty">Leaderboard standings are temporarily unavailable.</td>'}));mobile.replaceChildren(make('div','empty','Leaderboard standings are temporarily unavailable.'))});
+    search.addEventListener('input',()=>render(search.value));
+})();
+</script>
+</body>
+</html>

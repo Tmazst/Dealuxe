@@ -714,6 +714,13 @@ def adjust_wallet(
     )
     db.session.add(adjustment)
     db.session.flush()
+    if balance_type == 'promotional' and delta > 0:
+        from services.league_service import record_credit_award
+        record_credit_award(
+            f'wallet-adjustment:{adjustment.id}', player.id, delta, 'manual_award',
+            source_id=adjustment.id, admin_user_id=admin_user_id,
+            reason=reason, occurred_at=adjustment.created_at,
+        )
     if balance_type == 'real':
         log_transaction(
             player_id=player.id,

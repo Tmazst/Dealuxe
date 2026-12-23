@@ -122,6 +122,12 @@ def reward_referral_for_verified_registration(
     )
     db.session.add(transaction)
     db.session.flush()
+    from services.league_service import record_credit_award
+    record_credit_award(
+        f'transaction:{transaction.external_ref_id}', player.id, reward_amount,
+        'referral_reward', source_id=transaction.external_ref_id,
+        reason=transaction.description, occurred_at=transaction.created_at,
+    )
 
     now = datetime.utcnow()
     referral.reward_amount = reward_amount
@@ -193,6 +199,12 @@ def reward_referral_for_completed_tournament(referred_user_id, tournament):
     )
     db.session.add(transaction)
     db.session.flush()
+    from services.league_service import record_credit_award
+    record_credit_award(
+        f'transaction:{transaction.id}', player.id, amount, 'referral_reward',
+        source_id=transaction.id, reason=transaction.description,
+        occurred_at=transaction.created_at,
+    )
 
     referral.status = 'rewarded'
     referral.first_valid_tournament_id = tournament.id
