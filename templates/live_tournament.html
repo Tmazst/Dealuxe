@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Festive Sunday Epic · uMshova Live Tournament</title>
+    <title>Festive Sunday Epic · Live Tournament</title>
     {% include '_pwa_head.html' %}
     {% include '_security_head.html' %}
     {% include '_player_credit_assets.html' %}
@@ -16,7 +16,7 @@
 <body>
 <main id="live-tournament-app" data-tournament-id="{{ tournament_id or '' }}" data-admin="{{ 'true' if is_admin else 'false' }}" data-preview="{{ 'true' if preview else 'false' }}">
     <header class="show-header">
-        <div class="show-brand"><img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt=""><div><small>UMSHOVA PRESENTS</small><strong id="show-name">KE-DEZEMBA</strong></div></div>
+        <div class="show-brand"><img src="{{ url_for('static', filename='images/umshova-logo-festive.png') }}" alt=""><div><small>UMSHOVA PRESENTS</small><strong id="show-name">Festive Sunday Epic</strong></div></div>
         <div class="show-live-badge"><i></i> {{ 'DEMO PREVIEW' if preview else 'LIVE TOURNAMENT' }}</div>
         <a class="show-home" href="/tournaments">Join Tournament</a>
     </header>
@@ -35,7 +35,7 @@
     {% endif %}
 
     <section class="show-hero" aria-labelledby="show-heading">
-        <div class="show-hero-copy"><span class="show-eyebrow">16 PLAYERS · ONE CHAMPION</span><h1 id="show-heading">Ke-Dezemba</h1><p id="show-intro">The road from sixteen players to the final table.</p></div>
+        <div class="show-hero-copy"><span class="show-eyebrow">16 PLAYERS · ONE CHAMPION</span><h1 id="show-heading">Festive Sunday Epic</h1><p id="show-intro">The road from sixteen players to the final table.</p></div>
         <div class="show-status-card"><span id="show-status-label">PREPARING THE ARENA</span><strong id="show-stage-label">Registration</strong><small id="show-next-label">Players can register before showtime.</small></div>
     </section>
 
