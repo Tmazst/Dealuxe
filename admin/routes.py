@@ -125,7 +125,15 @@ def get_payment_activity():
 @admin_bp.route('/admin', methods=['GET'])
 @admin_required
 def admin():
-    return render_template("admin.html")
+    from admin.treasury_management import warnings
+    return render_template("admin.html", treasury_alerts=warnings())
+
+
+@admin_bp.route('/treasury/manage', methods=['GET', 'POST'])
+@admin_required
+def manage_treasury():
+    from admin.treasury_management import management
+    return management()
 
 
 @admin_bp.route('/treasury', methods=['GET', 'POST'])
@@ -459,7 +467,11 @@ def tournament_detail_route(tournament_id):
 @admin_bp.route('/tournaments/<int:tournament_id>/lock', methods=['POST'])
 @admin_required
 def lock_tournament_route(tournament_id):
-    return jsonify(lock_tournament(tournament_id, session['user_id']))
+    try:
+        return jsonify(lock_tournament(tournament_id, session['user_id']))
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
 
 
 @admin_bp.route('/tournaments/<int:tournament_id>/start', methods=['POST'])
@@ -493,6 +505,14 @@ def complete_tournament_route(tournament_id):
 @admin_bp.route('/tournaments/<int:tournament_id>/cancel', methods=['POST'])
 @admin_required
 def cancel_tournament_route(tournament_id):
+    from services.platform_treasury import authorized, hosted
+    if hosted(Tournament.query.get_or_404(tournament_id)):
+        if not authorized(db.session.get(User, session['user_id'])):
+            return jsonify({'error': 'Treasury authorization required'}), 403
+        try:
+            validate_csrf(request.headers.get('X-CSRFToken') or request.form.get('csrf_token'))
+        except ValidationError:
+            return jsonify({'error': 'Invalid security token'}), 400
     try:
         return jsonify(cancel_tournament(tournament_id, session['user_id']))
     except ValueError as exc:

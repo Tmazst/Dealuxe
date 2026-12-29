@@ -65,6 +65,8 @@ def prize_preview(tournament):
         return {'estimated': False, 'total': 0.0, 'placements': []}
     gross = (Decimal(str(tournament.entry_fee)) * tournament.max_players
              if estimated else tournament.prize_pool_amount)
+    if estimated and tournament.prize_schedule:
+        gross += Decimal(tournament.prize_schedule.get('contribution', 0)) / 100
     if not estimated and tournament.id:
         from database import TournamentPrizePool
 

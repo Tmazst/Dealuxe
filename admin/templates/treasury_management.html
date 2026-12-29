@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treasury Management · uMshova Dealuxe</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#142942;font:1rem/1.5 system-ui,sans-serif}
+main{max-width:1050px;margin:auto;padding:16px;overflow-wrap:anywhere}a{color:#134f91}
+section,article,.notice{padding:16px;border:1px solid #d5dfeb;background:white;border-radius:12px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}
+h1,h2,h3,p{margin:0 0 8px}h1{font-size:1.75rem}h2{font-size:1.2rem}
+label{display:block;margin:10px 0}input,select,button{padding:9px;font:inherit;border:1px solid #899eb5;border-radius:6px;max-width:100%;min-height:44px}
+input:not([type=checkbox]),select{width:100%}input[type=checkbox]{vertical-align:middle}
+button{color:white;background:#154877;cursor:pointer;margin:4px 0}button:disabled{opacity:.55}
+[role=alert]{padding:10px;background:#fff0d9;color:#753500;border-left:4px solid #bf6400}
+.summary{background:#102f50;color:white}.summary b{display:block;font-size:1.35rem}
+.people{max-height:240px;overflow:auto;border-block:1px solid #dedede}.people label{margin:0}
+small{display:block}fieldset{border:0;min-width:0;padding:0;margin:0}
+</style></head>
+<body><main>
+<p><a href="{{ url_for('admin.treasury') }}">← Gateway balances and player wallets</a></p>
+<h1>uMshova Dealuxe Treasury</h1>
+<p>Tech Xolutions · SZL · {{ account.status if account else 'Account missing' }} · {{ config.TREASURY_FUNDING_PHONE }}</p>
+{% for msg in get_flashed_messages(category_filter=['treasury']) %}<p role="status">{{ msg }}</p>{% endfor %}
+{% for alert in alerts %}<p role="alert">{{ alert }}</p>{% endfor %}
+{% if account %}
+<section class="grid summary">
+{% for label,value in [('Total balance',account.available+account.reserved),('Available',account.available),('Reserved',account.reserved),('Deposits',totals.get('deposit',0)),('Distributions',distributions),('Pending deposits',pending),('Released reservations',totals.get('release',0)),('Refunds',totals.get('refund',0)),('Adjustments',totals.get('adjustment',0))] %}
+<div>{{ label }}<b>{{ szl(value) }}</b></div>{% endfor %}
+</section>
+{% macro fields(kind) %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="kind" value="{{ kind }}">
+<input type="hidden" name="ref" value="{{ new_ref() }}">
+<input type="hidden" name="action" value="propose">
+{% endmacro %}
+<section><h2>Deposit via MojaPOS</h2>
+{% if not ready %}<p>Collections disabled pending merchant verification.</p>{% endif %}
+<form method="post"><fieldset {% if not ready %}disabled{% endif %}>{{ fields('deposit') }}
+<input type="hidden" name="reason" value="MojaPOS collection">
+<label>Deposit (SZL)<input name="amount" inputmode="decimal" required></label>
+<button>Request payment</button></fieldset></form></section>
+<p>Each spending request needs confirmation by a different authorized super-admin.</p>
+<div class="grid">
+<section><h2>Player rewards and campaigns</h2>
+<form><label>Username, user ID or phone<input name="q" value="{{ q }}"></label><button>Search players</button></form>
+<form method="post">{{ fields('transfer') }}
+<p>Select up to 100 recipients from this search.</p>
+<div class="people">{% for u in users %}
+<label><input type="checkbox" name="recipient" value="{{ u.id }}"> {{ u.username }} · #{{ u.id }}</label>
+{% else %}No players found.{% endfor %}</div>
+<label>Amount per recipient (SZL)<input name="amount" inputmode="decimal" required></label>
+<label>Category<select name="category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></label>
+<label>Reason or campaign<input name="reason" required maxlength="180"></label>
+<button>Submit for review</button></form></section>
+<section id="tournament"><h2>Create a hosted tournament</h2>
+<p>The host sits out. Approval reserves the contribution and opens registration. All seats must fill.</p>
+<form method="post">{{ fields('tournament') }}
+<label>Tournament name<input name="reason" required maxlength="180"></label>
+<label>Prize funding<select name="source"><option value="treasury">Treasury · free entry</option><option value="hybrid">Hybrid · fees plus treasury</option><option value="player">Player · fees only</option></select></label>
+<label>Seats<select name="size"><option>4</option><option>8</option><option>16</option></select></label>
+<label>Player or hybrid entry (SZL)<select name="fee"><option>5</option><option>10</option><option value="2">2 · four players only, no subsidy</option></select></label>
+<label>Treasury or hybrid contribution (SZL)<input name="amount" inputmode="decimal"></label>
+<button>Preview for approval</button>
+</form>
+<p>For points-funded play, select points in <a href="/tournaments">Create tournament</a>. Points cannot be withdrawn.</p>
+</section></div>
+<section><h2>Approvals, reservations and payment review</h2>
+{% for o in orders %}
+<article><h3>{{ o.kind|title }} · {{ szl(o.cents) }} · {{ o.status }}</h3>
+<p>{{ o.reason }} · requested by #{{ o.maker }}</p>
+{% if o.kind=='transfer' %}<p>{{ o.details.category }} · {{ szl(o.details.each) }} each to user IDs {{ o.details.users|join(', ') }}</p>
+{% elif o.kind=='tournament' %}<p>{{ o.details.source }} · {{ o.details.size }} seats × E{{ o.details.fee }} · prizes in order E{{ o.details.preview|join(', E') }} · platform E{{ o.details.platform }}</p>
+{% if o.tournament_id %}Tournament #{{ o.tournament_id }}{% endif %}
+{% else %}{{ o.gateway or 'Awaiting gateway ID' }}{% endif %}
+<small>{{ o.ref }} · {{ o.created }} UTC</small>
+{% if o.status=='pending' and o.kind!='deposit' and o.maker!=operator.id %}
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="ref" value="{{ o.ref }}"><button name="action" value="approve">Confirm and approve</button>
+<button name="action" value="reject">Reject</button></form>{% endif %}
+</article>{% else %}No open requests.{% endfor %}</section>
+<section><h2>Historical prize audit</h2>
+<p>Review original cash entries and recorded awards. This report does not pay prizes.</p>
+<form><label>Completed tournament ID<input name="audit" required type="number" min="1"></label>
+<button>Download review (JSON)</button></form></section>
+<section><h2>Transaction history</h2><a href="?csv=1">Export ledger (CSV, SZL cents)</a>
+{% for m in movements[:25] %}<article><strong>{{ m.category }} · {{ szl(m.cents) }}</strong>
+<p>{{ m.source }} → {{ m.destination }} · {{ m.reason }}</p>
+<small>{{ m.ref }} · {{ m.created }} UTC · available {{ szl(m.available_after) }} · reserved {{ szl(m.reserved_after) }}</small></article>
+{% else %}<p>No movements yet.</p>{% endfor %}
+{% if page>1 %}<a href="?page={{ page-1 }}">Newer</a>{% endif %}
+{% if movements|length>25 %}<a href="?page={{ page+1 }}">Older</a>{% endif %}</section>
+{% endif %}</main></body></html>

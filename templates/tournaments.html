@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root { --ink: #f8f7ff; --line: rgba(255,255,255,.12); --panel: rgba(15,23,36,.82); --gold: #ffe46b; }
-        html { scroll-behavior: smooth; }
+        html { scroll-behavior: smooth; overflow-x: clip; }
         body { overflow-x: hidden; }
         .arena { min-height: 100vh; padding: 22px clamp(18px, 4vw, 64px) 64px; position: relative; isolation: isolate; }
         .arena::before, .arena::after { content: ''; position: fixed; z-index: -1; border-radius: 50%; filter: blur(2px); pointer-events: none; }
@@ -448,6 +448,13 @@
                     <small>Applies to ordinary turns in every match. Level 2 win claims use a 7-second window.</small>
                 </div>
                 {% if is_admin %}
+                {% if config.TREASURY_ENABLED %}
+                <div class="form-field">
+                    <strong>Prize funding</strong>
+                    <p>Use the entry selector for player-funded cash or points.
+                    <a href="{{ url_for('admin.manage_treasury', _anchor='tournament') }}">Create a treasury, hybrid or player-funded hosted tournament</a></p>
+                </div>
+                {% endif %}
                 <label class="checkbox-field" for="promotionalTournament">
                     <input type="checkbox" id="promotionalTournament">
                     <span>Promotional tournament — host does not play. Open to everyone. Custom time uses South Africa time (SAST). {% if config.PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED %}Prize deposits enabled.{% else %}Results only; no prize deposits.{% endif %}</span>
@@ -763,7 +770,7 @@
             grid.innerHTML = ordinaryTournaments.map((tournament) => {
                 const creditEntry = tournament.entry_balance_type === 'promotional';
                 const cashEntry = tournament.entry_balance_type === 'real' && amount(tournament.entry_fee) > 0;
-                const cashPrizesEnabled = cashEntry && !pilotMode && tournament.cash_prizes_enabled;
+                const cashPrizesEnabled = (cashEntry || tournament.prize_funding === 'treasury') && !pilotMode && tournament.cash_prizes_enabled;
                 const freeFestiveEntry = Boolean(
                     festivePassState?.eligible && cashEntry && tournament.type !== 'duel' && amount(tournament.entry_fee) === 2
                 );

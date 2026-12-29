@@ -726,6 +726,9 @@ def build_runtime_security_config(environ=None):
         'REDIS_GAME_STATE_TTL_SECONDS': redis_game_state_ttl_seconds,
         'REDIS_GAME_STATE_MAX_BYTES': redis_game_state_max_bytes,
         'MOJAPOS_WEBHOOK_RECONCILIATION_MODE': payment_reconciliation_mode,
+        'TREASURY_ENABLED': _env_bool(environ, 'TREASURY_ENABLED', default=False),
+        'TREASURY_FUNDING_PHONE': environ.get('TREASURY_FUNDING_PHONE', ''),
+        'TREASURY_ADMIN_IDS': environ.get('TREASURY_ADMIN_IDS', ''),
         'REAL_MONEY_ENABLED': real_money_enabled,
         'WALLET_TOPUP_DAILY_LIMIT': _env_positive_number(
             environ, 'WALLET_TOPUP_DAILY_LIMIT', 50, integer=True,

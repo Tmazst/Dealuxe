@@ -662,6 +662,15 @@ def payment_callback():
         except CallbackContractError as exc:
             return reject(str(exc), 'Invalid payment callback')
 
+        if callback.external_ref_id.startswith('tr-'):
+            from services.platform_treasury import confirm
+            try:
+                confirm(callback)
+                db.session.commit()
+            except ValueError:
+                db.session.rollback()
+                return reject('treasury_review', 'Treasury deposit requires review', 409)
+            return jsonify({'status': 'received'}), 200
         result = reconcile_payment_callback(callback)
         audit_reconciliation(result)
         if result.outcome == 'retry':

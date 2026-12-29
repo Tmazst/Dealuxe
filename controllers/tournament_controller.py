@@ -46,6 +46,7 @@ from services.cup_event_service import serialize_cup_event_details
 from services.tournament_broadcast_service import (
     queue_tournament_created, queue_tournament_started, queue_tournament_results,
 )
+from services import platform_treasury as treasury
 from services.tournament_prize_service import ENTRY_FEES, LEGACY_PLACE_PCTS, calculate_prizes, prize_preview, duel_prize_schedule
 from services.tournament_show_service import fixture_start_error
 from services.festive_entry_pass_service import (
@@ -153,7 +154,10 @@ def _perform_tournament_lock(tournament, *, allow_host_controlled=False):
         entries = _cleared_prize_entries(tournament)
         if len(entries) != tournament.max_players:
             return False, 'All paid seats must be filled before starting this tournament'
-        tournament.prize_pool_amount = float(sum(Decimal(str(entry.paid_amount)) for entry in entries))
+        if treasury.hosted(tournament) and not treasury.live():
+            return False, 'Treasury tournaments are paused'
+        contribution = Decimal(tournament.prize_schedule.get('contribution', 0)) / 100
+        tournament.prize_pool_amount = float(contribution + sum(Decimal(str(entry.paid_amount)) for entry in entries))
     participant_count = TournamentParticipant.query.filter_by(
         tournament_id=tournament.id, status='registered'
     ).count()
@@ -293,6 +297,8 @@ def _serialize_tournament(tournament, creator_identities=None):
         'prize_pool': tournament.prize_pool_amount,
         'prize_preview': prize_preview(tournament),
         'entry_balance_type': tournament_entry_balance_type(tournament, pilot_default=_is_pilot_economy_enabled()),
+        'prize_funding': (tournament.prize_schedule or {}).get('funding') or (
+            'points' if _is_promotional_tournament(tournament) else 'player' if _cash_prizes_enabled(tournament) else None),
         'cash_prizes_enabled': _cash_prizes_enabled(tournament),
         'creator': creator.get('username'),
         'creator_credit': creator.get('credit'),
@@ -480,6 +486,11 @@ def _charge_tournament_entry(user_id, tournament, entry_balance_type):
     if issue:
         return False, {'error': issue.message, 'cash_issue': issue.as_dict()}
 
+    if treasury.hosted(tournament):
+        if not treasury.live():
+            return False, {'error': 'Treasury tournaments are paused'}
+        if amount == 0:
+            return True, {'payment_method': 'wallet', 'debited': False}
     # An issued 24-hour pass remains redeemable after the campaign closes.
     # Its E2 is debited from the configured root wallet, never from the player.
     if tournament.tournament_type != 'duel' and available_pass(user_id, amount, lock=True):
@@ -911,7 +922,7 @@ def approve_withdrawal_refund(participant, *, refund_reference=None):
     participant.payment_status = 'refunded'
 
 
-def cancel_open_funded_tournament(tournament, *, when_underfilled=False):
+def cancel_open_funded_tournament(tournament, *, when_underfilled=False, admin_id=None):
     """Cancel and return cleared entries atomically. Caller owns the commit."""
     tournament = Tournament.query.filter_by(id=tournament.id).populate_existing().with_for_update().one()
     if tournament.status == 'cancelled':
@@ -931,8 +942,13 @@ def cancel_open_funded_tournament(tournament, *, when_underfilled=False):
         TournamentParticipant.payment_method.in_(payment_methods),
         TournamentParticipant.payment_status == 'completed',
     ).order_by(TournamentParticipant.user_id).all()
+    if treasury.hosted(tournament):
+        treasury.close_reservation(tournament, cancel=True, admin=admin_id)
     for participant in entries:
-        approve_withdrawal_refund(participant)
+        if tournament.entry_fee == 0 and treasury.hosted(tournament):
+            participant.payment_status = 'refunded'
+        else:
+            approve_withdrawal_refund(participant)
         participant.status = 'withdrawn'
         participant.withdrew_at = datetime.utcnow()
     # Pending collections remain pending so a late signed success can be refunded.
@@ -1099,7 +1115,7 @@ def _known_tournament_placements(tournament):
 
 
 def _award_tournament_placements(tournament, placements, *, cash_prizes=False,
-                                 promotional_economy=False, finalizing=False):
+                                 promotional_economy=False, finalizing=False, funding=None):
     """Settle known placements in the caller's tournament-locked transaction."""
     awarded = False
     # Keep wallet lock order consistent when players overlap across tournaments.
@@ -1129,13 +1145,15 @@ def _award_tournament_placements(tournament, placements, *, cash_prizes=False,
             player = Player.query.filter_by(user_id=user_id).populate_existing().with_for_update().first()
             if player is None:
                 # Keep the prize pending so the scheduler can retry the credit.
+                if treasury.hosted(tournament):
+                    raise ValueError('Missing prize wallet')
                 if cash_prizes:
                     continue
             elif promotional_economy:
                 award_tournament_prize(player, amount, tournament.id, placement)
             else:
                 balance_before = player.real_balance
-                player.real_balance = round(balance_before + amount, 2)
+                player.real_balance = float(Decimal(str(balance_before)) + Decimal(str(amount)))
                 player.total_winnings = round((player.total_winnings or 0) + amount, 2)
                 log_transaction(
                     player_id=player.id,
@@ -1150,6 +1168,10 @@ def _award_tournament_placements(tournament, placements, *, cash_prizes=False,
                     status='completed',
                     external_ref_id=f'tournament-prize:{tournament.id}:{placement}',
                 )
+                if funding:
+                    treasury.post(*funding, 'pool_prize', treasury.wallet_cents(amount),
+                                  f'pool:{tournament.id}', f'player:{player.id}', 0, 0,
+                                  ref=f'tournament-prize:{tournament.id}:{placement}')
         if participant:
             participant.prize_awarded = amount
         if row:
@@ -1167,8 +1189,26 @@ def _finalize_tournament(tournament):
     promotional_economy = _is_promotional_tournament(tournament)
     cash_prizes = _cash_prizes_enabled(tournament) and _has_paid_entries(tournament.id)
     placements = _known_tournament_placements(tournament)
+    funding = None
+    if treasury.hosted(tournament):
+        if (not treasury.live() or not current_app.config.get('CASH_PRIZES_ENABLED')
+                or not tournament.promotional_wallet_payouts):
+            return
+        if not treasury.valid_pool(tournament, placements):
+            current_app.logger.error('Blocked inconsistent funded pool %s', tournament.id)
+            return
+        funding = treasury.close_reservation(tournament)
+        cash_prizes = True
+    elif (_has_paid_entries(tournament.id) and not cash_prizes and not promotional_economy
+          and tournament.tournament_type != 'cup'):
+        current_app.logger.error('Blocked unpaid cash tournament %s', tournament.id)
+        return
     _award_tournament_placements(tournament, placements, cash_prizes=cash_prizes,
-                                 promotional_economy=promotional_economy, finalizing=True)
+                                 promotional_economy=promotional_economy, finalizing=True, funding=funding)
+    if treasury.hosted(tournament) and TournamentPrizePool.query.filter(
+            TournamentPrizePool.tournament_id == tournament.id,
+            TournamentPrizePool.status != 'awarded').first():
+        raise ValueError('Incomplete prize distribution')
     if cash_prizes and TournamentPrizePool.query.filter(
         TournamentPrizePool.tournament_id == tournament.id,
         TournamentPrizePool.placement.in_(tuple(placements)),
@@ -1229,6 +1269,8 @@ def _maybe_finalize(tournament):
     if podium_ready:
         _finalize_tournament(tournament)
         return tournament.status == 'completed'
+    if treasury.hosted(tournament):
+        return False
     if tournament.status == 'in_progress' and paid_entries and _cash_prizes_enabled(tournament):
         return _award_tournament_placements(tournament, _known_tournament_placements(tournament), cash_prizes=True)
     return False
@@ -1793,6 +1835,9 @@ def create_tournament():
         pilot or current_app.config.get('PROMOTIONAL_CREDIT_TOURNAMENTS_ENABLED')
     ):
         return jsonify({'error': 'Points tournaments are paused'}), 403
+    if (promotional and entry_balance_type == 'real' and current_app.config.get('TREASURY_ENABLED')
+            and not current_app.config.get('PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED')):
+        return jsonify({'error': 'Use Treasury Management to specify the cash prize source'}), 400
     if promotional and 'entry_balance_type' in data:
         return jsonify({'error': 'Hosted promotional tournaments use their own entry settings'}), 400
 
@@ -1942,6 +1987,10 @@ def join_tournament(tournament_id):
             and tournament.schedule.scheduled_start_at <= datetime.utcnow()):
         return jsonify({'error': 'The paid tournament entry deadline has passed'}), 400
 
+    if (current_app.config.get('TREASURY_ENABLED') and tournament.is_promotional
+            and not tournament.promotional_wallet_payouts and tournament.entry_fee > 0
+            and tournament_entry_balance_type(tournament) == 'real'):
+        return jsonify({'error': 'Paid entry requires a confirmed cash prize source'}), 409
     if tournament.is_promotional and tournament.creator_id == user_id:
         return jsonify({'error': 'The promotional tournament host cannot join as a player'}), 403
 
@@ -2455,7 +2504,8 @@ def process_scheduled_events():
         ).filter(
             Tournament.status == 'in_progress',
             TournamentPrizePool.status == 'pending', TournamentPrizePool.prize_amount > 0,
-            _paid_entries(Tournament.id).exists(),
+            or_(_paid_entries(Tournament.id).exists(),
+                (Tournament.entry_fee == 0) & Tournament.prize_schedule.isnot(None)),
             or_(
                 TournamentPrizePool.placement.in_((1, 2))
                 & Tournament.winner_id.isnot(None) & Tournament.runner_up_id.isnot(None),

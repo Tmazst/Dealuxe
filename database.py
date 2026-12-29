@@ -413,6 +413,8 @@ def init_db(app):
             database_inspector = inspect(db.engine)
             existing_tables = set(database_inspector.get_table_names())
             model_tables = set(db.metadata.tables)
+            if not app.config.get('TREASURY_ENABLED'):
+                model_tables -= {'platform_treasury', 'treasury_orders', 'treasury_movements'}
             missing_tables = sorted(model_tables - existing_tables)
             stale_columns = []
             for table_name in sorted(model_tables & existing_tables):

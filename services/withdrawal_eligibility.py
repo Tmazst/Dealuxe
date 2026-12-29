@@ -138,9 +138,16 @@ def withdrawal_limit(player):
                 and row.payment_environment == 'LIVE' and row.gateway_transaction_id
                 and not row.gateway_transaction_id.startswith('mock_')
             )
+            reward = False
+            if row.transaction_type == 'treasury_reward' and row.external_ref_id:
+                from services.platform_treasury import Movement
+                reward = Movement.query.filter_by(
+                    ref=row.external_ref_id, destination=f'player:{player.id}', source='available',
+                    cents=delta, status='completed', currency='SZL',
+                ).first() is not None
             prize_or_release = (
                 row.status == 'completed'
-                and (row.transaction_type == TX_WITHDRAWAL_RELEASE
+                and (reward or row.transaction_type == TX_WITHDRAWAL_RELEASE
                      or (row.transaction_type == TX_PRIZE_AWARD and row.tournament_id is not None))
             )
             lots.append(_WalletLot(delta, deposit=bool(deposit), eligible=prize_or_release))

@@ -204,7 +204,7 @@ def cancel_tournament(tournament_id, admin_user_id=None):
     if tournament.prize_schedule or (tournament.entry_balance_type == 'promotional' and not tournament.is_promotional):
         from controllers.tournament_controller import cancel_open_funded_tournament
 
-        if cancel_open_funded_tournament(tournament) and admin_user_id:
+        if cancel_open_funded_tournament(tournament, admin_id=admin_user_id) and admin_user_id:
             log_admin_action(admin_user_id, 'tournament.cancel', entity_type='tournament',
                              entity_id=tournament.id, summary='Cancelled tournament and returned entries to their original balance type')
         db.session.commit()
@@ -283,6 +283,8 @@ def revoke_cup_tournament(tournament_id, admin_user_id):
 
 def lock_tournament(tournament_id, admin_user_id=None):
     tournament = Tournament.query.get_or_404(tournament_id)
+    if (tournament.prize_schedule or {}).get('order'):
+        raise ValueError('Hosted cash tournaments lock through fully funded registration')
     tournament.status = 'locked'
     tournament.locked_at = tournament.locked_at or datetime.utcnow()
 
@@ -383,6 +385,9 @@ def reopen_empty_tournament(tournament_id, admin_user_id):
 
 def complete_tournament(tournament_id, admin_user_id=None):
     """Admin force-completes a tournament (no prize auto-award)."""
+    from controllers.tournament_controller import _has_paid_entries
+    if _has_paid_entries(tournament_id):
+        raise ValueError('Paid entries require prize reconciliation')
     tournament = Tournament.query.get_or_404(tournament_id)
     if tournament.prize_schedule or (tournament.entry_balance_type == 'promotional' and not tournament.is_promotional):
         raise ValueError('This funded tournament must complete through its match results')

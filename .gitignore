@@ -286,3 +286,6 @@ test_pilot_tournament_economy.py
 test_spectator_games.py
 test_tournament_prize_schedules.py
 tests/test_league_ranking.py
+
+!test_platform_treasury.py
+!docs/platform-treasury.md
