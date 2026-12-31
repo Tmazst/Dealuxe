@@ -106,7 +106,10 @@
     function roster() {
         const players = (overview?.participants || []).filter(player =>
             !['withdrawn','pending'].includes(player.status));
-        $('roster-count').textContent = `${players.length} / 16`;
+        const capacity = overview.tournament.max_players || 16;
+        $('roster-count').textContent = `${players.length} / ${capacity}`;
+        $('roster-title').textContent = capacity === 8 ? 'Starting eight' : 'Starting sixteen';
+        $('show-capacity').textContent = capacity + ' PLAYERS \u00b7 ONE CHAMPION';
         $('roster-grid').replaceChildren(...players.map((player, index) => {
             const row = el('div', 'roster-player');
             const identity = el('div', 'roster-identity');
@@ -157,6 +160,7 @@
     }
     function focusedStage() {
         if (control?.scene === 'playoffs') return stageOrder['Third-Place'];
+        if (overview.tournament.max_players === 8 && selectedStageIndex === 0) selectedStageIndex = null;
         if (selectedStageIndex != null) return selectedStageIndex;
         return Math.max(0, Math.min(activeStage(), 4));
     }
@@ -181,7 +185,7 @@
                 rounds();
             });
             return step;
-        }));
+        }).slice(overview.tournament.max_players === 8 ? 1 : 0));
         $('show-stage-label').textContent = current < 0 ? 'Registration' : current > 4
             ? 'Champion crowned' : labels[current];
     }
@@ -451,7 +455,13 @@
             : control?.released_match_id ? String(control.released_match_id) : '';
         if (document.activeElement !== $('admin-scene')) $('admin-scene').value = control?.scene || 'auto';
         $('admin-start').hidden = overview.tournament.status !== 'open';
-        $('admin-start').disabled = (overview.participants || []).filter(row => row.status === 'registered').length !== 16;
+        const registered = (overview.participants || []).filter(row => row.status === 'registered');
+        const reduce = overview.tournament.max_players === 16 && registered.length === 8
+            && overview.tournament.cash_prizes_enabled && overview.tournament.entry_balance_type === 'real'
+            && registered.every(row => row.payment_status === 'completed' && row.paid_amount === overview.tournament.entry_fee);
+        $('admin-start').dataset.reduce = String(reduce);
+        $('admin-start').textContent = reduce ? 'Start with 8 players' : 'Start tournament';
+        $('admin-start').disabled = !reduce && registered.length !== overview.tournament.max_players;
         showStatus(control?.sequential_enabled ? 'One game at a time is enforced.' : 'Fixture gate is not enabled.');
     }
     async function refresh() {
@@ -494,7 +504,12 @@
             updateControl({released_match_id:$('admin-fixture').value ? Number($('admin-fixture').value) : null}));
         $('admin-start').addEventListener('click', async () => {
             try {
-                await json(`/api/tournaments/${tournamentId}/lock`, {method:'POST'});
+                const reduce = $('admin-start').dataset.reduce === 'true';
+                if (reduce && !window.confirm('Reduce this live tournament from 16 to 8 seats and start now? The eight paid entries will be retained. This cannot be undone.')) return;
+                await json(`/api/tournaments/${tournamentId}/lock`, {
+                    method:'POST', headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify(reduce ? {target_capacity:8} : {}),
+                });
                 showStatus('Tournament started. Call the first fixture.'); refresh();
             } catch (error) { showStatus(error.message); }
         });

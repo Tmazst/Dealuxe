@@ -128,7 +128,7 @@ def _lock_consensus_info(tournament):
     }
 
 
-def _perform_tournament_lock(tournament, *, allow_host_controlled=False):
+def _perform_tournament_lock(tournament, *, allow_host_controlled=False, target_capacity=None, actor_id=None):
     """Lock a tournament at its current player count and build its bracket.
 
     Shared by the creator/admin lock path and the manual-lock consensus path.
@@ -144,8 +144,48 @@ def _perform_tournament_lock(tournament, *, allow_host_controlled=False):
         registered = TournamentParticipant.query.filter_by(
             tournament_id=tournament.id, status='registered',
         ).count()
-        if registered != tournament.max_players:
-            return False, 'All 16 seats must be filled before starting this live tournament'
+        if target_capacity is not None:
+            if (
+                target_capacity != 8
+                or tournament.max_players != 16
+                or tournament.tournament_type != 'deluxe'
+                or tournament.entry_fee <= 0
+                or not tournament.is_promotional
+                or tournament.entry_balance_type != 'real'
+                or tournament.prize_schedule is not None
+            ):
+                return False, 'This tournament cannot be reduced to eight players'
+
+            if not _cash_prizes_enabled(tournament):
+                return False, 'Cash payouts must be enabled before reducing a paid live tournament'
+
+            paid_count = TournamentParticipant.query.filter_by(
+                tournament_id=tournament.id,
+                status='registered',
+                payment_status='completed',
+                payment_method='wallet',
+                paid_amount=tournament.entry_fee,
+            ).count()
+
+            if registered != 8 or paid_count != 8:
+                return False, 'Exactly eight fully paid players are required'
+
+            if (
+                tournament.current_player_count != 8
+                or Decimal(str(tournament.prize_pool_amount)) != 8 * Decimal(str(tournament.entry_fee))
+            ):
+                return False, 'Participant or prize pool totals require review'
+
+            if (
+                TournamentBracket.query.filter_by(tournament_id=tournament.id).first()
+                or TournamentMatch.query.filter_by(tournament_id=tournament.id).first()
+            ):
+                return False, 'Tournament fixtures already exist'
+
+        elif registered != tournament.max_players:
+            return False, f'All {tournament.max_players} seats must be filled'
+    elif target_capacity is not None:
+        return False, 'Capacity reduction requires a live host-controlled tournament'
     if tournament_has_funding_conflict(tournament):
         return False, ENTRY_FUNDING_CONFLICT
     if tournament.prize_schedule and not current_app.config.get('REAL_MONEY_ENABLED'):
@@ -163,6 +203,18 @@ def _perform_tournament_lock(tournament, *, allow_host_controlled=False):
     ).count()
     if participant_count < 2:
         return False, 'At least two paid players are required'
+
+    if target_capacity == 8:
+        tournament.max_players = 8
+        tournament.tournament_type = 'premium'
+        db.session.add(AdminAuditLog(
+            admin_user_id=actor_id,
+            action='tournament.reduce_capacity',
+            entity_type='tournament',
+            entity_id=tournament.id,
+            summary='Live tournament reduced from 16 to 8 players',
+            details='Existing registrations and payments preserved',
+        ))
 
     tournament.current_player_count = participant_count
     tournament.status = 'locked'
@@ -253,7 +305,7 @@ def _schedule_message(tournament):
         advertised = schedule.scheduled_start_at + timedelta(hours=2) if schedule.scheduled_start_at else None
         time_label = advertised.strftime('%d %b at %H:%M SAST') if advertised else 'the advertised time'
         return (f'{tournament.tournament_name} is advertised for {time_label}. The administrator starts the '
-                'full 16-player bracket when the live broadcast is ready.')
+                f'{tournament.max_players}-player bracket when the live broadcast is ready.')
     if tournament.prize_schedule and schedule and schedule.scheduled_start_at:
         if tournament.status == 'cancelled':
             return 'Tournament cancelled. Paid entries are returned to your uMshova wallet.'
@@ -2127,8 +2179,27 @@ def lock_tournament(tournament_id):
     if tournament.status != 'open':
         return jsonify({'error': 'Tournament already locked or completed'}), 400
 
-    ok, error = _perform_tournament_lock(tournament, allow_host_controlled=True)
+    payload = request.get_json(silent=True) if request.get_data() else {}
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'Invalid request'}), 400
+
+    target_capacity = payload.get('target_capacity')
+
+    if target_capacity is not None:
+        user = db.session.get(User, user_id)
+        if not user or not user.is_active or not (user.is_admin or user.is_super_admin):
+            return jsonify({'error': 'Administrator required'}), 403
+        if type(target_capacity) is not int or target_capacity != 8:
+            return jsonify({'error': 'Invalid target capacity'}), 400
+
+    ok, error = _perform_tournament_lock(
+        tournament,
+        allow_host_controlled=True,
+        target_capacity=target_capacity,
+        actor_id=user_id,
+    )
     if not ok:
+        db.session.rollback()
         return jsonify({'error': error}), 400
 
     return jsonify({'message': 'Tournament locked', 'tournament': _serialize_tournament(tournament)})

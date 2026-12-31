@@ -61,8 +61,10 @@ def fixture_start_error(tournament, match):
 
 def update_show_control(tournament, *, user_id, sequential_enabled=None,
                         released_match_id=None, release_specified=False, scene=None):
-    if not (tournament.is_promotional and tournament.max_players == 16):
-        raise ValueError('Show controls require a 16-player promotional tournament')
+    reduced_show = (tournament.max_players == 8 and tournament.schedule
+                    and tournament.schedule.start_option == 'host_controlled')
+    if not tournament.is_promotional or not (tournament.max_players == 16 or reduced_show):
+        raise ValueError('Show controls require a live promotional tournament')
     control = TournamentShowControl.query.filter_by(tournament_id=tournament.id).with_for_update().first()
     if control is None:
         control = TournamentShowControl(tournament_id=tournament.id)

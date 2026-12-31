@@ -289,3 +289,4 @@ tests/test_league_ranking.py
 
 !test_platform_treasury.py
 !docs/platform-treasury.md
+test_live_tournament_show.py

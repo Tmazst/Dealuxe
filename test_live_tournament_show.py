@@ -67,6 +67,80 @@ class LiveTournamentShowTest(unittest.TestCase):
         tournament.current_player_count = 16
         db.session.commit()
 
+    def paid_show(self):
+        from unittest.mock import patch
+        from controllers.tournament_controller import _local_debit_entry
+        settings = patch.dict(app.config, REAL_MONEY_ENABLED=True, PILOT_MODE=False,
+                              MOJAPOS_MOCK_MODE=False, PROMOTIONAL_TOURNAMENT_WALLET_PAYOUTS_ENABLED=True)
+        settings.start()
+        self.addCleanup(settings.stop)
+        t = self.create_event()
+        t.entry_fee = 5
+        t.entry_balance_type = 'real'
+        t.prize_pool_amount = 40
+        t.current_player_count = 8
+        for i in range(8):
+            user = User(username=f'paid{i}', email=f'paid{i}@example.test', password_hash='test')
+            db.session.add(user)
+            db.session.flush()
+            player = Player(user_id=user.id, real_balance=10)
+            db.session.add(player)
+            db.session.flush()
+            _local_debit_entry(player, 5, t.id)
+            db.session.add(TournamentParticipant(tournament_id=t.id, user_id=user.id,
+                status='registered', payment_method='wallet', payment_status='completed', paid_amount=5))
+        db.session.commit()
+        return t
+
+    def test_paid_show_reduction_preserves_entries_and_fixture_control(self):
+        from database import AdminAuditLog, Transaction
+        t = self.paid_show()
+        path = f'/api/tournaments/{t.id}/lock'
+        before = [(p.id, p.real_balance) for p in Player.query.order_by(Player.id)]
+        self.assertEqual(self.client.post(path).status_code, 400)
+        response = self.client.post(path, json={'target_capacity': 8})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual((t.max_players, t.tournament_type, t.locked_player_count), (8, 'premium', 8))
+        self.assertEqual(t.prize_pool_amount, 40)
+        self.assertEqual(before, [(p.id, p.real_balance) for p in Player.query.order_by(Player.id)])
+        self.assertEqual(Transaction.query.filter_by(tournament_id=t.id).count(), 8)
+        self.assertEqual(TournamentMatch.query.count(), 4)
+        self.assertEqual(self.client.get('/api/live_tournament').json['tournament_id'], t.id)
+        self.assertEqual(self.client.get(f'/live_tournament?tournament_id={t.id}').status_code, 200)
+        released = self.client.patch(f'/api/admin/live-tournament/{t.id}',
+                                     json={'released_match_id': TournamentMatch.query.first().id})
+        self.assertEqual(released.status_code, 200, released.json)
+        self.assertEqual(self.client.post(path, json={'target_capacity': 8}).status_code, 400)
+        audit = AdminAuditLog.query.filter_by(action='tournament.reduce_capacity').one()
+        self.assertEqual((audit.admin_user_id, audit.entity_id), (self.host.id, t.id))
+
+    def test_invalid_reductions_leave_show_open(self):
+        from database import AdminAuditLog
+        t = self.paid_show()
+        path = f'/api/tournaments/{t.id}/lock'
+        for target in ('8', 4, True, 8.0):
+            self.assertEqual(self.client.post(path, json={'target_capacity': target}).status_code, 400)
+        for obj, attr, value, code in [
+            (self.host, 'is_admin', False, 403),
+            (t, 'prize_pool_amount', 39, 400),
+            (t, 'promotional_wallet_payouts', False, 400),
+            (t, 'prize_schedule', {'order': 'reserved'}, 400),
+            (t.schedule, 'start_option', 'seats_filled', 400),
+            (TournamentParticipant.query.first(), 'payment_status', 'pending', 400),
+            (TournamentParticipant.query.first(), 'payment_method', 'promotional_credit', 400),
+        ]:
+            with self.subTest(field=attr):
+                old = getattr(obj, attr)
+                setattr(obj, attr, value)
+                db.session.commit()
+                response = self.client.post(path, json={'target_capacity': 8})
+                self.assertEqual(response.status_code, code, response.json)
+                setattr(obj, attr, old)
+                db.session.commit()
+        self.assertEqual((t.status, t.max_players), ('open', 16))
+        self.assertEqual(TournamentBracket.query.count(), 0)
+        self.assertEqual(AdminAuditLog.query.filter_by(action='tournament.reduce_capacity').count(), 0)
+
     def test_preview_renders_without_a_tournament(self):
         response = app.test_client().get('/live_tournament?preview=1')
         self.assertEqual(response.status_code, 200)

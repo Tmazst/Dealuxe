@@ -17,14 +17,14 @@ def _show_tournament():
             abort(400)
         tournament = db.session.get(Tournament, int(value))
         if (tournament is None or tournament.status == 'cancelled'
-                or not tournament.is_promotional or tournament.max_players != 16
+                or not tournament.is_promotional or tournament.max_players not in (8, 16)
                 or not tournament.schedule or tournament.schedule.start_option != 'host_controlled'):
             abort(404)
         return tournament
     return Tournament.query.join(
         TournamentSchedule, TournamentSchedule.tournament_id == Tournament.id,
     ).filter(
-        Tournament.is_promotional.is_(True), Tournament.max_players == 16,
+        Tournament.is_promotional.is_(True), Tournament.max_players.in_((8, 16)),
         TournamentSchedule.start_option == 'host_controlled', Tournament.status != 'cancelled',
     ).order_by(Tournament.created_at.desc(), Tournament.id.desc()).first()
 
